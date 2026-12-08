@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView';
 import Icon from './Icon';
+import { safetyPreviewConfig } from './cityGuide';
 import ClusterCard from './ClusterCard';
 import { mapThemes, getInitialTheme, themeVariables } from './mapThemes';
 import { cities as demoCities, countries, nearbyFixtures, worldCityFixtures } from './data';
@@ -8,8 +9,13 @@ import CityDetail from './CityDetail';
 import { getJson, mapCity, mapSearchResult } from './publicApi';
 import './layout.css';
 import './travel-theme.css';
+import './panel-navigation.css';
 
 const demoMode = new URLSearchParams(window.location.search).get('demo') === '1';
+const safetyPreview = safetyPreviewConfig(
+  document.querySelector('meta[name="tripee-preview-kind"]')?.content,
+  document.querySelector('meta[name="tripee-safety-preview"]')?.content,
+);
 const RECENT_CITIES_KEY = demoMode ? 'tripee.recent-cities.v1' : 'tripee.recent-api-cities.v1';
 const EXPLORATION_KEY = demoMode ? 'tripee.exploration.v1' : 'tripee.api-exploration.v1';
 const demoKnownCities = [...demoCities, ...nearbyFixtures, ...worldCityFixtures];
@@ -23,6 +29,17 @@ function readRecentCities() {
   } catch {
     return [];
   }
+}
+
+function updateCityLink(id) {
+  if (demoMode) return;
+  const url = new URL(window.location.href);
+  const sameCity = id && url.searchParams.get('city') === id;
+  url.searchParams.delete('cityName');
+  if (id) url.searchParams.set('city', id);
+  else url.searchParams.delete('city');
+  if (!sameCity && url.hash === '#safety') url.hash = '';
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
 }
 
 function readExploration() {
@@ -78,9 +95,10 @@ export default function App() {
   const recentCities = recentIds
     .map((id) => shownCities.find((city) => city.id === id))
     .filter(Boolean);
-  const open = (city, fromGroup = false) => {
+  const open = (city, fromGroup = false, trigger = document.activeElement) => {
+    updateCityLink(city.id);
     setNotice('');
-    priorFocus.current = document.activeElement;
+    priorFocus.current = trigger;
     setSelected(city);
     setPhoto(0);
     if (!fromGroup) setGroup([]);
@@ -149,14 +167,10 @@ export default function App() {
     };
   }, [query, searchOpen, apiCities]);
   const close = () => {
+    updateCityLink(null);
+    setNotice('');
     const cityId = selected?.id;
     setSelected(null);
-    const target =
-      priorFocus.current?.isConnected && !priorFocus.current.closest('[inert]')
-        ? priorFocus.current
-        : searchOpen
-          ? searchInput.current
-          : searchToggle.current;
     if (group.length)
       requestAnimationFrame(() => {
         const row = [...(groupArea.current?.querySelectorAll('.cluster-option') || [])].find(
@@ -166,7 +180,21 @@ export default function App() {
           preventScroll: true,
         });
       });
-    else target?.focus?.({ preventScroll: true });
+    else
+      requestAnimationFrame(() => {
+        // 모바일 지도 조작은 상세를 닫아야 다시 노출되므로 DOM 갱신 후 포커스를 복원함.
+        const trigger = priorFocus.current;
+        const target =
+          trigger?.isConnected &&
+          trigger !== document.body &&
+          !trigger.closest('[inert]') &&
+          trigger.getClientRects().length
+            ? trigger
+            : searchOpen
+              ? searchInput.current
+              : searchToggle.current;
+        target?.focus?.({ preventScroll: true });
+      });
     setSearching(false);
   };
   const closeGroup = () => {
@@ -180,10 +208,12 @@ export default function App() {
     setSearching(false);
   };
   const openGroup = (items) => {
+    setNotice('');
     groupTrigger.current = document.activeElement;
     setSelected(null);
     setSearching(false);
     setSearchOpen(false);
+    updateCityLink(null);
     setGroup(items);
   };
   useEffect(() => {
@@ -279,15 +309,17 @@ export default function App() {
       )
     : [];
   const results = demoMode ? demoResults : apiSearch.query === query.trim() ? apiSearch.items : [];
-  const choose = (item) => {
+  const choose = (item, trigger = document.activeElement) => {
     setSearching(false);
     setSearchOpen(false);
     setQuery('');
     setGroup([]);
     setNavigation({ ...item, serial: Date.now() });
-    if (item.type === 'city') open(item);
+    if (item.type === 'city') open(item, false, trigger);
     else {
+      setNotice('');
       setSelected(null);
+      updateCityLink(null);
       searchToggle.current?.focus({ preventScroll: true });
     }
   };
@@ -307,6 +339,14 @@ export default function App() {
           {demoMode && <span className="preview-badge">디자인 시안</span>}
         </a>
         <span className="header-note">다음 여행, 도시에서 시작하세요.</span>
+        {safetyPreview.simulation && (!selected || demoMode) && (
+          <span className="guide-simulation-label">가상 시연</span>
+        )}
+        {safetyPreview.exampleUrl && !selected && (
+          <a className="guide-map-preview" href={safetyPreview.exampleUrl}>
+            가상 공지 예시 보기 <span aria-hidden="true">↗</span>
+          </a>
+        )}
         {demoMode && <span className="sample-label">샘플 콘텐츠</span>}
         <a className="journey-link" href="/design/index.html">
           소개 보기 ↗
@@ -478,7 +518,7 @@ export default function App() {
                       key={c.id}
                       title={c.name}
                       aria-pressed={selected?.id === c.id}
-                      onClick={() => choose({ ...c, type: 'city' })}
+                      onClick={(event) => choose({ ...c, type: 'city' }, event.currentTarget)}
                     >
                       <span>{c.name}</span>
                       <Icon name="arrow" />
@@ -515,7 +555,11 @@ export default function App() {
           )}
         </section>
         {selected && (
-          <aside className="detail" aria-label={`${selected.name} 도시 상세`} ref={panel}>
+          <aside
+            className={demoMode ? 'detail' : 'detail guide-panel'}
+            aria-label={`${selected.name} 도시 상세`}
+            ref={panel}
+          >
             <div className="detail-navigation">
               {group.length > 0 ? (
                 <button
@@ -526,7 +570,12 @@ export default function App() {
                   <Icon name="left" /> 도시 목록 <span className="group-count">{group.length}</span>
                 </button>
               ) : (
-                <span className="detail-navigation-label">도시 정보</span>
+                <span className="detail-navigation-label">
+                  {demoMode ? '도시 정보' : selected.country}
+                </span>
+              )}
+              {!demoMode && safetyPreview.simulation && (
+                <span className="guide-simulation-label">가상 공지 예시</span>
               )}
               <button
                 className="close icon-button"
@@ -537,20 +586,27 @@ export default function App() {
                 <Icon name="close" />
               </button>
             </div>
-            <div className="detail-heading">
-              <div>
-                <span className="eyebrow">
-                  {selected.country}
-                  {selected.testOnly ? ' · 배치 검수용 도시' : ''}
-                </span>
-                <h2>
-                  {selected.name}
-                  <span>{selected.english}</span>
-                </h2>
+            {demoMode && (
+              <div className="detail-heading">
+                <div>
+                  <span className="eyebrow">
+                    {selected.country}
+                    {selected.testOnly ? ' · 배치 검수용 도시' : ''}
+                  </span>
+                  <h2>
+                    {selected.name}
+                    <span>{selected.english}</span>
+                  </h2>
+                </div>
               </div>
-            </div>
+            )}
             {!demoMode ? (
-              <CityDetail key={selected.id} cityId={selected.id} />
+              <CityDetail
+                key={selected.id}
+                cityId={selected.id}
+                showCountry={group.length > 0}
+                preview={safetyPreview}
+              />
             ) : mode === 'loading' ? (
               <div className="state-view" role="status">
                 <span className="plane">
