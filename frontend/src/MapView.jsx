@@ -280,6 +280,11 @@ export default function MapView({
           const el = document.createElement('button');
           el.type = 'button';
           el.className = 'city-pin icon-city-pin' + (many ? ' cluster-pin' : '');
+          // 목록을 닫은 직후 핀을 다시 누르면 브라우저가 더블클릭도 보낼 수 있음.
+          el.ondblclick = (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+          };
           el.dataset.cityId = many ? '' : city.id;
           el.dataset.count = String(group.cities.length);
           el.dataset.countries = String(group.countries);
