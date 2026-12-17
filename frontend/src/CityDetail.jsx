@@ -1,23 +1,35 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useEffectEvent, useState } from 'react';
 import Icon from './Icon';
 import { getJson } from './publicApi';
 import PublicCityGuide, { CityHeading } from './PublicCityGuide';
 
-export default function CityDetail({ cityId, showCountry, preview = {} }) {
+export default function CityDetail({
+  cityId,
+  showCountry,
+  preview = {},
+  refresh,
+  onAvailable,
+  onUnavailable,
+}) {
   const [result, setResult] = useState(null);
   const [retry, setRetry] = useState(0);
+  const available = useEffectEvent(onAvailable);
+  const unavailable = useEffectEvent(onUnavailable);
   useEffect(() => {
     const controller = new AbortController();
-    setResult(null);
     getJson(`/cities/${encodeURIComponent(cityId)}`, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setResult({ cityId, data });
+        if (controller.signal.aborted) return;
+        setResult({ cityId, data });
+        available(cityId);
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setResult({ cityId, error });
+        if (controller.signal.aborted) return;
+        if (error.status === 404) unavailable(cityId);
+        else setResult({ cityId, error });
       });
     return () => controller.abort();
-  }, [cityId, retry]);
+  }, [cityId, retry, refresh]);
   if (result?.cityId !== cityId)
     return (
       <div className="state-view" role="status">

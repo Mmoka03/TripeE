@@ -5,7 +5,7 @@
 
 ## 실행
 
-Node.js 24와 Docker Compose를 사용함. [개발 DB](../../docs/docker-development.md)를 시작하고
+Node.js 24와 Docker Compose를 사용함. [개발 DB](../../docs/backend/docker-development.md)를 시작하고
 앱 계정 준비 명령을 실행한 뒤 [백엔드](../../backend/README.md)를 `postgres` 프로필로 실행함.
 백엔드와 이 도구가 같은 `infra/.env`의 Compose DB를 사용해야 함.
 DB 이름·포트를 변경했다면 백엔드 환경 변수에도 동일하게 적용함.
