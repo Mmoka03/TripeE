@@ -26,15 +26,19 @@
     }
   ],
   "photo": {
-    "file": "frontend/public/design/kyoto.jpg",
+    "file": "tools/dev-data/media/kyoto.jpg",
     "sha256": "5131c3e6b5ff7e9426b4caa6febf428df4e45ac5e70660a9a3fc747b4cd4c757",
     "sourceUrl": "https://commons.wikimedia.org/wiki/File:Arashiyama_Togetsukyo-bridge.jpg",
     "creatorName": "Tomomarusan",
     "licenseName": "CC BY 2.5",
     "licenseUrl": "https://creativecommons.org/licenses/by/2.5/",
-    "usageNote": "기존 웹용 축소·압축본 사용. 업로드 시 PNG 변환 및 메타데이터 제거. 화면에 맞춰 크롭함.",
+    "usageNote": "기존 웹용 축소·압축본 사용. 공개용 JPEG 생성 시 메타데이터를 제거하고 화면에 맞춰 크롭함.",
     "altText": "교토 아라시야마의 강을 가로지르는 도게쓰교와 뒤편 산비탈의 벚꽃",
-    "caption": "Arashiyama Togetsukyo-bridge · 2007년 4월 촬영 · 웹용 축소·압축, PNG 변환, 화면 크롭"
+    "caption": "Arashiyama Togetsukyo-bridge · 2007년 4월 촬영 · 웹용 축소·압축, JPEG 변환, 화면 크롭",
+    "sourceKind": "CC_BY",
+    "workTitle": "Arashiyama Togetsukyo-bridge",
+    "focusX": 50,
+    "focusY": 0
   },
   "sources": [
     {
@@ -106,34 +110,37 @@
   "contentItems": [
     {
       "kind": "EXPERIENCE",
-      "title": "후시미이나리의 도리이 길과 참배 공간 살펴보기",
-      "body": "붉은 도리이가 이어지는 센본도리이 길을 걸으며 후시미이나리의 참배 문화를 만나보세요. 기원과 감사의 뜻으로 봉납된 도리이를 통해 이곳이 지닌 신앙의 흔적을 살펴볼 수 있습니다.",
+      "title": "아라시야마 대나무숲",
+      "body": "대나무 사이로 난 길을 걷고, 도게쓰교가 보이는 강변에서 잠시 쉬어 가세요.",
       "displayOrder": 1,
-      "isSelected": true,
-      "sourceUrls": ["https://inari.jp/en/map/spot_07/", "https://inari.jp/en/access/"],
-      "evidenceNote": "2026-11-06 기존 검수본을 개발 데이터로 등록함. 신규 원문 재검수나 B의 최종 승인 이력을 의미하지 않음. 공식 안내의 도리이 봉납 설명을 대조했음. 통행·촬영 주의사항은 고려사항으로 이동했음. [도리이 설명 N22](https://inari.jp/en/map/spot_07/)\n\n교토역에서 JR 나라선의 이나리역 정차 열차를 이용한 뒤 신사로 도보 이동하는 접근안을 채택함. 역과 신사의 인접 관계를 확인했음. [접근 안내 N23](https://inari.jp/en/access/)"
-    },
-    {
-      "kind": "EXPERIENCE",
-      "title": "아라시야마의 대나무숲과 강변 둘러보기",
-      "body": "높게 자란 대나무 사이로 이어지는 숲길을 걸어보세요. 도게쓰교 주변의 강변 풍경도 함께 살펴보며 아라시야마를 둘러볼 수 있습니다.",
-      "displayOrder": 2,
       "isSelected": true,
       "sourceUrls": [
         "https://www.japan.travel/en/spot/1141/",
         "https://kyoto.travel/en/areas/saga-arashiyama/",
         "https://kyoto.travel/en/getting-around/comfortable-access-to-saga-arashiyama/"
       ],
-      "evidenceNote": "2026-11-06 기존 검수본을 개발 데이터로 등록함. 신규 원문 재검수나 B의 최종 승인 이력을 의미하지 않음. JNTO의 숲길 설명과 관광기관의 아라시야마 지역·도게쓰교 소개를 대조했음. 대나무숲과 강변을 함께 둘러보는 선택안으로 작성했음. 철도 접근·혼잡 안내는 현지 이동으로 이동했음. [대나무숲 N30](https://www.japan.travel/en/spot/1141/), [지역 안내 N32](https://kyoto.travel/en/areas/saga-arashiyama/), [아라시야마 접근 N31](https://kyoto.travel/en/getting-around/comfortable-access-to-saga-arashiyama/)"
+      "evidenceNote": "2026-11-06 기존 검수본을 개발 데이터로 등록함. 신규 원문 재검수나 B의 최종 승인 이력을 의미하지 않음. JNTO의 숲길 설명과 관광기관의 아라시야마 지역·도게쓰교 소개를 대조했음. 대나무숲과 강변을 함께 둘러보는 선택안으로 작성했음. 철도 접근·혼잡 안내는 현지 이동으로 이동했음. [대나무숲 N30](https://www.japan.travel/en/spot/1141/), [지역 안내 N32](https://kyoto.travel/en/areas/saga-arashiyama/), [아라시야마 접근 N31](https://kyoto.travel/en/getting-around/comfortable-access-to-saga-arashiyama/)",
+      "illustrationCode": "BAMBOO"
     },
     {
       "kind": "EXPERIENCE",
-      "title": "니시키시장에서 교토 식재료 살펴보기",
-      "body": "교토 채소와 유바(두부 껍질), 건어물 등 여러 식재료가 모인 니시키시장을 둘러보세요. 시장을 따라 점포를 살펴보며 교토의 식문화를 만나볼 수 있습니다.",
+      "title": "후시미이나리 신사",
+      "body": "센본도리이 길을 따라 붉은 도리이가 이어져요. 소원을 빌거나 감사를 전하려고 사람들이 하나씩 세운 문이에요.",
+      "displayOrder": 2,
+      "isSelected": true,
+      "sourceUrls": ["https://inari.jp/en/map/spot_07/", "https://inari.jp/en/access/"],
+      "evidenceNote": "2026-11-06 기존 검수본을 개발 데이터로 등록함. 신규 원문 재검수나 B의 최종 승인 이력을 의미하지 않음. 공식 안내의 도리이 봉납 설명을 대조했음. 통행·촬영 주의사항은 고려사항으로 이동했음. [도리이 설명 N22](https://inari.jp/en/map/spot_07/)\n\n교토역에서 JR 나라선의 이나리역 정차 열차를 이용한 뒤 신사로 도보 이동하는 접근안을 채택함. 역과 신사의 인접 관계를 확인했음. [접근 안내 N23](https://inari.jp/en/access/)",
+      "illustrationCode": "TORII"
+    },
+    {
+      "kind": "EXPERIENCE",
+      "title": "니시키시장",
+      "body": "시장 골목을 따라 교토 채소와 유바(두부 껍질), 건어물을 파는 가게들을 둘러보세요.",
       "displayOrder": 3,
       "isSelected": true,
       "sourceUrls": ["https://kyoto.travel/en/destinations/kyoto-nishiki-food-market/"],
-      "evidenceNote": "2026-11-06 기존 검수본을 개발 데이터로 등록함. 신규 원문 재검수나 B의 최종 승인 이력을 의미하지 않음. 식재료 소개와 유바의 설명을 공식 관광 페이지에서 확인했음. 취식 안내는 고려사항으로 이동했음. 식문화를 첫 화면에서 보여주기 위한 선정 제안이며, E5 니조성은 세부 문안 검수를 보류함. [니시키시장 N39](https://kyoto.travel/en/destinations/kyoto-nishiki-food-market/)"
+      "evidenceNote": "2026-11-06 기존 검수본을 개발 데이터로 등록함. 신규 원문 재검수나 B의 최종 승인 이력을 의미하지 않음. 식재료 소개와 유바의 설명을 공식 관광 페이지에서 확인했음. 취식 안내는 고려사항으로 이동했음. 식문화를 첫 화면에서 보여주기 위한 선정 제안이며, E5 니조성은 세부 문안 검수를 보류함. [니시키시장 N39](https://kyoto.travel/en/destinations/kyoto-nishiki-food-market/)",
+      "illustrationCode": "MARKET"
     },
     {
       "kind": "EXPERIENCE",

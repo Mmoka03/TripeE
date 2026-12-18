@@ -41,17 +41,46 @@ test('오래되거나 손상된 저장값과 후보 부족을 처리함', () => 
   assert.equal(selectExamples(cities.map((city) => ({ ...city, name: '너무긴도시이름' }))), null);
 });
 
-test('모든 예제에 사진 파일, 출처, 이용 조건과 이동 대상이 있음', () => {
+test('모든 예제에 이미지와 이동 대상이 있고 사진·자체 삽화의 출처를 구분함', () => {
+  const html = readFileSync(new URL('../public/design/index.html', import.meta.url), 'utf8');
   assert.equal(new Set(cities.map((city) => city.id)).size, cities.length);
   for (const city of cities) {
     assert.ok(city.coordinates.every(Number.isFinite));
+    assert.ok(html.includes(`href="/?cityName=${city.english}"`));
     assert.notEqual(city.photo.src, city.mood.src);
     for (const photo of [city.photo, city.mood]) {
       assert.ok(existsSync(new URL(`../public/design/${photo.src}`, import.meta.url)), photo.src);
       assert.ok(photo.alt.includes(city.name));
+      if (photo.illustration) {
+        assert.match(photo.src, /^\.\.\/illustrations\/[A-Z0-9_]+\.svg$/);
+        assert.ok(html.includes(`id="${photo.creditId}"`));
+        assert.ok(photo.alt.includes('삽화'));
+        continue;
+      }
       assert.ok(photo.author && photo.license && photo.creditId);
       assert.equal(new URL(photo.source).protocol, 'https:');
       assert.equal(new URL(photo.licenseUrl).protocol, 'https:');
     }
+  }
+});
+
+test('교토 후보와 티켓은 유지하고 소개·묶음 카드에서 정적 사진과 이전 출처를 참조하지 않음', () => {
+  const kyoto = cities.find((city) => city.key === 'kyoto');
+  assert.ok(kyoto.photo.illustration && kyoto.mood.illustration);
+  for (const name of ['kyoto.jpg', 'kyoto-bamboo.jpg']) {
+    assert.equal(existsSync(new URL('../public/design/' + name, import.meta.url)), false);
+  }
+  for (const file of [
+    'public/design/index.html',
+    'public/design/city-examples-data.js',
+    'public/design/city-examples.js',
+    'src/ClusterCard.jsx',
+  ]) {
+    const source = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+    assert.doesNotMatch(
+      source,
+      /kyoto(?:-bamboo)?\.jpg|credit-(?:kyoto|bamboo)|Togetsukyo-bridge/i,
+      file,
+    );
   }
 });

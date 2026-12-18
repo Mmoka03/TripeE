@@ -23,6 +23,7 @@
   const cityLink = (city) => `/?cityName=${encodeURIComponent(city.english)}`;
   const setPhoto = (selector, photo) => {
     const img = $(selector);
+    img.classList.toggle('city-illustration', Boolean(photo.illustration));
     img.src = photo.src;
     img.alt = photo.alt;
     img.width = photo.width;
@@ -31,7 +32,9 @@
   };
   const setCredit = (link, photo) => {
     link.href = `#${photo.creditId}`;
-    link.textContent = `${photo.author} · ${photo.license}`;
+    link.textContent = photo.illustration
+      ? 'TripeE · 직접 그린 삽화'
+      : `${photo.author} · ${photo.license}`;
   };
   const { hero, bridge, perspective } = examples;
   for (const [slot, city] of Object.entries(examples))
@@ -57,8 +60,15 @@
   setPhoto('.journey-mood > img', perspective.mood);
   setPhoto('.journey-guide-photo img', perspective.photo);
   $('.journey-mood-copy p').textContent = `${perspective.english}, ${perspective.countryEnglish}`;
-  setCredit($('.journey-deck-credits > a:first-of-type'), perspective.mood);
-  setCredit($('.journey-deck-credits > a:last-of-type'), perspective.photo);
+  const deckCredits = $('.journey-deck-credits');
+  const moodCredit = document.createElement('a');
+  setCredit(moodCredit, perspective.mood);
+  deckCredits.replaceChildren(moodCredit);
+  if (perspective.photo.creditId !== perspective.mood.creditId) {
+    const guideCredit = document.createElement('a');
+    setCredit(guideCredit, perspective.photo);
+    deckCredits.append(' / ', guideCredit);
+  }
   $('.perspective-copy > a').href = cityLink(perspective);
 
   // 전체 도시로 가는 입구를 유지하고 티켓 순서도 예제 도시와 함께 바꿈.
@@ -72,7 +82,7 @@
   // 현재 보이지 않는 사진도 포함해 모든 후보의 출처를 푸터에 남김.
   for (const city of cities) {
     for (const photo of [city.photo, city.mood]) {
-      if (document.getElementById(photo.creditId)) continue;
+      if (photo.illustration || document.getElementById(photo.creditId)) continue;
       const paragraph = document.createElement('p');
       paragraph.id = photo.creditId;
       paragraph.tabIndex = -1;
