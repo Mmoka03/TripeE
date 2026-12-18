@@ -22,9 +22,17 @@ class JpaSourcePostgresTest extends com.tripee.backend.PostgresIntegrationTestBa
   @Test
   void savesAndSearchesLiteralTextInDescendingCursorOrder() {
     var first = sources.create("https://example.org/source-one", "자료 100%", null);
-    var second = sources.create("https://example.org/source-two", "자료 100% 둘", "출판사");
+    var published = java.time.Instant.parse("2026-01-02T00:00:00Z");
+    var second = sources.create("https://example.org/source-two", "자료 100% 둘", "출판사", "GOVERNMENT", "SNS", published);
     assertThat(first.createdAt()).isNotNull();
+    assertThat(first.publisherType()).isEqualTo("UNKNOWN");
+    assertThat(first.channel()).isEqualTo("UNKNOWN");
+    assertThat(first.sourcePublishedAt()).isNull();
     assertThat(sources.find(Long.parseLong(first.id()))).contains(first);
+    assertThat(sources.find(Long.parseLong(second.id()))).contains(second);
+    assertThat(second.publisherType()).isEqualTo("GOVERNMENT");
+    assertThat(second.channel()).isEqualTo("SNS");
+    assertThat(second.sourcePublishedAt()).isEqualTo(published);
     assertThat(sources.list(null, "자료 100%", 10)).extracting(SourceRepository.Source::id)
         .containsExactly(second.id(), first.id());
     assertThat(sources.list(Long.parseLong(second.id()), "자료 100%", 10))
