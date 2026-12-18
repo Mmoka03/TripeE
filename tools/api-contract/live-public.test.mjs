@@ -38,6 +38,16 @@ test('지도 목록과 상태별 첫 번째 도시 상세 응답이 공개 계�
       const detail = await checkResponse(`cities/${marker.id}`, '/cities/{cityId}', 200);
       assert.equal(detail.id, marker.id);
       assert.equal(detail.visibility, visibility);
+      if (visibility === 'PREPARING') {
+        assert.ok(detail.message.trim());
+        for (const internal of ['photos', 'experiences', 'safety', 'tagline', 'revisionId']) {
+          assert.equal(
+            Object.hasOwn(detail, internal),
+            false,
+            '준비 중 응답에 포함된 필드 ' + internal,
+          );
+        }
+      }
     });
   }
 });

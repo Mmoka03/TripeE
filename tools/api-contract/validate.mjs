@@ -104,6 +104,48 @@ const publicContent = {
   displayOrder: 1,
   sources: [publicSource],
 };
+dataCheck(
+  '공식 SNS 공개 근거',
+  'PublicSafetySource',
+  {
+    ...publicSource,
+    publisherType: 'GOVERNMENT',
+    channel: 'SNS',
+    sourcePublishedAt: null,
+  },
+  true,
+);
+for (const field of ['evidenceExcerpt', 'evidenceNote', 'checkedBy', 'exceptionReason']) {
+  dataCheck(
+    '공개 안전 근거에서 비공개 필드 거부 ' + field,
+    'PublicSafetySource',
+    {
+      ...publicSource,
+      [field]: '내부 근거',
+    },
+    false,
+  );
+}
+for (const outcome of ['FAILED', 'CHANGED', 'DUE']) {
+  dataCheck(
+    '관리자 안전정보 목록 ' + outcome,
+    'SafetySourceChecks',
+    {
+      items: [
+        {
+          sourceDocumentId: '1',
+          title: '전국 공지',
+          url: publicSource.url,
+          outcome,
+          checkedAt: now,
+          countryCode: 'JP',
+          cityId: null,
+        },
+      ],
+    },
+    true,
+  );
+}
 const publicCity = {
   id: '1',
   country,
@@ -118,9 +160,13 @@ const publicCity = {
     {
       assetId: '1',
       imageUrl: '/api/v1/media/photo-assets/1',
+      largeImageUrl: '/api/v1/media/photo-assets/1/large',
+      focusX: 0,
+      focusY: 100,
       displayOrder: 1,
       altText: '예제 사진',
       caption: null,
+      workTitle: null,
       sourceUrl: 'https://example.com/photo',
       creatorName: null,
       licenseName: '예제',
@@ -153,6 +199,274 @@ const safety = {
 
 dataCheck('미완성 초안 허용', 'DraftWrite', blankDraft, true);
 dataCheck('편집 가능한 초안 예제', 'DraftWrite', readyDraft, true);
+const photoLink = readyDraft.photos[0];
+for (const focus of [
+  { focusX: 0, focusY: 100 },
+  { focusX: 100, focusY: 0 },
+]) {
+  dataCheck(
+    '사진 초점 경계 ' + JSON.stringify(focus),
+    'PhotoLinkWrite',
+    { ...photoLink, ...focus },
+    true,
+  );
+}
+for (const focus of [
+  { focusX: 20 },
+  { focusY: 20 },
+  { focusX: -1, focusY: 50 },
+  { focusX: 50, focusY: 101 },
+  { focusX: 50.5, focusY: 50 },
+  { focusX: null, focusY: null },
+  { focusX: '50', focusY: 50 },
+  { blockedAt: null },
+]) {
+  dataCheck(
+    '초안 사진 입력 거부 ' + JSON.stringify(focus),
+    'PhotoLinkWrite',
+    { ...photoLink, ...focus },
+    false,
+  );
+}
+const selfRights = {
+  sourceKind: 'SELF',
+  creatorName: '촬영자',
+  sourceUrl: null,
+  licenseName: null,
+  licenseUrl: null,
+  usageNote: '촬영자 원본 보유 확인',
+};
+const selfMetadata = { ...selfRights, rightsConfirmed: true };
+const cc0 = {
+  sourceKind: 'CC0',
+  workTitle: null,
+  sourceUrl: 'https://example.org/photo',
+  creatorName: null,
+  licenseName: 'CC0 1.0',
+  licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+  usageNote: null,
+  rightsConfirmed: true,
+};
+const ccBy = {
+  ...cc0,
+  sourceKind: 'CC_BY',
+  creatorName: '저작자',
+  workTitle: '교토 거리',
+  licenseName: 'CC BY 2.5',
+  licenseUrl: 'https://creativecommons.org/licenses/by/2.5/',
+};
+dataCheck('직접 촬영 작품명 생략', 'PhotoMetadataWrite', selfMetadata, true);
+dataCheck('CC0 촬영자 미표기', 'PhotoMetadataWrite', cc0, true);
+for (const version of ['1.0', '2.0', '2.5', '3.0', '4.0']) {
+  dataCheck(
+    'CC BY ' + version,
+    'PhotoMetadataWrite',
+    {
+      ...ccBy,
+      licenseName: 'CC BY ' + version,
+      licenseUrl: `https://creativecommons.org/licenses/by/${version}/`,
+    },
+    true,
+  );
+}
+const legacyMetadata = clone(cc0);
+delete legacyMetadata.sourceKind;
+delete legacyMetadata.workTitle;
+for (const [label, metadata] of [
+  ['구형 6필드', legacyMetadata],
+  ['권리 미확인', { ...cc0, rightsConfirmed: false }],
+  ['검토 시각 주입', { ...cc0, rightsCheckedAt: now }],
+  ['직접 촬영 근거 누락', { ...selfMetadata, usageNote: null }],
+  ['직접 촬영자 누락', { ...selfMetadata, creatorName: null }],
+  ['직접 촬영 외부 출처', { ...selfMetadata, sourceUrl: cc0.sourceUrl }],
+  ['직접 촬영 라이선스', { ...selfMetadata, licenseUrl: cc0.licenseUrl }],
+  ['CC0 원문 누락', { ...cc0, sourceUrl: null }],
+  ['원문 URL 자격 정보', { ...cc0, sourceUrl: 'https://user@example.org/photo' }],
+  ['CC0 비공식 URL', { ...cc0, licenseUrl: 'https://example.org/cc0/' }],
+  ['CC BY 저작자 누락', { ...ccBy, creatorName: null }],
+  ['CC BY 버전 불일치', { ...ccBy, licenseUrl: 'https://creativecommons.org/licenses/by/4.0/' }],
+  ['CC BY 마지막 슬래시 누락', { ...ccBy, licenseUrl: ccBy.licenseUrl.slice(0, -1) }],
+  ['미허용 조건', { ...ccBy, licenseName: 'CC BY-SA 2.5' }],
+  ['작품명 길이 초과', { ...ccBy, workTitle: '가'.repeat(501) }],
+]) {
+  dataCheck('사진 권리 입력 거부 ' + label, 'PhotoMetadataWrite', metadata, false);
+}
+const publicPhoto = publicCity.photos[0];
+const draftAsset = {
+  id: '1',
+  cityId: '1',
+  imageUrl: publicPhoto.imageUrl,
+  workTitle: null,
+  sourceUrl: null,
+  creatorName: selfRights.creatorName,
+  licenseName: null,
+  licenseUrl: null,
+  usageNote: selfRights.usageNote,
+  rightsCheckedAt: now,
+  blockedAt: now,
+};
+const draftPhoto = {
+  asset: draftAsset,
+  displayOrder: 1,
+  altText: null,
+  caption: null,
+  focusX: 50,
+  focusY: 50,
+};
+const managedPhoto = {
+  ...draftAsset,
+  largeImageUrl: publicPhoto.largeImageUrl,
+  sourceKind: 'SELF',
+  rightsVersion: '2',
+  publiclyVisible: false,
+  hasOriginal: true,
+  duplicate: false,
+};
+dataCheck('재검수 뒤 차단 유지', 'PhotoAssetList', { items: [managedPhoto] }, true);
+const visiblePhoto = { ...managedPhoto, blockedAt: null, publiclyVisible: true };
+dataCheck('공개본에서 차단 해제한 사진', 'PhotoAsset', visiblePhoto, true);
+dataCheck(
+  '차단한 사진의 공개 표시 거부',
+  'PhotoAsset',
+  { ...managedPhoto, publiclyVisible: true },
+  false,
+);
+dataCheck(
+  '미검수 사진의 공개 표시 거부',
+  'PhotoAsset',
+  { ...visiblePhoto, rightsCheckedAt: null },
+  false,
+);
+dataCheck(
+  '이관 사진 유형 미분류',
+  'PhotoAsset',
+  { ...managedPhoto, sourceKind: null, hasOriginal: false },
+  true,
+);
+dataCheck('초안 사진 응답', 'DraftPhoto', draftPhoto, true);
+dataCheck(
+  '공개 직접 촬영 원문 없음',
+  'PublicPhoto',
+  { ...publicPhoto, sourceUrl: null, creatorName: '촬영자', licenseName: null },
+  true,
+);
+for (const [schema, sample, fields] of [
+  ['DraftPhoto', draftPhoto, ['focusX', 'focusY']],
+  ['DraftPhotoAsset', draftAsset, ['blockedAt', 'workTitle']],
+  ['PublicPhoto', publicPhoto, ['focusX', 'focusY', 'largeImageUrl', 'workTitle', 'sourceUrl']],
+  [
+    'PhotoAsset',
+    managedPhoto,
+    ['sourceKind', 'largeImageUrl', 'rightsVersion', 'publiclyVisible', 'hasOriginal', 'duplicate'],
+  ],
+]) {
+  for (const field of fields) {
+    const missing = clone(sample);
+    delete missing[field];
+    dataCheck(schema + ' 필수 응답 누락 ' + field, schema, missing, false);
+  }
+}
+for (const field of ['originalKey', 'evidenceKey', 'usageNote', 'blockedAt', 'rightsVersion']) {
+  dataCheck(
+    '공개 사진 내부 정보 차단 ' + field,
+    'PublicPhoto',
+    { ...publicPhoto, [field]: 'private' },
+    false,
+  );
+}
+for (const [schema, photo] of [
+  ['PublicPhoto', publicPhoto],
+  ['DraftPhoto', draftPhoto],
+]) {
+  dataCheck(schema + ' 응답 초점 범위 검사', schema, { ...photo, focusX: 101 }, false);
+  dataCheck(schema + ' 응답 초점 정수 검사', schema, { ...photo, focusY: 0.1 }, false);
+}
+for (const rightsVersion of [1, '0', '-1', '01']) {
+  dataCheck(
+    '권리 버전 거부 ' + JSON.stringify(rightsVersion),
+    'PhotoAsset',
+    { ...managedPhoto, rightsVersion },
+    false,
+  );
+}
+const evidence = {
+  id: '3',
+  checkedBy: '1',
+  checkedAt: now,
+  rightsSnapshot: { ...selfRights, workTitle: null, processingNote: '크기 조정' },
+  hasFile: false,
+  lastPublicEndAt: null,
+  retentionHold: true,
+};
+dataCheck('파일 없는 증빙 보존', 'PhotoEvidenceList', { items: [evidence] }, true);
+dataCheck('증빙 키 노출 거부', 'PhotoEvidence', { ...evidence, evidenceKey: 'private' }, false);
+dataCheck(
+  '검수 내역 원본 경로 거부',
+  'PhotoEvidence',
+  {
+    ...evidence,
+    rightsSnapshot: { ...evidence.rightsSnapshot, originalKey: 'private' },
+  },
+  false,
+);
+dataCheck('증빙 폐기 보류 해제', 'PhotoEvidenceHold', { retentionHold: false }, true);
+dataCheck('증빙 폐기 보류 누락', 'PhotoEvidenceHold', {}, false);
+dataCheck('저작자명 단독 정정', 'PhotoCorrection', { creatorName: '촬영자' }, true);
+dataCheck('저작자명 삭제 거부', 'PhotoCorrection', { creatorName: null }, false);
+dataCheck(
+  '정정으로 원문 교체 거부',
+  'PhotoCorrection',
+  { creatorName: '촬영자', sourceUrl: cc0.sourceUrl },
+  false,
+);
+const catalog = JSON.parse(
+  await readFile(
+    new URL('../../frontend/public/illustrations/catalog.json', import.meta.url),
+    'utf8',
+  ),
+);
+check('삽화 목록과 저장 계약 일치', () => {
+  const codes = catalog.map(({ code }) => code);
+  assert.deepEqual(spec.components.schemas.IllustrationCode.enum, codes);
+  assert.equal(new Set(codes).size, codes.length);
+  for (const code of codes) assert.match(code, /^[A-Z][A-Z0-9_]{0,29}$/);
+});
+dataCheck(
+  '여러 경험에서 같은 삽화 선택',
+  'DraftWrite',
+  {
+    ...blankDraft,
+    contentItems: [1, 2].map((displayOrder) => ({
+      ...content,
+      displayOrder,
+      illustrationCode: 'MARKET',
+    })),
+  },
+  true,
+);
+for (const [schema, item] of [
+  ['ContentWrite', content],
+  ['ContentItem', { ...content, id: '1', sources: [] }],
+  ['PublicContent', publicContent],
+]) {
+  for (const illustrationCode of ['MARKET', null]) {
+    dataCheck(`${schema} 삽화 ${illustrationCode}`, schema, { ...item, illustrationCode }, true);
+    dataCheck(
+      `${schema} 경험 외 삽화 필드 거부 ${illustrationCode}`,
+      schema,
+      { ...item, kind: 'ARRIVAL', illustrationCode },
+      false,
+    );
+  }
+}
+for (const illustrationCode of ['UNKNOWN_CODE', 'market', '', 1]) {
+  dataCheck(
+    `등록되지 않은 삽화 거부 ${illustrationCode}`,
+    'ContentWrite',
+    { ...content, illustrationCode },
+    false,
+  );
+}
 let d = clone(blankDraft);
 delete d.photos;
 dataCheck('전체 저장 배열 누락 차단', 'DraftWrite', d, false);
@@ -203,7 +517,9 @@ d.experiences = [1, 2, 3, 4].map((i) => ({ ...publicContent, id: String(i) }));
 dataCheck('공개 경험 4개 거부', 'CityDetail', d, false);
 d = clone(publicCity);
 d.photos = [];
-dataCheck('공개 사진 최소 1개', 'CityDetail', d, false);
+dataCheck('전체 사진 차단 후 본문 공개 유지', 'CityDetail', d, true);
+delete d.photos;
+dataCheck('공개 사진 배열 누락 거부', 'CityDetail', d, false);
 d = clone(publicCity);
 d.photos[0].altText = null;
 dataCheck('공개 대체 텍스트 필수', 'CityDetail', d, false);
@@ -383,14 +699,74 @@ check('도시 삭제 If-Match와 잠금', () =>
     ),
   ),
 );
-check('파일 업로드 JSON 메타데이터', () =>
-  assert.equal(
-    spec.paths['/admin/cities/{cityId}/photo-assets'].post.requestBody.content[
-      'multipart/form-data'
-    ].encoding.metadata.contentType,
-    'application/json',
-  ),
-);
+const photoBase = '/admin/cities/{cityId}/photo-assets';
+const photoPath = photoBase + '/{photoId}';
+for (const [path, method, needsLock, needsVersion, output] of [
+  [photoBase, 'get', true, false, 'PhotoAssetList'],
+  [photoBase, 'post', true, false, 'PhotoAsset'],
+  [photoBase + '/rights', 'get', false, false, 'PhotoAssetList'],
+  [photoPath + '/block', 'post', false, false, 'PhotoAsset'],
+  [photoPath + '/review', 'post', false, true, 'PhotoAsset'],
+  [photoPath + '/correct', 'post', false, true, 'PhotoAsset'],
+  [photoPath + '/release', 'post', false, true, 'PhotoAsset'],
+  [photoPath + '/evidence', 'get', false, false, 'PhotoEvidenceList'],
+  [photoPath + '/evidence/hold', 'put', false, false, 'PhotoEvidenceList'],
+]) {
+  check(`${method} ${path} 편집권·권리 버전·응답`, () => {
+    const operation = spec.paths[path][method];
+    const header = (name) => operation.parameters.find((p) => p.in === 'header' && p.name === name);
+    assert.equal(header('X-Edit-Lock-Token')?.required, needsLock ? true : undefined);
+    const version = header('If-Match');
+    assert.equal(version?.required, needsVersion ? true : undefined);
+    if (needsVersion) {
+      const matches = ajv.compile(version.schema);
+      assert.ok(matches('"12"'));
+      for (const bad of ['12', '"0"', '*', 'W/"12"', '"1", "2"', '"draft-1"'])
+        assert.ok(!matches(bad));
+      for (const status of [409, 412, 428]) assert.ok(operation.responses[status]);
+    }
+    const status = path === photoBase && method === 'post' ? 201 : 200;
+    assert.equal(
+      operation.responses[status].content['application/json'].schema.$ref,
+      '#/components/schemas/' + output,
+    );
+  });
+}
+for (const path of [photoBase, photoPath + '/review']) {
+  check(path + ' 사진 파일과 선택 증빙', () => {
+    const multipart = spec.paths[path].post.requestBody.content['multipart/form-data'];
+    assert.equal(multipart.encoding.metadata.contentType, 'application/json');
+    assert.equal(multipart.encoding.evidence.contentType, 'image/jpeg, image/png');
+    const validate = ajv.compile({ ...multipart.schema, components: spec.components });
+    const parts = path === photoBase ? { file: 'photo', metadata: ccBy } : { metadata: ccBy };
+    assert.ok(validate(parts));
+    assert.ok(validate({ ...parts, evidence: 'evidence' }));
+    assert.ok(!validate({ ...parts, metadata: legacyMetadata }));
+    assert.ok(!validate(path === photoBase ? { metadata: ccBy } : { ...parts, file: 'photo' }));
+  });
+}
+for (const suffix of ['/original', '/evidence/{evidenceId}/file']) {
+  check('관리자 전용 첨부 파일 ' + suffix, () => {
+    const operation = spec.paths[photoPath + suffix].get;
+    assert.ok(!operation.parameters.some((p) => p.name === 'X-Edit-Lock-Token'));
+    assert.ok(operation.responses[200].content['application/octet-stream']);
+    assert.ok(operation.responses[200].headers['Content-Disposition']);
+    assert.ok(operation.responses[401] && operation.responses[404]);
+  });
+}
+for (const suffix of ['', '/large']) {
+  check('사진 공개 경로와 비공개 응답 ' + suffix, () => {
+    const operation = spec.paths['/media/photo-assets/{assetId}' + suffix].get;
+    assert.deepEqual(operation.security, []);
+    assert.ok(operation.responses[200].content['image/jpeg']);
+    assert.ok(operation.responses[200].content['image/png']);
+    const cacheControl = ajv.compile(operation.responses[200].headers['Cache-Control'].schema);
+    assert.ok(cacheControl('private, no-cache'));
+    assert.ok(cacheControl('private, no-store'));
+    assert.ok(!cacheControl('public, max-age=3600'));
+    assert.ok(operation.responses[404]);
+  });
+}
 check('GET에 요청 본문 없음', () =>
   assert.ok(operations.filter((o) => o.method === 'get').every((o) => !o.operation.requestBody)),
 );

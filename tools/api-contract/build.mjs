@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 const ref = (name) => ({ $ref: '#/components/schemas/' + name });
 const text = (maxLength, extra = {}) => ({
@@ -86,17 +86,32 @@ add(
     ['violations', 'context'],
   ),
 );
+const sourceMetadata = {
+  publisherType: en('GOVERNMENT', 'TOURISM', 'OPERATOR', 'MEDIA', 'INDIVIDUAL', 'OTHER', 'UNKNOWN'),
+  channel: en('WEBSITE', 'SNS', 'OTHER', 'UNKNOWN'),
+  sourcePublishedAt: nullable(instant),
+};
 add(
   'SourceDocument',
-  obj({
-    id: ref('Id'),
-    url,
-    title: nonblank(500),
-    publisher: nullable(nonblank(200)),
-    createdAt: instant,
-  }),
+  obj(
+    {
+      id: ref('Id'),
+      url,
+      title: nonblank(500),
+      publisher: nullable(nonblank(200)),
+      createdAt: instant,
+      ...sourceMetadata,
+    },
+    Object.keys(sourceMetadata),
+  ),
 );
-add('SourceDocumentWrite', obj({ url, title: nonblank(500), publisher: nullable(nonblank(200)) }));
+add(
+  'SourceDocumentWrite',
+  obj(
+    { url, title: nonblank(500), publisher: nullable(nonblank(200)), ...sourceMetadata },
+    Object.keys(sourceMetadata),
+  ),
+);
 add(
   'SourceLinkWrite',
   obj({
@@ -124,40 +139,64 @@ add(
     checkedAt: instant,
   }),
 );
+const catalog = JSON.parse(
+  await readFile(
+    new URL('../../frontend/public/illustrations/catalog.json', import.meta.url),
+    'utf8',
+  ),
+);
+add('IllustrationCode', en(...catalog.map(({ code }) => code)));
+const contentSchema = (fields, code) => ({
+  ...obj({ ...fields, illustrationCode: nullable(code) }, ['illustrationCode']),
+  dependentSchemas: {
+    illustrationCode: { properties: { kind: { const: 'EXPERIENCE' } } },
+  },
+});
+// 과거에 저장된 코드는 목록이 바뀌어도 조회할 수 있도록 형식만 검사함.
+const storedIllustration = text(30, { pattern: '^[A-Z][A-Z0-9_]{0,29}$' });
 add(
   'ContentWrite',
-  obj({
-    id: nullable(ref('Id')),
-    kind,
-    title: nullable(nonblank(200)),
-    body: nullable(nonblank(3000)),
-    displayOrder: integer(1, 2147483647),
-    isSelected: bool,
-    sources: arr(ref('SourceLinkWrite')),
-  }),
+  contentSchema(
+    {
+      id: nullable(ref('Id')),
+      kind,
+      title: nullable(nonblank(200)),
+      body: nullable(nonblank(3000)),
+      displayOrder: integer(1, 2147483647),
+      isSelected: bool,
+      sources: arr(ref('SourceLinkWrite')),
+    },
+    ref('IllustrationCode'),
+  ),
 );
 add(
   'ContentItem',
-  obj({
-    id: ref('Id'),
-    kind,
-    title: nullable(nonblank(200)),
-    body: nullable(nonblank(3000)),
-    displayOrder: integer(1, 2147483647),
-    isSelected: bool,
-    sources: arr(ref('SourceLink')),
-  }),
+  contentSchema(
+    {
+      id: ref('Id'),
+      kind,
+      title: nullable(nonblank(200)),
+      body: nullable(nonblank(3000)),
+      displayOrder: integer(1, 2147483647),
+      isSelected: bool,
+      sources: arr(ref('SourceLink')),
+    },
+    storedIllustration,
+  ),
 );
 add(
   'PublicContent',
-  obj({
-    id: ref('Id'),
-    kind,
-    title: nonblank(200),
-    body: nonblank(3000),
-    displayOrder: integer(1),
-    sources: arr(ref('PublicSource'), { minItems: 1 }),
-  }),
+  contentSchema(
+    {
+      id: ref('Id'),
+      kind,
+      title: nonblank(200),
+      body: nonblank(3000),
+      displayOrder: integer(1),
+      sources: arr(ref('PublicSource'), { minItems: 1 }),
+    },
+    storedIllustration,
+  ),
 );
 const safetyFields = {
   kind: en('OFFICIAL_ADVISORY', 'LOCAL_CAUTION'),
@@ -173,6 +212,21 @@ const safetyFields = {
   effectiveFrom: nullable(instant),
   effectiveUntil: nullable(instant),
 };
+const reliability = {
+  reliabilityStatus: en('ACTIVE', 'RECHECKING', 'CONFLICT', 'ENDED'),
+  conflictSummary: nullable(nonblank(2000)),
+};
+const privateReview = { ...reliability, exceptionReason: nullable(nonblank(2000)) };
+const excerpt = { evidenceExcerpt: nullable(nonblank(4000)) };
+add(
+  'SafetySourceLinkWrite',
+  obj({ ...schemas.SourceLinkWrite.properties, ...excerpt }, ['evidenceExcerpt']),
+);
+add('SafetySourceLink', obj({ ...schemas.SourceLink.properties, ...excerpt }, ['evidenceExcerpt']));
+add(
+  'PublicSafetySource',
+  obj({ ...schemas.PublicSource.properties, ...sourceMetadata }, Object.keys(sourceMetadata)),
+);
 const safetyCombination = [
   {
     properties: {
@@ -197,11 +251,17 @@ const safetyCombination = [
   },
 ];
 add('SafetyItemWrite', {
-  ...obj({ ...safetyFields, sources: arr(ref('SourceLinkWrite')) }),
+  ...obj(
+    { ...safetyFields, ...privateReview, sources: arr(ref('SafetySourceLinkWrite')) },
+    Object.keys(privateReview),
+  ),
   oneOf: safetyCombination,
 });
 add('SafetyItem', {
-  ...obj({ id: ref('Id'), ...safetyFields, sources: arr(ref('SourceLink')) }),
+  ...obj(
+    { id: ref('Id'), ...safetyFields, ...privateReview, sources: arr(ref('SafetySourceLink')) },
+    Object.keys(privateReview),
+  ),
   oneOf: safetyCombination,
 });
 add('SafetyWrite', obj({ reviewState: review, items: arr(ref('SafetyItemWrite')) }));
@@ -219,19 +279,28 @@ add(
   'SafetyDraft',
   obj({ revisionId: ref('Id'), reviewState: review, items: arr(ref('SafetyItem')) }),
 );
+add(
+  'CountrySafetyView',
+  obj({ ...schemas.SafetyView.properties, baseRevisionId: nullable(ref('Id')) }),
+);
 add('PublicSafetyItem', {
-  ...obj({
-    id: ref('Id'),
-    ...safetyFields,
-    scopeType: en('COUNTRY_WIDE', 'REGION', 'CITY', 'SPECIFIC_PLACE'),
-    originalScopeText: nonblank(4000),
-    cityCoverage: en('WHOLE_CITY', 'PART_OF_CITY'),
-    cityScopeNote: nonblank(4000),
-    title: nonblank(200),
-    body: nonblank(3000),
-    temporalStatus: en('CURRENT', 'UPCOMING', 'EXPIRED'),
-    sources: arr(ref('PublicSource'), { minItems: 1 }),
-  }),
+  ...obj(
+    {
+      id: ref('Id'),
+      ...safetyFields,
+      scopeType: en('COUNTRY_WIDE', 'REGION', 'CITY', 'SPECIFIC_PLACE'),
+      originalScopeText: nonblank(4000),
+      cityCoverage: en('WHOLE_CITY', 'PART_OF_CITY'),
+      cityScopeNote: nonblank(4000),
+      title: nonblank(200),
+      body: nonblank(3000),
+      temporalStatus: en('CURRENT', 'UPCOMING', 'EXPIRED'),
+      reliabilityStatus: en('ACTIVE', 'RECHECKING', 'CONFLICT'),
+      conflictSummary: reliability.conflictSummary,
+      sources: arr(ref('PublicSafetySource'), { minItems: 1 }),
+    },
+    Object.keys(reliability),
+  ),
   oneOf: safetyCombination,
 });
 add(
@@ -243,47 +312,105 @@ add(
     publishedAt: instant,
   }),
 );
-add(
-  'PhotoMetadataWrite',
-  obj({
-    sourceUrl: url,
-    creatorName: nullable(nonblank(200)),
-    licenseName: nullable(nonblank(200)),
-    licenseUrl: nullable(url),
-    usageNote: nullable(nonblank(2000)),
-    rightsConfirmed: bool,
+const photoCredit = {
+  workTitle: nullable(nonblank(500)),
+  sourceUrl: nullable(url),
+  creatorName: nullable(nonblank(200)),
+  licenseName: nullable(nonblank(200)),
+  licenseUrl: nullable(url),
+};
+const sourceKind = en('SELF', 'CC0', 'CC_BY');
+const rightsFields = { ...photoCredit, sourceKind, usageNote: nullable(nonblank(2000)) };
+const photoSourceUrl = { ...url, pattern: '^https?://[^/?#@\\s]+(?:[/?#]\\S*)?$' };
+const imageLocation = { type: 'string', format: 'uri-reference', minLength: 1 };
+const ccByVersions = ['1.0', '2.0', '2.5', '3.0', '4.0'];
+add('PhotoMetadataWrite', {
+  ...obj({ ...rightsFields, rightsConfirmed: { const: true } }, ['workTitle']),
+  oneOf: [
+    {
+      properties: {
+        sourceKind: { const: 'SELF' },
+        creatorName: nonblank(200),
+        usageNote: nonblank(2000),
+        sourceUrl: { type: 'null' },
+        licenseName: { type: 'null' },
+        licenseUrl: { type: 'null' },
+      },
+    },
+    {
+      properties: {
+        sourceKind: { const: 'CC0' },
+        sourceUrl: photoSourceUrl,
+        licenseName: { const: 'CC0 1.0' },
+        licenseUrl: { const: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+      },
+    },
+    ...ccByVersions.map((version) => ({
+      properties: {
+        sourceKind: { const: 'CC_BY' },
+        sourceUrl: photoSourceUrl,
+        creatorName: nonblank(200),
+        licenseName: { const: `CC BY ${version}` },
+        licenseUrl: { const: `https://creativecommons.org/licenses/by/${version}/` },
+      },
+    })),
+  ],
+});
+add('PhotoCorrection', obj({ creatorName: nonblank(200) }));
+const draftAsset = {
+  id: ref('Id'),
+  cityId: ref('Id'),
+  imageUrl: text(),
+  ...photoCredit,
+  usageNote: nullable(nonblank(2000)),
+  rightsCheckedAt: nullable(instant),
+  blockedAt: nullable(instant),
+};
+add('DraftPhotoAsset', obj(draftAsset));
+add('PhotoAsset', {
+  ...obj({
+    ...draftAsset,
+    largeImageUrl: imageLocation,
+    sourceKind: nullable(sourceKind),
+    rightsVersion: text(19, { pattern: '^[1-9][0-9]{0,18}$' }),
+    publiclyVisible: bool,
+    hasOriginal: bool,
+    duplicate: bool,
   }),
-);
+  if: { properties: { publiclyVisible: { const: true } } },
+  then: { properties: { blockedAt: { type: 'null' }, rightsCheckedAt: instant } },
+});
 add(
-  'PhotoAsset',
+  'PhotoEvidence',
   obj({
     id: ref('Id'),
-    cityId: ref('Id'),
-    imageUrl: text(),
-    sourceUrl: url,
-    creatorName: nullable(nonblank(200)),
-    licenseName: nullable(nonblank(200)),
-    licenseUrl: nullable(url),
-    usageNote: nullable(nonblank(2000)),
-    rightsCheckedAt: nullable(instant),
+    checkedBy: ref('Id'),
+    checkedAt: instant,
+    rightsSnapshot: obj({ ...rightsFields, processingNote: text() }),
+    hasFile: bool,
+    lastPublicEndAt: nullable(instant),
+    retentionHold: bool,
   }),
 );
-add(
-  'PhotoLinkWrite',
-  obj({
-    photoAssetId: ref('Id'),
-    displayOrder: integer(1, 2147483647),
-    altText: nullable(nonblank(500)),
-    caption: nullable(nonblank(1000)),
-  }),
-);
+add('PhotoEvidenceHold', obj({ retentionHold: bool }));
+const photoFocus = { focusX: integer(0, 100), focusY: integer(0, 100) };
+const photoLayout = {
+  displayOrder: integer(1, 2147483647),
+  altText: nullable(nonblank(500)),
+  caption: nullable(nonblank(1000)),
+  ...photoFocus,
+};
+add('PhotoLinkWrite', {
+  ...obj({ photoAssetId: ref('Id'), ...photoLayout }, ['focusX', 'focusY']),
+  dependentRequired: { focusX: ['focusY'], focusY: ['focusX'] },
+  description:
+    'Send both focus percentages or neither. Omission preserves the current draft focus for this asset and defaults new links to (50, 50). Origin is top left after orientation correction.',
+});
 add(
   'DraftPhoto',
   obj({
-    asset: ref('PhotoAsset'),
-    displayOrder: integer(1, 2147483647),
-    altText: nullable(nonblank(500)),
-    caption: nullable(nonblank(1000)),
+    asset: ref('DraftPhotoAsset'),
+    ...photoLayout,
   }),
 );
 add(
@@ -291,13 +418,12 @@ add(
   obj({
     assetId: ref('Id'),
     imageUrl: text(),
+    largeImageUrl: imageLocation,
+    ...photoFocus,
     displayOrder: integer(1),
     altText: nonblank(500),
     caption: nullable(nonblank(1000)),
-    sourceUrl: url,
-    creatorName: nullable(nonblank(200)),
-    licenseName: nullable(nonblank(200)),
-    licenseUrl: nullable(url),
+    ...photoCredit,
   }),
 );
 const editable = {
@@ -358,25 +484,29 @@ add(
 );
 add(
   'PublishedCity',
-  obj({
-    id: ref('Id'),
-    country: ref('Country'),
-    nameKo: nonblank(150),
-    nameEn: nonblank(150),
-    coordinates: ref('Coordinates'),
-    visibility: { const: 'PUBLIC' },
-    revisionId: ref('Id'),
-    tagline: nonblank(200),
-    tags: arr(ref('Tag')),
-    photos: arr(ref('PublicPhoto'), { minItems: 1 }),
-    experiences: arr(ref('PublicContent'), { minItems: 1, maxItems: 3 }),
-    visitPeriods: arr(ref('PublicContent'), { minItems: 1 }),
-    arrival: arr(ref('PublicContent'), { minItems: 1 }),
-    localTransport: arr(ref('PublicContent'), { minItems: 1 }),
-    considerations: arr(ref('PublicContent')),
-    safety: ref('PublicSafety'),
-    publishedAt: instant,
-  }),
+  obj(
+    {
+      id: ref('Id'),
+      country: ref('Country'),
+      nameKo: nonblank(150),
+      nameEn: nonblank(150),
+      coordinates: ref('Coordinates'),
+      visibility: { const: 'PUBLIC' },
+      revisionId: ref('Id'),
+      tagline: nonblank(200),
+      tags: arr(ref('Tag')),
+      photos: arr(ref('PublicPhoto'), { minItems: 0 }),
+      experiences: arr(ref('PublicContent'), { minItems: 1, maxItems: 3 }),
+      visitPeriods: arr(ref('PublicContent'), { minItems: 1 }),
+      arrival: arr(ref('PublicContent'), { minItems: 1 }),
+      localTransport: arr(ref('PublicContent'), { minItems: 1 }),
+      considerations: arr(ref('PublicContent')),
+      safety: ref('PublicSafety'),
+      countrySafety: nullable(ref('PublicSafety')),
+      publishedAt: instant,
+    },
+    ['countrySafety'],
+  ),
 );
 add('CityDetail', { oneOf: [ref('PreparingCity'), ref('PublishedCity')] });
 add('CitySearchResult', obj({ type: { const: 'CITY' }, city: ref('CitySummary') }));
@@ -473,6 +603,10 @@ add(
       'DISCARD_DRAFT',
       'PUBLISH',
       'SAFETY_PUBLISH',
+      'PHOTO_CORRECT',
+      'PHOTO_BLOCK',
+      'PHOTO_REVIEW',
+      'PHOTO_RELEASE',
       'UNPUBLISH',
       'SET_VISIBILITY',
       'DELETE',
@@ -539,6 +673,7 @@ for (const [name, item] of [
   ['CountryList', 'Country'],
   ['TagList', 'Tag'],
   ['PhotoAssetList', 'PhotoAsset'],
+  ['PhotoEvidenceList', 'PhotoEvidence'],
   ['SearchResponse', 'SearchResult'],
 ])
   add(name, obj({ items: arr(ref(item)) }));
@@ -577,6 +712,11 @@ const match = hdr(
   'If-Match',
   text(undefined, { pattern: '^"[^"\\r\\n]+"$' }),
   'Single strong ETag returned by GET of this exact resource. No wildcard or comma-separated list.',
+);
+const rightsMatch = hdr(
+  'If-Match',
+  text(undefined, { pattern: '^"[1-9][0-9]{0,18}"$' }),
+  'The selected asset’s rightsVersion enclosed in double quotes, e.g. "3".',
 );
 const etagHeader = {
   ETag: {
@@ -627,7 +767,7 @@ function op(path, method, operationId, summary, options = {}) {
   const {
     auth = false,
     lock = false,
-    conditional = false,
+    conditional,
     request,
     output,
     status = 200,
@@ -643,7 +783,7 @@ function op(path, method, operationId, summary, options = {}) {
     params.push({ in: 'path', name: m[1], required: true, schema: ref('Id') });
   if (auth && !['get', 'head'].includes(method)) params.push(csrf);
   if (lock) params.push(lease);
-  if (conditional) params.push(match);
+  if (conditional) params.push(conditional);
   const success = response(output, 'Success', etag);
   if (location) {
     success.headers ??= {};
@@ -696,7 +836,7 @@ op('/cities/{cityId}', 'get', 'getCity', '도시 상세 또는 준비 중 안내
   output: 'CityDetail',
   errors: [404],
   description:
-    'PUBLIC combines current general and current safety revisions. PREPARING returns only safe basic fields. HIDDEN/deleted return 404. Experience limit 3. No admin evidence notes or storage keys.',
+    'PUBLIC combines current general and current safety revisions. Return only visible photos in display order, including an empty array if all are blocked. PREPARING returns only safe basic fields. HIDDEN/deleted return 404. Experience limit 3. No admin evidence notes or storage keys.',
 });
 op('/search', 'get', 'searchDestinations', '등록 도시·국가 검색', {
   output: 'SearchResponse',
@@ -712,16 +852,28 @@ op('/tags', 'get', 'listPublicTags', '활성 태그 사전', {
   description:
     'All active tags. Tag filtering is not added to MVP merely because a dictionary exists.',
 });
-op('/media/photo-assets/{assetId}', 'get', 'getPhotoImage', '공개 또는 관리자용 사진', {
-  errors: [404],
-  media: {
-    'image/jpeg': { schema: { type: 'string', format: 'binary' } },
-    'image/png': { schema: { type: 'string', format: 'binary' } },
-    'image/webp': { schema: { type: 'string', format: 'binary' } },
-  },
-  description:
-    'Anonymous access only if asset is referenced by a PUBLIC city current revision. Authenticated active admin may view retained assets for editing/history. Otherwise 404. Deleted assets unavailable. Never expose filesystem paths.',
-});
+const binaryFile = { type: 'string', format: 'binary' };
+for (const [suffix, operation, summary] of [
+  ['', 'getPhotoImage', '패널용 사진'],
+  ['/large', 'getLargePhotoImage', '확대용 사진'],
+]) {
+  const image = op('/media/photo-assets/{assetId}' + suffix, 'get', operation, summary, {
+    errors: [404],
+    media: {
+      'image/jpeg': { schema: binaryFile },
+      'image/png': { schema: binaryFile },
+      'image/webp': { schema: binaryFile },
+    },
+    description:
+      'Anonymous access requires a rights-checked, unblocked photo on the current PUBLIC revision. Active admins may view retained assets. Otherwise 404. Never return private originals or evidence.',
+  });
+  image.responses[200].headers = {
+    'Cache-Control': {
+      schema: en('private, no-cache', 'private, no-store', 'no-store'),
+      description: 'Private revalidation for public images. Admin responses prohibit storage.',
+    },
+  };
+}
 op('/admin/csrf', 'get', 'getCsrf', 'CSRF 토큰 발급', {
   output: obj({ headerName: { const: 'X-CSRF-TOKEN' }, token: nonblank(512) }),
   description:
@@ -795,7 +947,7 @@ op('/admin/cities/{cityId}', 'get', 'getAdminCity', '도시 관리 상태', {
 op('/admin/cities/{cityId}', 'patch', 'changeCityVisibility', '도시 비공개·준비 중 전환', {
   auth: true,
   lock: true,
-  conditional: true,
+  conditional: match,
   request: obj({ visibility: en('HIDDEN', 'PREPARING') }),
   output: 'CityAdmin',
   etag: true,
@@ -806,7 +958,7 @@ op('/admin/cities/{cityId}', 'patch', 'changeCityVisibility', '도시 비공개�
 op('/admin/cities/{cityId}', 'delete', 'deleteCity', '도시 물리 삭제와 이력 보존', {
   auth: true,
   lock: true,
-  conditional: true,
+  conditional: match,
   status: 204,
   errors: [404],
   description:
@@ -836,6 +988,14 @@ op('/admin/cities/{cityId}/edit-lock/heartbeats', 'post', 'renewEditLock', '편�
   errors: [404],
   description:
     'Every 60 seconds. Valid unexpired lease only, extend to server time +300 seconds. Not user activity. Expired token cannot revive lease.',
+});
+op('/admin/cities/{cityId}/edit-lock/resumptions', 'post', 'resumeEditLock', '본인 편집 재개', {
+  auth: true,
+  request: obj({ expectedEditorInstanceId: uuid, editorInstanceId: uuid }),
+  output: 'Lease',
+  errors: [404, 409],
+  description:
+    'Explicitly confirmed resumption of an active lease owned by the same actor and authenticated session. Compare observed editor UUID under the CITY row lock; issue a fresh editor UUID/token and replace session binding atomically. Old token cannot save, renew, or release. Expired leases require fresh acquisition. Does not renew user activity.',
 });
 op('/admin/cities/{cityId}/edit-lock', 'delete', 'releaseEditLock', '편집권 반납', {
   auth: true,
@@ -868,7 +1028,7 @@ op('/admin/cities/{cityId}/draft', 'get', 'getDraft', '편집 초안 조회', {
 op('/admin/cities/{cityId}/draft', 'put', 'replaceDraft', '도시 초안 전체 저장', {
   auth: true,
   lock: true,
-  conditional: true,
+  conditional: match,
   request: 'DraftWrite',
   output: 'Draft',
   etag: true,
@@ -879,7 +1039,7 @@ op('/admin/cities/{cityId}/draft', 'put', 'replaceDraft', '도시 초안 전체 
 op('/admin/cities/{cityId}/draft', 'delete', 'discardDraft', '수정 초안 폐기', {
   auth: true,
   lock: true,
-  conditional: true,
+  conditional: match,
   status: 204,
   errors: [404, 409],
   description:
@@ -931,7 +1091,7 @@ op('/admin/cities/{cityId}/safety', 'get', 'getCurrentSafety', '현재 공개 �
 });
 op('/admin/cities/{cityId}/safety', 'put', 'publishSafety', '안전정보 독립 게시', {
   auth: true,
-  conditional: true,
+  conditional: match,
   request: 'SafetyWrite',
   output: 'SafetyView',
   etag: true,
@@ -939,7 +1099,56 @@ op('/admin/cities/{cityId}/safety', 'put', 'publishSafety', '안전정보 독립
   description:
     'Replaces current safety representation with a new immutable version after review. If-Match requires newest safety GET. Valid session+CSRF always; NO general edit lease requirement. On stale ETag 412, preserve client input and review again. Does not change visibility or general draft.',
 });
-op('/admin/cities/{cityId}/photo-assets', 'get', 'listPhotoAssets', '도시 사진 자산 목록', {
+add(
+  'SafetySourceChecks',
+  obj({
+    items: arr(
+      obj({
+        sourceDocumentId: ref('Id'),
+        title: nonblank(500),
+        url,
+        outcome: en('FAILED', 'CHANGED', 'DUE'),
+        checkedAt: instant,
+        cityId: nullable(ref('Id')),
+        countryCode: nullable(en('JP')),
+      }),
+    ),
+  }),
+);
+op('/admin/safety-source-checks', 'get', 'listSafetySourceChecks', '안전 원문 재검토 목록', {
+  auth: true,
+  output: 'SafetySourceChecks',
+});
+op('/admin/countries/JP/safety', 'get', 'getJapanSafety', '일본 전국 공지 조회', {
+  auth: true,
+  output: 'CountrySafetyView',
+  etag: true,
+  errors: [404],
+});
+op('/admin/countries/JP/safety', 'put', 'publishJapanSafety', '일본 전국 공지 검토·게시', {
+  auth: true,
+  conditional: match,
+  request: 'SafetyWrite',
+  output: 'CountrySafetyView',
+  etag: true,
+  errors: [404, 422],
+  description:
+    'Only COUNTRY_WIDE / WHOLE_CITY items are accepted. Each approved revision applies to public Japanese cities.',
+});
+op(
+  '/admin/countries/JP/safety/revisions/{revisionId}',
+  'get',
+  'getJapanSafetyRevision',
+  '일본 전국 공지 게시 이력',
+  {
+    auth: true,
+    output: 'CountrySafetyView',
+    errors: [404],
+  },
+);
+const photoAssets = '/admin/cities/{cityId}/photo-assets';
+const photoPath = photoAssets + '/{photoId}';
+op(photoAssets, 'get', 'listPhotoAssets', '도시 사진 자산 목록', {
   auth: true,
   lock: true,
   output: 'PhotoAssetList',
@@ -947,34 +1156,97 @@ op('/admin/cities/{cityId}/photo-assets', 'get', 'listPhotoAssets', '도시 사�
   description:
     'Includes retained assets for reuse in same city. Listing does not attach asset to draft.',
 });
-const upload = op(
-  '/admin/cities/{cityId}/photo-assets',
-  'post',
-  'uploadPhoto',
-  '사진 업로드·권리 메타데이터 등록',
-  {
-    auth: true,
-    lock: true,
-    status: 201,
-    output: 'PhotoAsset',
-    location: true,
-    errors: [404, 413, 415, 422],
-    description:
-      'Proposed limits: JPEG/PNG/WebP only, 10 MiB/file, max 40 megapixels decoded; reject SVG and external URL fetching. Validate bytes, generate storage key, strip unnecessary EXIF. New asset only, never overwrite published files. rightsConfirmed stamps server time. Recheck lease after upload. Attach via draft PUT.',
-  },
-);
-upload.requestBody = {
-  required: true,
-  content: {
-    'multipart/form-data': {
-      schema: obj({
-        file: { type: 'string', format: 'binary' },
-        metadata: ref('PhotoMetadataWrite'),
-      }),
-      encoding: { metadata: { contentType: 'application/json' } },
+op(photoAssets + '/rights', 'get', 'listPhotoRights', '도시 사진 권리 관리 목록', {
+  auth: true,
+  output: 'PhotoAssetList',
+  errors: [404],
+});
+function photoMultipart(includeFile) {
+  return {
+    required: true,
+    content: {
+      'multipart/form-data': {
+        schema: obj(
+          {
+            ...(includeFile ? { file: binaryFile } : {}),
+            metadata: ref('PhotoMetadataWrite'),
+            evidence: { ...binaryFile, description: 'Private JPEG or PNG, up to 10 MiB.' },
+          },
+          ['evidence'],
+        ),
+        encoding: {
+          ...(includeFile ? { file: { contentType: 'image/jpeg, image/png, image/webp' } } : {}),
+          metadata: { contentType: 'application/json' },
+          evidence: { contentType: 'image/jpeg, image/png' },
+        },
+      },
     },
-  },
+  };
+}
+const upload = op(photoAssets, 'post', 'uploadPhoto', '사진 업로드·권리 메타데이터 등록', {
+  auth: true,
+  lock: true,
+  status: 201,
+  output: 'PhotoAsset',
+  location: true,
+  errors: [404, 413, 415, 422],
+  description:
+    'JPEG/PNG/WebP, up to 10 MiB and 40 megapixels. Register a new asset after rights confirmation. Attach separately via draft PUT.',
+});
+upload.requestBody = photoMultipart(true);
+op(photoPath + '/block', 'post', 'blockPhoto', '사진 긴급 공개 차단', {
+  auth: true,
+  output: 'PhotoAsset',
+  errors: [404, 409, 422],
+  description: 'Block immediately without If-Match. Repeated calls keep the photo blocked.',
+});
+const rightsChange = {
+  auth: true,
+  conditional: rightsMatch,
+  output: 'PhotoAsset',
+  errors: [404, 409, 422],
 };
+op(photoPath + '/release', 'post', 'releasePhoto', '재검수한 사진의 공개 차단 해제', {
+  ...rightsChange,
+  description:
+    'Requires completed review. Only photos on a current PUBLIC revision become visible.',
+});
+op(photoPath + '/correct', 'post', 'correctPhoto', '사진 저작자명 정정', {
+  ...rightsChange,
+  request: 'PhotoCorrection',
+});
+const reviewPhoto = op(photoPath + '/review', 'post', 'reviewPhoto', '사진 권리 재검수', {
+  ...rightsChange,
+  errors: [...rightsChange.errors, 413, 415],
+  description: 'Record review and evidence. A blocked photo stays blocked until explicit release.',
+});
+reviewPhoto.requestBody = photoMultipart(false);
+for (const [suffix, operation, summary] of [
+  ['/original', 'downloadPhotoOriginal', '비공개 사진 원본 다운로드'],
+  ['/evidence/{evidenceId}/file', 'downloadPhotoEvidence', '권리 증빙 파일 다운로드'],
+]) {
+  const download = op(photoPath + suffix, 'get', operation, summary, {
+    auth: true,
+    media: { 'application/octet-stream': { schema: binaryFile } },
+    errors: [404],
+  });
+  download.responses[200].headers = {
+    'Content-Disposition': { schema: text(undefined, { pattern: '^attachment' }) },
+  };
+}
+op(photoPath + '/evidence', 'get', 'listPhotoEvidence', '사진 권리 검수와 증빙 목록', {
+  auth: true,
+  output: 'PhotoEvidenceList',
+  errors: [404],
+  description: 'Retained evidence remains available by the same IDs after city deletion.',
+});
+op(photoPath + '/evidence/hold', 'put', 'setPhotoEvidenceHold', '사진 단위 증빙 폐기 보류 설정', {
+  auth: true,
+  request: 'PhotoEvidenceHold',
+  output: 'PhotoEvidenceList',
+  errors: [404, 422],
+  description: 'Set retention hold for all evidence of the photo, including after city deletion.',
+});
 op('/admin/source-documents', 'get', 'listSourceDocuments', '등록한 출처 검색', {
   auth: true,
   output: 'SourcePage',
@@ -989,7 +1261,7 @@ op('/admin/source-documents', 'post', 'createSourceDocument', '출처 문서 등
   location: true,
   errors: [422],
   description:
-    'Registers URL/title/publisher only; no fetching and no verification timestamp. Checking a content claim occurs in draft source links.',
+    'Registers immutable source metadata. A new document can use the same URL. Source classification does not confirm an individual claim.',
 });
 op('/admin/source-documents/{sourceId}', 'get', 'getSourceDocument', '출처 문서 상세', {
   auth: true,
