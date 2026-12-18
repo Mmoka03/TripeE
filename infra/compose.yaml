@@ -13,6 +13,9 @@ services:
     volumes:
       - tripee-postgres-data:/var/lib/postgresql
       - ../backend/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ../backend/db/migrations/002-safety-reliability.sql:/docker-entrypoint-initdb.d/02-safety-reliability.sql:ro
+      - ../backend/db/migrations/003-content-illustration.sql:/docker-entrypoint-initdb.d/03-content-illustration.sql:ro
+      - ../backend/db/migrations/004-photo-rights.sql:/docker-entrypoint-initdb.d/04-photo-rights.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
@@ -31,6 +34,9 @@ services:
       TRIPEE_DB_PASSWORD: ${TRIPEE_DB_PASSWORD:-}
     volumes:
       - ./provision-backend.sql:/provision-backend.sql:ro
+      - ../backend/db/migrations/002-safety-reliability.sql:/migrations/002-safety-reliability.sql:ro
+      - ../backend/db/migrations/003-content-illustration.sql:/migrations/003-content-illustration.sql:ro
+      - ../backend/db/migrations/004-photo-rights.sql:/migrations/004-photo-rights.sql:ro
     depends_on:
       db:
         condition: service_healthy
@@ -38,6 +44,9 @@ services:
     command:
       - |
         : "$${TRIPEE_DB_PASSWORD:?Set TRIPEE_DB_PASSWORD in infra/.env}"
+        psql -X --no-password -v ON_ERROR_STOP=1 -f /migrations/002-safety-reliability.sql
+        psql -X --no-password -v ON_ERROR_STOP=1 -f /migrations/003-content-illustration.sql
+        psql -X --no-password -v ON_ERROR_STOP=1 -f /migrations/004-photo-rights.sql
         psql -X --no-password --single-transaction -v ON_ERROR_STOP=1 -f /provision-backend.sql
         export PGUSER=tripee_backend PGPASSWORD="$$TRIPEE_DB_PASSWORD"
         exec psql -X --no-password -c 'SELECT id FROM tripee.city LIMIT 0'
