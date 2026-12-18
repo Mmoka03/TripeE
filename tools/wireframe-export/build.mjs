@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 // 원본 사진을 중복 관리하지 않고 배포용 가져오기 파일에만 포함함.
@@ -15,12 +16,29 @@ vm.runInContext(
   context,
 );
 const packageData = { ...context.TripeEWireframes, images: {} };
+// 공개 웹 경로에 사진을 복제하지 않고 검수본과 해시가 일치할 때만 패키지에 포함함.
+const { photo: kyoto } = JSON.parse(
+  await readFile(path.join(root, 'tools/dev-data/kyoto.json'), 'utf8'),
+);
+const sample = 'kyoto.jpg';
+for (const frame of packageData.frames) {
+  for (const node of frame.nodes) {
+    if (node.type === 'image' && node.sample === 'kyoto') node.src = sample;
+  }
+}
 const sources = new Set(
   packageData.frames.flatMap((frame) =>
     frame.nodes.filter((node) => node.type === 'image').map((node) => node.src),
   ),
 );
 for (const src of sources) {
+  if (src === sample) {
+    const bytes = await readFile(path.join(root, 'tools/dev-data/media/kyoto.jpg'));
+    if (createHash('sha256').update(bytes).digest('hex') !== kyoto.sha256)
+      throw new Error('교토 사진이 검수본과 일치하지 않음.');
+    packageData.images[src] = bytes.toString('base64');
+    continue;
+  }
   packageData.images[src] = (
     await readFile(path.resolve(root, 'frontend/public/wireframe', src))
   ).toString('base64');
@@ -37,6 +55,11 @@ const photoCredits = context.TripeEIntro.cities
     (photo) =>
       `${photo.src}\n${photo.title} / ${photo.author}\n${photo.license}: ${photo.licenseUrl}\n출처: ${photo.source}\n화면 비율에 맞게 크롭함. 일부 화면에 어두운 오버레이를 적용함.\n`,
   );
+if (sources.has(sample)) {
+  photoCredits.push(
+    `${sample}\n${kyoto.workTitle} / ${kyoto.creatorName}\n${kyoto.licenseName}: ${kyoto.licenseUrl}\n출처: ${kyoto.sourceUrl}\n웹용으로 축소·압축하고 화면 비율에 맞게 크롭함.\n`,
+  );
+}
 photoCredits.push(
   "earth-night-2016.jpg\nBlack Marble 2016 (Rotating Globe) / NASA's Goddard Space Flight Center\n출처: https://svs.gsfc.nasa.gov/30878/\n이용 지침: https://www.nasa.gov/nasa-brand-center/images-and-media/\n2016년 관측자료, 화면 비율에 맞게 크롭함.\n",
 );

@@ -43,6 +43,12 @@
       if (item.type === 'rect') node.style.background = item.fill;
       if (item.type === 'image') {
         node.src = item.src;
+        if (item.sample) {
+          node.style.objectFit = 'contain';
+          node.style.background = '#e6efe9';
+          node.style.padding = '42px';
+          node.style.boxSizing = 'border-box';
+        }
         node.alt = item.name;
         node.loading = 'lazy';
       }
