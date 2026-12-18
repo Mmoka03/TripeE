@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>대표 경험 삽화 · TripeE</title>
+    <link rel="icon" href="../brand/tripee-mark.svg" />
+    <link rel="stylesheet" href="catalog.css" />
+  </head>
+  <body>
+    <header>
+      <img alt="" src="../brand/tripee-mark.svg" width="30" height="30" /><strong>TripeE</strong
+      ><span>대표 경험 삽화</span><label><input type="checkbox" id="mono" />단색 검수</label>
+    </header>
+    <main>
+      <div class="tools">
+        <h1>삽화 찾기 <span id="count"></span></h1>
+        <label class="search"
+          ><svg
+            aria-hidden="true"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <circle cx="10" cy="10" r="7" />
+            <path d="M15 15l6 6" /></svg
+          ><input
+            type="search"
+            aria-label="도시, 명소, 경험 또는 코드 검색"
+            placeholder="도시, 명소, 경험 또는 코드"
+            autocomplete="off"
+        /></label>
+      </div>
+      <nav aria-label="삽화 분류"></nav>
+      <div id="grid"></div>
+      <p id="status" role="status">삽화 목록을 불러오고 있어요.</p>
+    </main>
+    <dialog aria-labelledby="name">
+      <div class="title">
+        <h2 id="name"></h2>
+        <button id="close" aria-label="닫기">×</button>
+      </div>
+      <p id="keywords"></p>
+      <section aria-label="크기별 미리보기"></section>
+      <div class="actions">
+        <code></code><button id="copy">코드 복사</button><a download>SVG 받기</a>
+      </div>
+      <p role="status" id="feedback"></p>
+    </dialog>
+    <script type="module" src="catalog.js"></script>
+  </body>
+</html>
