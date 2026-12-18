@@ -4,6 +4,24 @@
 
 > PostgreSQL 채택 확정. 물리 자료형·제약조건·DB/서비스 책임의 최신 기준은 [제약조건 정의 v1](db-constraints-v1.md)과 [초기 DDL](../../backend/db/schema.sql)을 따른다. DDL은 메모리 내 PostgreSQL 엔진으로 검증했으며 서비스 및 네이티브 서버 검증은 별도다.
 
+## 사진 관리 DB 변경 초안
+
+2026-12-17 [사진 게시·보존 정책](../city-detail-policy.md)을 [004 마이그레이션](../../backend/db/migrations/004-photo-rights.sql)에 반영함. 아래 관계도는 변경 전 기준임. [사진 DB 상세 설계와 검수 기준](../photo-db-design.md)에 컬럼·제약조건·전환 절차를 정리함.
+
+| 대상                           | 변경 내용                                                                                                                                                             |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `photo_asset`                  | 도시별 사진 원본·변환본 저장 키, 등록 시각, 원본 해시, 촬영·출처 구분, 현재 검수 결과와 공개 차단 상태를 관리함. 기존 권리 확인 시각은 유지함                         |
+| `revision_photo`               | 버전별 초점 좌표를 저장함. 기본값은 중앙(50, 50), 각 축은 0~100 범위임. 초안 복사와 전체 저장 시 좌표도 복사·보존함                                                   |
+| `photo_rights_evidence` (신규) | 사진 한 장에 여러 검수 기록을 연결함. 당시 출처·저작자·이용 조건, 증빙 키, 확인자·시각을 남김. 사진 삭제 후에도 식별 가능한 참조값을 남기고 증빙은 별도로 만료 처리함 |
+| `audit_event`                  | 정정·차단·재공개의 처리자와 시각, 변경 전후 값을 기록할 수 있도록 기존 동작 제약을 확장함. 증빙 파일과 비공개 경로는 감사 기록에 복제하지 않음                        |
+| `photo_cleanup_job`            | 기존 파일별 정리·재시도를 재사용함. 증빙은 보존 기한과 분쟁 보류 여부를 확인한 뒤에만 폐기 대상으로 처리함                                                            |
+
+**검수할 경계**
+
+- 사진이 게시 버전에 포함돼 있어도 차단 상태면 공개 목록과 파일 직접 조회에서 모두 제외함. 소개 페이지·지도 카드에 남은 별도 사본도 확인함. 정상 게시에는 사용 가능한 사진이 최소 한 장 필요하며, 게시 후 모두 차단된 경우에는 사진 없이 본문을 조회할 수 있어야 함.
+- 사진을 삭제해도 증빙의 마지막 공개 종료 시각과 분쟁 보류 여부를 확인할 수 있어야 함. 삭제 시 증빙까지 연쇄 삭제하는 구조는 사용하지 않음. 만료된 증빙을 감사 이력에서 다시 읽을 수 없도록 이력에 남길 항목을 제한함.
+- 기존 PNG는 변환본 확인 전까지 유지함. 원본·확인자·공개 종료 시각을 확인할 수 없는 과거 데이터에 임의의 값을 채우지 않음.
+
 ## 1. 확정된 요구사항과 제안한 처리 규칙
 
 ### 사용자와 합의한 요구사항
@@ -36,7 +54,8 @@
 erDiagram
     COUNTRY ||--o{ CITY : contains
     CITY ||--o{ CITY_REVISION : versions
-    CITY ||--o{ SAFETY_REVISION : safety_versions
+    CITY |o--o{ SAFETY_REVISION : city_versions
+    COUNTRY |o--o{ SAFETY_REVISION : national_versions
     CITY ||--o| CITY_EDIT_LOCK : edit_lease
     ADMIN_ACCOUNT ||--o{ CITY_EDIT_LOCK : owns
     ADMIN_ACCOUNT ||--o{ CITY_REVISION : creates
@@ -52,6 +71,7 @@ erDiagram
     SAFETY_REVISION ||--o{ SAFETY_ITEM : contains
     SAFETY_ITEM ||--o{ SAFETY_SOURCE : supported_by
     SOURCE_DOCUMENT ||--o{ SAFETY_SOURCE : evidence
+    SOURCE_DOCUMENT ||--o| SAFETY_SOURCE_CHECK : last_scheduled_check
     ADMIN_ACCOUNT ||--o{ AUDIT_EVENT : performs
 
     COUNTRY {
@@ -91,6 +111,7 @@ erDiagram
     SAFETY_REVISION {
         bigint id PK
         bigint city_id FK
+        bigint country_id FK
         bigint base_revision_id FK
         varchar review_state
         bigint created_by FK
@@ -145,12 +166,16 @@ erDiagram
         text body
         integer display_order
         boolean is_selected
+        varchar illustration_code
     }
     SOURCE_DOCUMENT {
         bigint id PK
         text url
         varchar title
         varchar publisher
+        varchar publisher_type
+        varchar channel
+        timestamp source_published_at
         timestamp created_at
     }
     CONTENT_SOURCE {
@@ -166,6 +191,9 @@ erDiagram
         varchar kind
         varchar assessment
         varchar official_level
+        varchar reliability_status
+        text conflict_summary
+        text exception_reason
         varchar scope_type
         text original_scope_text
         varchar city_coverage
@@ -180,8 +208,17 @@ erDiagram
         bigint safety_item_id PK,FK
         bigint source_document_id PK,FK
         text evidence_note
+        text evidence_excerpt
         timestamp checked_at
         bigint checked_by FK
+    }
+    SAFETY_SOURCE_CHECK {
+        bigint source_document_id PK,FK
+        timestamp slot_at
+        timestamp checked_at
+        varchar outcome
+        varchar digest
+        timestamp changed_at
     }
     ADMIN_ACCOUNT {
         bigint id PK
@@ -217,7 +254,7 @@ erDiagram
 
 ### 독립된 안전정보
 
-- SAFETY_REVISION은 도시별 안전정보 묶음이다. review_state는 UNVERIFIED / PARTIAL / CHECKED이다.
+- SAFETY_REVISION은 도시 한 곳 또는 국가 한 곳에 속함. 두 FK 중 하나만 값이 있어야 함. 첫 출시의 국가 게시 대상은 일본이며 해당 국가에 속한 공개 도시가 최신 전국 판을 공유함. review_state는 UNVERIFIED / PARTIAL / CHECKED임.
 - SAFETY_ITEM과 SAFETY_SOURCE는 SAFETY_REVISION에 연결된다. 내용·적용 범위·근거 확인 규칙은 v1과 같다.
 - CITY.published_safety_revision_id가 현재 제공할 안전정보를 결정한다.
 - CITY_REVISION.base_safety_revision_id는 일반 초안에서 안전정보를 검토한 기반 공개 버전이다.
@@ -330,7 +367,7 @@ erDiagram
 4. 일반 버전 및 전용 하위 연결/본문을 제거하고, 안전 버전과 항목/연결을 제거한 뒤 사진 자산과 CITY를 삭제한다. 버전 간 지연 FK는 트랜잭션 끝에 검사한다. 편집 잠금은 도시 삭제에 따라 제거된다.
 5. COUNTRY, TAG, ADMIN_ACCOUNT 및 다른 도시가 참조하는 SOURCE_DOCUMENT는 삭제하지 않는다. 참조가 없는 출처 문서는 별도 정리 대상으로 둔다.
 6. 감사 이벤트는 남기고 커밋한다. 삭제 후 읽기/저장/게시 API는 도시 없음으로 응답한다.
-7. 실제 사진 파일은 DB 커밋 이후 제거한다. 파일 삭제 실패 시 감사 삭제 이벤트에 기록된 storage_key를 이용해 재시도할 수 있도록 운영 정리 절차를 둔다. DB 롤백과 파일 삭제를 같은 원자 작업으로 가정하지 않는다.
+7. 삭제할 일반 사진 파일의 키를 같은 트랜잭션에서 `photo_cleanup_job`에 등록함. DB 커밋 후 실제 파일을 삭제하고 실패 시 같은 작업으로 재시도함. 감사 이벤트에는 비공개 저장 키를 남기지 않음. 권리 증빙은 별도 보존 기준을 따름.
 
 비공개는 위 삭제 절차를 수행하지 않는다. visibility만 바꾸고 데이터를 유지하며 비공개 이벤트를 기록한다. 다시 공개할 때 게시 요건을 재검증한다.
 
@@ -341,6 +378,7 @@ erDiagram
 - PHOTO_ASSET은 한 도시 소유다. REVISION_PHOTO는 버전별 순서/대체 텍스트/설명이다. 다른 도시 자산 연결 불가.
 - CONTENT_ITEM.kind는 EXPERIENCE / CONSIDERATION / VISIT_PERIOD / ARRIVAL / LOCAL_TRANSPORT이다.
 - CONTENT_ITEM.is_selected=true인 EXPERIENCE를 순서대로 최대 3개 표시한다. 다른 유형은 선정된 항목을 순서대로 표시한다.
+- `illustration_code`는 경험에 연결한 공통 SVG의 식별자다. 순서를 바꿔도 같은 경험에 남으며 지정하지 않으면 NULL이다. [003 마이그레이션](../../backend/db/migrations/003-content-illustration.sql)으로 추가한다.
 - SOURCE_DOCUMENT는 공용 원본 문서 메타데이터다. CONTENT_SOURCE/SAFETY_SOURCE에 항목별 근거·확인일·확인자를 둔다.
 - 실제 사진/자료 이용권 확인 및 게시 필수 조건은 v1과 동일하다.
 - 게시된 본문과 참조 메타데이터는 삭제 작업 외에는 변경하지 않는다. 새로운 자료 상태는 새 레코드로 만든다.
@@ -389,7 +427,7 @@ erDiagram
 
 ## 10. 미구현 및 후속 결정
 
-- PostgreSQL 채택과 초기 DDL 작성은 완료했다. 제약 검증 결과 및 미검증 범위는 db-constraints-v1.md를 따른다. API 구현과 네이티브 서버 동시성 검증은 후속 작업이다.
+- 현재 물리 구조는 [초기 DDL](../../backend/db/schema.sql)과 [후속 SQL](../../backend/db/migrations/)로 확인한다. [API 구현 범위](backend-api-scope.md)와 [PostgreSQL 통합 테스트](../../backend/README.md)를 참고한다.
 - 자동 로그아웃 활동 통지 주기와 만료 전 알림의 세부 표현은 구현 단계에서 확정한다. 잠금 연결 확인 1분/만료 5분, 사용자 비활동 로그아웃 1시간 및 화면 내 미저장 입력 유지 정책은 확정 사항이다.
 - 안전 충돌 화면은 최신 내용을 보고 재검토하는 최소 동작으로 시작한다. 자동 병합은 하지 않는다.
 - 삭제 이력에 사진 원본 바이너리까지 보관하는 요구는 현재 없다. 텍스트·메타데이터 중심 이력이다.

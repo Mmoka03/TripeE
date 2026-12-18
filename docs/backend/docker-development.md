@@ -2,7 +2,7 @@
 
 ## 목적
 
-로컬 개발에서 PostgreSQL 18 환경을 통일하기 위한 Compose 구성임. 현재 Spring Boot 서버와 프론트엔드는 컨테이너에 포함하지 않음. 프론트는 기존 Vite 실행 방식을 유지하고, 백엔드 구현 뒤에 별도 서비스를 추가함.
+기본 Compose 구성은 PostgreSQL 18과 앱 계정 준비를 담당함. Spring Boot는 호스트에서 실행하거나 아래 예시처럼 별도 컨테이너로 실행할 수 있음. 프론트는 Vite에서 실행하며 `/api` 요청을 `127.0.0.1:8080`으로 전달함.
 
 ## 시작 전 준비
 
@@ -60,15 +60,41 @@ PowerShell에서는 `infra/`에서 최초 한 번 `Copy-Item .env.example .env`�
 
 같은 계정 준비 명령을 다시 실행하면 기존 비밀번호를 유지하고 권한과 로그인을 재확인함. 비밀번호를 교체할 때는 관리자로 `psql`에 접속해 `\password tripee_backend`로 바꾼 후 `infra/.env`와 백엔드 실행 환경의 값을 맞춤.
 
+기존 볼륨은 `db-provision`이 안전정보(002), 대표 경험 삽화(003), [사진 권리·초점·증빙(004)](../../backend/db/migrations/004-photo-rights.sql)을 차례로 적용한 뒤 앱 권한을 갱신함. 새 볼륨은 DB 초기화 시 같은 SQL을 적용함. 이미 적용한 버전은 건너뜀. 아래 결과에서 버전 2·3·4가 각 한 행씩 있는지 확인함.
+
+```sh
+docker compose exec db psql -U tripee_app -d tripee -c 'SELECT version, applied_at FROM tripee.schema_migration ORDER BY version'
+```
+
+004는 기존 사진의 파일 키·권리 확인 시각·노출 순서를 유지하고 초점을 (50, 50)으로 설정함. 기존 업로드 시각은 NULL로 남겨 24시간 미연결 정리에서 제외함. 이미 연결된 사진은 이관 시각을 최초 관측 시각으로 기록함. 이후 초안에 처음 저장한 사진은 연결을 해제해도 최초 연결 시각이 유지됨.
+
 현재 프로비저닝은 기존 개발 DB에 사진 정리 대기 테이블 `tripee.photo_cleanup_job`도 생성함. 도시 삭제 시 사진 파일 정리 요청이 이 테이블에 저장되며 백엔드가 정리 실패 항목을 재시도함. 기존 볼륨에서는 이 명령을 다시 실행해 테이블과 권한을 적용함.
+
+## API와 사진 파일 보관
+
+PostgreSQL 볼륨 `tripee-postgres-data`에는 사진 정보와 파일 키가 저장됨. 파일은 API의 `TRIPEE_PHOTOS_DIRECTORY` 아래에 보관함. 원본은 `originals/`, 패널용은 `display/`, 확대용은 `large/`, 권리 증빙은 `evidence/`를 사용함. 기존 PNG는 저장 키의 상대 경로를 유지함. DB를 백업·이관할 때는 이 디렉터리도 함께 보존함.
+
+- 호스트에서 `backend/`를 작업 폴더로 실행하면 기본 경로는 `backend/data/photos/`임. 다른 위치를 쓰면 실행 환경에 `TRIPEE_PHOTOS_DIRECTORY`를 절대 경로로 지정함.
+- API 컨테이너는 Compose 네트워크의 `db:5432`에 연결함. 새 환경에서는 아래 예시의 별도 Docker 볼륨 `tripee-photo-data`를 사용함. 컨테이너를 교체해도 같은 볼륨을 같은 위치에 읽기·쓰기 가능하게 연결함.
+
+컨테이너 예시는 기본 프로젝트명과 DB 이름을 사용함. 먼저 `backend/`에서 `./gradlew bootJar`(Windows는 `.\gradlew.bat bootJar`)로 JAR를 빌드함. `infra/`로 이동해 셸의 `TRIPEE_DB_PASSWORD`를 앱 비밀번호와 같게 설정함. `docker run`은 Compose의 `.env`를 자동으로 읽지 않음.
+
+```sh
+docker volume create tripee-photo-data
+docker run --rm --name tripee-local-api --network tripee_default -p 127.0.0.1:8080:8080 -e SPRING_PROFILES_ACTIVE=postgres -e TRIPEE_DB_HOST=db -e POSTGRES_HOST_PORT=5432 -e POSTGRES_DB=tripee -e TRIPEE_DB_PASSWORD -e TRIPEE_PHOTOS_DIRECTORY=/data/photos -v tripee-photo-data:/data/photos -v "${PWD}/../backend/build/libs/tripee-backend.jar:/app.jar:ro" eclipse-temurin:21-jdk java -jar /app.jar
+```
+
+기존 호스트 사진을 계속 쓰려면 위 명령의 `-v tripee-photo-data:/data/photos`를 `-v "${PWD}/../backend/data/photos:/data/photos"`로 교체함. 프로젝트명을 변경했다면 네트워크도 해당 프로젝트의 기본 네트워크로 맞춤. API를 다시 시작한 뒤 같은 공개 도시의 첫 사진과 확대 사진이 열리는지 확인함.
 
 ## 초기 DDL 동작
 
 [초기 DDL](../../backend/db/schema.sql)은 새 PostgreSQL 데이터 볼륨이 만들어질 때 한 번만 실행됨. 이는 해당 파일이 비어 있는 전용 DB의 초기 DDL이기 때문임. 이미 초기화된 볼륨에 DDL을 다시 실행하거나 기존 데이터를 지우지 않음.
 
-스키마 변경은 향후 Spring Boot 구현과 함께 Flyway 등 마이그레이션 도구를 도입해 버전 파일로 관리함. `schema.sql`을 수정한 뒤 기존 볼륨을 삭제하는 방식은 공동 개발 DB에 사용하지 않음.
+후속 변경은 `backend/db/migrations/`의 버전 파일로 관리함. 기존 볼륨은 위의 계정 준비 명령으로 갱신함.
 
 ## 중지와 데이터 보존
+
+위 예시의 별도 API 컨테이너를 사용 중이면 먼저 `docker stop tripee-local-api`로 종료함. 별도로 만든 `tripee-photo-data`는 Compose의 볼륨 정리 범위 밖에 있음.
 
 ```sh
 docker compose stop db
@@ -82,7 +108,3 @@ docker compose down --volumes
 ```
 
 이 명령은 해당 Compose 프로젝트의 DB 데이터를 삭제하므로 공유 DB나 필요한 로컬 데이터를 대상으로 실행하지 않음.
-
-## 다음 단계
-
-Spring Boot 프로젝트를 추가할 때 `backend` 서비스를 Compose에 포함함. 앱 컨테이너에서는 DB 호스트를 `db`, 포트를 `5432`로 연결함. 브라우저 개발 환경은 Vite 프록시를 통해 API를 같은 출처처럼 접근하도록 구성해 세션 쿠키와 CORS 처리를 단순화함.
