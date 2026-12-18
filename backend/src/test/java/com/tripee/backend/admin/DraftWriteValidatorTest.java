@@ -46,6 +46,28 @@ class DraftWriteValidatorTest {
     assertThatCode(() -> validator.validate(draft())).doesNotThrowAnyException();
   }
 
+  @Test
+  void recheckingPreservesExistingSourceConfirmationInBothEditingFlows() {
+    var safety = json.readTree("""
+        {"reviewState":"PARTIAL","items":[{"kind":"LOCAL_CAUTION","assessment":"CAUTION",
+        "officialLevel":null,"scopeType":"CITY","originalScopeText":null,"cityCoverage":"WHOLE_CITY",
+        "cityScopeNote":null,"title":"Weather","body":"Road closures","displayOrder":1,
+        "effectiveFrom":null,"effectiveUntil":null,"reliabilityStatus":"RECHECKING",
+        "conflictSummary":null,"exceptionReason":null,
+        "sources":[{"sourceDocumentId":"1","evidenceNote":"Last bulletin",
+        "evidenceExcerpt":"Pass closed","reviewAction":"KEEP"}]}]}
+        """);
+    var combined = draft();
+    combined.set("safetyDraft", safety);
+    assertThatCode(() -> validator.validateSafety(safety)).doesNotThrowAnyException();
+    assertThatCode(() -> validator.validate(combined)).doesNotThrowAnyException();
+
+    var source = (ObjectNode) safety.get("items").get(0).get("sources").get(0);
+    source.put("reviewAction", "CONFIRM");
+    assertThatThrownBy(() -> validator.validateSafety(safety)).isInstanceOf(ApiException.class);
+    assertThatThrownBy(() -> validator.validate(combined)).isInstanceOf(ApiException.class);
+  }
+
   @ParameterizedTest
   @CsvSource({"-90,-180", "90,180", "0,0"})
   void acceptsCoordinateBoundaries(double latitude, double longitude) {
@@ -174,6 +196,32 @@ class DraftWriteValidatorTest {
     input.put("tagline", "가".repeat(200));
     assertThatCode(() -> validator.validate(input)).doesNotThrowAnyException();
     input.put("tagline", "가".repeat(201));
+    assertThatThrownBy(() -> validator.validate(input)).isInstanceOf(ApiException.class);
+  }
+
+  @Test
+  void acceptsRepeatedCatalogCodesAndExplicitRemovalOnlyForExperiences() {
+    var input = draft();
+    var items = input.putArray("contentItems");
+    var item = (ObjectNode) json.readTree("""
+        {"id":null,"kind":"EXPERIENCE","title":null,"body":null,"displayOrder":1,
+         "isSelected":true,"sources":[],"illustrationCode":"EIFFEL_TOWER"}
+        """);
+    items.add(item);
+    items.add(item.deepCopy().put("displayOrder", 2));
+    assertThatCode(() -> validator.validate(input)).doesNotThrowAnyException();
+    item.putNull("illustrationCode");
+    assertThatCode(() -> validator.validate(input)).doesNotThrowAnyException();
+    item.put("kind", "ARRIVAL");
+    assertThatThrownBy(() -> validator.validate(input)).isInstanceOf(ApiException.class);
+    item.put("illustrationCode", "MARKET");
+    assertThatThrownBy(() -> validator.validate(input)).isInstanceOf(ApiException.class);
+    item.put("kind", "EXPERIENCE");
+    for (String code : new String[]{"", "market", " MARKET", "UNKNOWN_CODE", "../MARKET.svg"}) {
+      item.put("illustrationCode", code);
+      assertThatThrownBy(() -> validator.validate(input)).isInstanceOf(ApiException.class);
+    }
+    item.put("illustrationCode", 1);
     assertThatThrownBy(() -> validator.validate(input)).isInstanceOf(ApiException.class);
   }
 

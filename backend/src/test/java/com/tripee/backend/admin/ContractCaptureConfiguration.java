@@ -24,7 +24,7 @@ class ContractCaptureConfiguration {
       record.put("status", response.getStatus());
       record.put("contentType", response.getContentType());
       var headers = record.putObject("headers");
-      for (String name : new String[]{"Cache-Control", "ETag", "Location"}) {
+      for (String name : new String[]{"Cache-Control", "ETag", "Location", "Content-Disposition"}) {
         if (response.getHeader(name) != null) headers.put(name.toLowerCase(Locale.ROOT), response.getHeader(name));
       }
       if (response.getContentType() != null && response.getContentType().contains("json")) {

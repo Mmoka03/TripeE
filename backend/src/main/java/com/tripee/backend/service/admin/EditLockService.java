@@ -82,6 +82,34 @@ public class EditLockService {
     }
   }
 
+  // 같은 로그인 세션의 본인 편집만 재개함. 확인 중 다른 창이 재개했다면 다시 확인해야 함.
+  public Lease resume(long cityId, long actorId, UUID expectedEditorId, UUID editorId, HttpSession session) {
+    synchronized (session) {
+      byte[] bytes = new byte[32];
+      random.nextBytes(bytes);
+      String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+      String hash = hash(token);
+      Lease lease = transactions.execute(status -> {
+        locks.lockCity(cityId);
+        Instant now = clock.instant();
+        AdminSession.requireActive(session, now);
+        var current = locks.find(cityId).filter(item -> now.isBefore(item.expiresAt()))
+            .orElseThrow(() -> conflict("EDIT_LOCK_EXPIRED", "편집권이 만료되었습니다."));
+        Binding bound = bindings(session).get(cityId);
+        if (current.actorId() != actorId || bound == null || !current.tokenHash().equals(bound.hash())) {
+          throw conflict("EDIT_LOCK_NOT_OWNED", "현재 로그인 세션의 편집권이 아닙니다.");
+        }
+        if (!current.editorId().equals(expectedEditorId) || current.editorId().equals(editorId)) {
+          throw conflict("EDIT_LOCK_CHANGED", "편집 창이 변경되었습니다. 다시 확인해 주세요.");
+        }
+        locks.save(cityId, actorId, editorId, hash, now);
+        return new Lease(Long.toString(cityId), actor(current), editorId, token, now.plusSeconds(300), now, 60, 300);
+      });
+      bindings(session).put(cityId, new Binding(hash, editorId));
+      return lease;
+    }
+  }
+
   public void release(long cityId, long actorId, String token, HttpSession session) {
     synchronized (session) {
       transactions.executeWithoutResult(status -> {

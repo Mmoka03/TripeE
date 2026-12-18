@@ -10,7 +10,8 @@ SELECT jsonb_build_object(
     'asset', jsonb_build_object('id', a.id::text, 'cityId', a.city_id::text,
       'imageUrl', '/api/v1/media/photo-assets/' || a.id, 'sourceUrl', a.source_url,
       'creatorName', a.creator_name, 'licenseName', a.license_name, 'licenseUrl', a.license_url,
-      'usageNote', a.usage_note, 'rightsCheckedAt', a.rights_checked_at),
+      'usageNote', a.usage_note, 'rightsCheckedAt', a.rights_checked_at, 'blockedAt', a.blocked_at, 'workTitle', a.work_title),
+    'focusX', p.focus_x, 'focusY', p.focus_y,
     'displayOrder', p.display_order, 'altText', p.alt_text, 'caption', p.caption)
     ORDER BY p.display_order) FROM revision_photo p JOIN photo_asset a ON a.id=p.photo_asset_id
     WHERE p.revision_id = r.id), '[]'::jsonb),
@@ -19,12 +20,15 @@ SELECT jsonb_build_object(
     'displayOrder', i.display_order, 'isSelected', i.is_selected,
     'sources', COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'sourceDocument', jsonb_build_object('id', d.id::text, 'url', d.url, 'title', d.title,
-        'publisher', d.publisher, 'createdAt', d.created_at),
+        'publisher', d.publisher, 'createdAt', d.created_at, 'publisherType', d.publisher_type,
+        'channel', d.channel, 'sourcePublishedAt', d.source_published_at),
       'evidenceNote', s.evidence_note, 'checkedAt', s.checked_at,
       'checkedBy', CASE WHEN a.id IS NULL THEN NULL ELSE
         jsonb_build_object('id', a.id::text, 'displayName', a.display_name) END) ORDER BY d.id)
       FROM content_source s JOIN source_document d ON d.id=s.source_document_id
       LEFT JOIN admin_account a ON a.id=s.checked_by WHERE s.content_item_id=i.id), '[]'::jsonb))
+    || CASE WHEN i.kind='EXPERIENCE' THEN jsonb_build_object('illustrationCode', i.illustration_code)
+            ELSE '{}'::jsonb END
     ORDER BY i.kind, i.display_order) FROM content_item i WHERE i.revision_id=r.id), '[]'::jsonb),
   'safetyDraft', CASE WHEN r.draft_safety_revision_id IS NULL THEN NULL ELSE (
     SELECT jsonb_build_object('revisionId', sr.id::text, 'reviewState', sr.review_state,
@@ -35,10 +39,13 @@ SELECT jsonb_build_object(
         'cityScopeNote', si.city_scope_note, 'title', si.title, 'body', si.body,
         'displayOrder', si.display_order, 'effectiveFrom', si.effective_from,
         'effectiveUntil', si.effective_until,
+        'reliabilityStatus', si.reliability_status, 'conflictSummary', si.conflict_summary,
+        'exceptionReason', si.exception_reason,
         'sources', COALESCE((SELECT jsonb_agg(jsonb_build_object(
           'sourceDocument', jsonb_build_object('id', d.id::text, 'url', d.url,
-            'title', d.title, 'publisher', d.publisher, 'createdAt', d.created_at),
-          'evidenceNote', ss.evidence_note, 'checkedAt', ss.checked_at,
+            'title', d.title, 'publisher', d.publisher, 'createdAt', d.created_at,
+            'publisherType', d.publisher_type, 'channel', d.channel, 'sourcePublishedAt', d.source_published_at),
+          'evidenceNote', ss.evidence_note, 'evidenceExcerpt', ss.evidence_excerpt, 'checkedAt', ss.checked_at,
           'checkedBy', CASE WHEN a.id IS NULL THEN NULL ELSE
             jsonb_build_object('id', a.id::text, 'displayName', a.display_name) END) ORDER BY d.id)
           FROM safety_source ss JOIN source_document d ON d.id=ss.source_document_id

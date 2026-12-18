@@ -23,8 +23,9 @@ try:
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             break
         time.sleep(1)
-    run(["docker", "exec", "-i", name, "psql", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1"],
-        input=(root / "backend/db/schema.sql").read_text(), stdout=subprocess.DEVNULL)
+    for script in [root / "backend/db/schema.sql", *sorted((root / "backend/db/migrations").glob("*.sql"))]:
+        run(["docker", "exec", "-i", name, "psql", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1"],
+            input=script.read_text(encoding="utf-8"), stdout=subprocess.DEVNULL)
     run(["docker", "exec", "-i", "-e", "TRIPEE_DB_PASSWORD", name,
          "psql", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-1"],
         input=(root / "infra/provision-backend.sql").read_text(), stdout=subprocess.DEVNULL,

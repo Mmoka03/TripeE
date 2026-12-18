@@ -82,7 +82,7 @@ class EditLockServiceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"acquire", "heartbeat", "release", "write"})
+  @ValueSource(strings = {"acquire", "resume", "heartbeat", "release", "write"})
   @SuppressWarnings("unchecked")
   void sessionInvalidatedWhileWaitingForCityLockReturnsUnauthorized(String operation) {
     executeCallbacks();
@@ -98,6 +98,7 @@ class EditLockServiceTest {
     assertThatThrownBy(() -> {
       switch (operation) {
         case "acquire" -> service.acquire(1, 7, UUID.randomUUID(), session);
+        case "resume" -> service.resume(1, 7, UUID.randomUUID(), UUID.randomUUID(), session);
         case "heartbeat" -> service.heartbeat(1, 7, "token", session);
         case "release" -> service.release(1, 7, "token", session);
         default -> service.withLease(1, 7, "token", session, () -> "saved");
@@ -121,6 +122,39 @@ class EditLockServiceTest {
     assertThatThrownBy(() -> service.acquire(1, 7, UUID.randomUUID(), session))
         .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_HELD"));
     verify(repository, never()).save(anyLong(), anyLong(), any(), anyString(), any());
+  }
+
+  @Test
+  void resumeRotatesTokenAndRejectsOldEditorStaleConfirmationAndOtherSession() {
+    executeCallbacks();
+    var session = new MockHttpSession();
+    session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
+    EditLockRepository.Lock[] stored = new EditLockRepository.Lock[1];
+    doAnswer(call -> {
+      stored[0] = new EditLockRepository.Lock(call.getArgument(1), "A", call.getArgument(2),
+          call.getArgument(3), now.plusSeconds(300));
+      return null;
+    }).when(repository).save(eq(1L), anyLong(), any(), anyString(), eq(now));
+    when(repository.find(1)).thenAnswer(call -> Optional.ofNullable(stored[0]));
+    var first = service.acquire(1, 7, UUID.randomUUID(), session);
+    var otherSession = new MockHttpSession();
+    otherSession.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
+    assertThatThrownBy(() -> service.resume(1, 8, first.editorInstanceId(), UUID.randomUUID(), session))
+        .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
+    assertThatThrownBy(() -> service.resume(1, 7, first.editorInstanceId(), UUID.randomUUID(), otherSession))
+        .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
+    var resumed = service.resume(1, 7, first.editorInstanceId(), UUID.randomUUID(), session);
+    assertThat(resumed.leaseToken()).isNotEqualTo(first.leaseToken());
+    assertThat(service.withLease(1, 7, resumed.leaseToken(), session, () -> "saved")).isEqualTo("saved");
+    assertThatThrownBy(() -> service.withLease(1, 7, first.leaseToken(), session, () -> "bad"))
+        .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
+    assertThatThrownBy(() -> service.heartbeat(1, 7, first.leaseToken(), session))
+        .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
+    assertThatThrownBy(() -> service.resume(1, 7, first.editorInstanceId(), UUID.randomUUID(), session))
+        .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_CHANGED"));
+    stored[0] = new EditLockRepository.Lock(7, "A", resumed.editorInstanceId(), stored[0].tokenHash(), now);
+    assertThatThrownBy(() -> service.resume(1, 7, resumed.editorInstanceId(), UUID.randomUUID(), session))
+        .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_EXPIRED"));
   }
 
   @Test

@@ -61,7 +61,7 @@ public class DraftService {
         modified.putNull("publishedBy");
         effective = modified;
       }
-      var violations = new java.util.ArrayList<>(publicationValidator.validate(draft, effective));
+      var violations = new java.util.ArrayList<>(publicationValidator.validate(draft, publishedSafety));
       if (!draft.get("safetyDraft").isNull()
           && !draft.get("baseSafetyRevisionId").equals(publishedSafety.get("revisionId"))) {
         violations.add(new PublicationValidator.Violation("/safetyDraft", "SAFETY_CHANGED", "안전정보를 다시 검토해 주세요."));

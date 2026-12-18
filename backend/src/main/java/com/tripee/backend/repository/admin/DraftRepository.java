@@ -60,15 +60,15 @@ public class DraftRepository {
     jdbc.sql("INSERT INTO revision_tag SELECT :newId, tag_id FROM revision_tag WHERE revision_id=:oldId")
         .param("newId", revision).param("oldId", city.published()).update();
     jdbc.sql("""
-        INSERT INTO revision_photo(revision_id, photo_asset_id, display_order, alt_text, caption)
-        SELECT :newId, photo_asset_id, display_order, alt_text, caption FROM revision_photo WHERE revision_id=:oldId
+          INSERT INTO revision_photo(revision_id, photo_asset_id, display_order, alt_text, caption, focus_x, focus_y)
+          SELECT :newId, photo_asset_id, display_order, alt_text, caption, focus_x, focus_y FROM revision_photo WHERE revision_id=:oldId
         """).param("newId", revision).param("oldId", city.published()).update();
     var ids = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:oldId ORDER BY id")
         .param("oldId", city.published()).query(Long.class).list();
     for (long oldId : ids) {
       long newId = jdbc.sql("""
-          INSERT INTO content_item(revision_id, kind, title, body, display_order, is_selected)
-          SELECT :revision, kind, title, body, display_order, is_selected FROM content_item WHERE id=:oldId
+          INSERT INTO content_item(revision_id, kind, title, body, display_order, is_selected, illustration_code)
+          SELECT :revision, kind, title, body, display_order, is_selected, illustration_code FROM content_item WHERE id=:oldId
           RETURNING id
           """).param("revision", revision).param("oldId", oldId).query(Long.class).single();
       jdbc.sql("""
@@ -116,6 +116,10 @@ public class DraftRepository {
 
   public long createPublishedSafety(long cityId, long actorId, Long previousRevision, JsonNode input) {
     return safetyStore.createPublishedSafety(cityId, actorId, previousRevision, input);
+  }
+
+  public long createPublishedCountrySafety(long countryId, long actorId, Long previousRevision, JsonNode input) {
+    return safetyStore.createPublishedCountrySafety(countryId, actorId, previousRevision, input);
   }
 
   public void auditSafety(long cityId, long actorId, long safetyId, JsonNode before, JsonNode after) {

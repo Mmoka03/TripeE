@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -29,6 +30,36 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Autowired SafetyRepository safety;
   @Autowired SourceRepository sources;
   @Autowired ObjectMapper json;
+  @Autowired JdbcClient jdbc;
+
+  @Test
+  void copiedExperienceKeepsItsIllustrationUntilItChangesKind() {
+    long city = cities.create(1, 1, "교토", "Kyoto", "여행",
+        java.math.BigDecimal.valueOf(35), java.math.BigDecimal.valueOf(135))[0];
+    var first = drafts.find(city).orElseThrow();
+    long original = jdbc.sql("""
+        INSERT INTO content_item(revision_id, kind, title, body, display_order, illustration_code)
+        VALUES (:revision, 'EXPERIENCE', '시장', '시장 골목', 1, 'MARKET') RETURNING id
+        """).param("revision", Long.parseLong(first.get("revisionId").asString())).query(Long.class).single();
+    drafts.publish(city, 1, drafts.find(city).orElseThrow(), json.readTree("{\"revisionId\":null}"));
+    drafts.create(city, 1);
+    var copy = drafts.find(city).orElseThrow();
+    assertThat(copy.at("/contentItems/0/illustrationCode").asString()).isEqualTo("MARKET");
+    long id = Long.parseLong(copy.at("/contentItems/0/id").asString());
+    assertThat(id).isNotEqualTo(original);
+    String query = "SELECT illustration_code FROM content_item WHERE id=:id";
+    assertThat(jdbc.sql(query).param("id", id).query(String.class).single()).isEqualTo("MARKET");
+    var input = json.readTree("""
+        {"nameKo":"교토","nameEn":"Kyoto","coordinates":null,"tagline":"여행","tagIds":[],"photos":[],
+         "contentItems":[{"id":"%s","kind":"CONSIDERATION","title":"시장","body":"시장 골목",
+          "displayOrder":1,"isSelected":true,"sources":[]}],"safetyDraft":null}
+        """.formatted(id));
+    drafts.replace(city, 1, copy, input);
+    assertThat(drafts.find(city).orElseThrow().at("/contentItems/0").has("illustrationCode")).isFalse();
+    assertThat(jdbc.sql("SELECT illustration_code IS NULL FROM content_item WHERE id=:id")
+        .param("id", id).query(Boolean.class).single()).isTrue();
+    assertThat(jdbc.sql(query).param("id", original).query(String.class).single()).isEqualTo("MARKET");
+  }
 
   private ObjectNode safetyInput(String sourceId, String action, String title) {
     return (ObjectNode) json.readTree("""
@@ -90,6 +121,39 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(drafts.find(city).orElseThrow()).isEqualTo(resaved);
     drafts.discard(city, 1, drafts.find(city).orElseThrow());
     assertThat(drafts.find(city)).isEmpty();
+  }
+
+  @Test
+  void updatesAndClearsAnIllustrationWithoutChangingSourceConfirmation() {
+    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    String source = sources.create("https://example.org/illustration", "검토 출처", null).id();
+    var input = json.readTree("""
+        {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,"tagIds":[],"photos":[],
+         "contentItems":[{"id":null,"kind":"EXPERIENCE","title":"시장","body":"본문","displayOrder":1,
+          "isSelected":true,"illustrationCode":"MARKET",
+          "sources":[{"sourceDocumentId":"%s","evidenceNote":"근거","reviewAction":"CONFIRM"}]}],
+         "safetyDraft":null}
+        """.formatted(source));
+    drafts.replace(city, 1, drafts.find(city).orElseThrow(), input);
+    var saved = drafts.find(city).orElseThrow();
+    assertThat(saved.at("/contentItems/0/illustrationCode").asString()).isEqualTo("MARKET");
+    var item = (ObjectNode) input.at("/contentItems/0");
+    item.set("id", saved.at("/contentItems/0/id"));
+    ((ObjectNode) item.at("/sources/0")).put("reviewAction", "KEEP");
+    item.put("illustrationCode", "ALLEY");
+    drafts.replace(city, 1, saved, input);
+    var changed = drafts.find(city).orElseThrow();
+    assertThat(changed.at("/contentItems/0/illustrationCode").asString()).isEqualTo("ALLEY");
+    item.remove("illustrationCode");
+    drafts.replace(city, 1, changed, input);
+    var retained = drafts.find(city).orElseThrow();
+    assertThat(retained.at("/contentItems/0/illustrationCode").asString()).isEqualTo("ALLEY");
+    item.putNull("illustrationCode");
+    drafts.replace(city, 1, retained, input);
+    var cleared = drafts.find(city).orElseThrow();
+    assertThat(cleared.at("/contentItems/0/illustrationCode").isNull()).isTrue();
+    assertThat(cleared.at("/contentItems/0/sources/0/checkedAt"))
+        .isEqualTo(saved.at("/contentItems/0/sources/0/checkedAt"));
   }
 
   @Test
