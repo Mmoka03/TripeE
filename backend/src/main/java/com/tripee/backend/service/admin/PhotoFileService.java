@@ -23,7 +23,11 @@ public class PhotoFileService {
   }
 
   public Image read(long id, boolean administrator) {
-    String key = photos.storageKey(id, administrator).orElseThrow(PhotoFileService::notFound);
+    return read(id, administrator, false);
+  }
+
+  public Image read(long id, boolean administrator, boolean large) {
+    String key = photos.storageKey(id, administrator, large).orElseThrow(PhotoFileService::notFound);
     try {
       Path root = storage.toRealPath();
       Path file = storage.resolve(key).normalize();

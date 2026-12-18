@@ -1,0 +1,202 @@
+package com.tripee.backend.service.admin;
+
+import com.tripee.backend.common.exception.ApiException;
+import java.awt.Color;
+import java.awt.RenderingHints;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.multipart.MultipartFile;
+
+/** 원본은 비공개로 보존하고, 화면에 사용할 두 크기만 메타데이터 없이 다시 인코딩함. */
+public final class PhotoImageStore {
+  private final Path storage;
+  public record Stored(String panelKey, String largeKey, String originalKey, String sha256) {}
+
+  public PhotoImageStore(Path storage) {
+    this.storage = storage.toAbsolutePath().normalize();
+  }
+
+  public Stored save(MultipartFile file) {
+    if (file.isEmpty() || file.getSize() > 10L * 1024 * 1024) {
+      throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE", "사진 크기를 확인해 주세요.");
+    }
+    byte[] bytes;
+    try {
+      bytes = file.getBytes();
+    } catch (IOException error) {
+      throw storageError();
+    }
+    BufferedImage image = decode(bytes, file.getContentType());
+    String id = UUID.randomUUID().toString();
+    var stored = new Stored("display/" + id + ".jpg", "large/" + id + ".jpg",
+        "originals/" + id, digest(bytes));
+    try {
+      int orientation = orientation(bytes);
+      Files.write(destination(stored.originalKey()), bytes, StandardOpenOption.CREATE_NEW);
+      render(image, orientation, 960, 0.82f, destination(stored.panelKey()));
+      render(image, orientation, 1920, 0.85f, destination(stored.largeKey()));
+      return stored;
+    } catch (IOException | RuntimeException failure) {
+      discard(stored);
+      throw storageError();
+    } finally {
+      image.flush();
+    }
+  }
+
+  private Path destination(String key) throws IOException {
+    var path = storage.resolve(key);
+    Files.createDirectories(path.getParent());
+    if (!path.getParent().toRealPath().startsWith(storage.toRealPath())) throw new IOException();
+    return path;
+  }
+
+  public void discard(Stored stored) {
+    if (stored == null) return;
+    for (String key : new String[]{stored.panelKey(),stored.largeKey(),stored.originalKey()}) {
+      try {
+        var path = storage.resolve(key).normalize();
+        if (path.startsWith(storage) && Files.isDirectory(path.getParent())
+            && path.getParent().toRealPath().startsWith(storage.toRealPath())) Files.deleteIfExists(path);
+      } catch (IOException | SecurityException error) {
+        LoggerFactory.getLogger(PhotoImageStore.class).warn("사진 임시 파일 정리에 실패함");
+      }
+    }
+  }
+
+  private static String digest(byte[] bytes) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException(impossible);
+    }
+  }
+
+  private static BufferedImage decode(byte[] bytes, String declared) {
+    try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+      var readers = ImageIO.getImageReaders(input);
+      if (!readers.hasNext()) throw unsupported();
+      var reader = readers.next();
+      try {
+        reader.setInput(input, true, true);
+        String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+        if (format.equals("jpg")) format = "jpeg";
+        if (!Set.of("jpeg","png","webp").contains(format)
+            || !("image/"+format).equalsIgnoreCase(declared)) throw unsupported();
+        int w = reader.getWidth(0), h = reader.getHeight(0);
+        if (w <= 0 || h <= 0 || (long) w * h > 40_000_000L) {
+          throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "사진 해상도를 확인해 주세요.");
+        }
+        var image = reader.read(0);
+        if (image == null) throw unsupported();
+        return image;
+      } finally {
+        reader.dispose();
+      }
+    } catch (IOException | IllegalArgumentException | IndexOutOfBoundsException invalid) {
+      throw unsupported();
+    }
+  }
+
+  private static void render(BufferedImage image, int orientation, int limit, float quality, Path path) throws IOException {
+    double ratio = Math.min(1d, (double)limit / Math.max(image.getWidth(), image.getHeight()));
+    int w = Math.max(1, (int)Math.round(image.getWidth()*ratio));
+    int h = Math.max(1, (int)Math.round(image.getHeight()*ratio));
+    var transform = switch (orientation) {
+      case 2 -> new AffineTransform(-1, 0, 0, 1, w, 0);
+      case 3 -> new AffineTransform(-1, 0, 0, -1, w, h);
+      case 4 -> new AffineTransform(1, 0, 0, -1, 0, h);
+      case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
+      case 6 -> new AffineTransform(0, 1, -1, 0, h, 0);
+      case 7 -> new AffineTransform(0, -1, -1, 0, h, w);
+      case 8 -> new AffineTransform(0, -1, 1, 0, 0, w);
+      default -> new AffineTransform();
+    };
+    var target = new BufferedImage(orientation >= 5 ? h : w, orientation >= 5 ? w : h, BufferedImage.TYPE_INT_RGB);
+    var graphics = target.createGraphics();
+    try {
+      graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+      graphics.transform(transform);
+      graphics.drawImage(image, 0, 0, w, h, Color.WHITE, null);
+    } finally {
+      graphics.dispose();
+    }
+    var writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+    try (var stream = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW);
+         var output = new MemoryCacheImageOutputStream(stream)) {
+      writer.setOutput(output);
+      var options = writer.getDefaultWriteParam();
+      options.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+      options.setCompressionQuality(quality);
+      writer.write(null, new IIOImage(target,null,null),options);
+    } finally {
+      writer.dispose();
+      target.flush();
+    }
+  }
+
+  // JPEG APP1, PNG eXIf, WebP EXIF 구간에서만 TIFF의 첫 디렉터리를 확인함.
+  static int orientation(byte[] b) {
+    if (b.length < 12) return 1;
+    var data = ByteBuffer.wrap(b);
+    boolean jpeg = data.getShort(0) == (short)0xffd8;
+    boolean png = data.getInt(0) == 0x89504e47;
+    int pos = jpeg ? 2 : png ? 8 : 12;
+    while (pos <= b.length - 8) {
+      int tag = jpeg ? Short.toUnsignedInt(data.getShort(pos)) : data.getInt(pos+(png?4:0));
+      if (jpeg && (tag == 0xffda || tag == 0xffd9)) break;
+      int length = jpeg ? Short.toUnsignedInt(data.getShort(pos+2))-2
+          : png ? data.getInt(pos) : Integer.reverseBytes(data.getInt(pos+4));
+      int start = pos + (jpeg ? 4 : 8);
+      if (length < 0 || length > b.length-start) break;
+      int end = start+length;
+      if (tag == 0xffe1 || tag == 0x65584966 || tag == 0x45584946) {
+        if (length >= 6 && data.getInt(start)==0x45786966 && data.getShort(start+4)==0) start+=6;
+        if (end-start >= 8) {
+          var tiff = ByteBuffer.wrap(b,start,end-start).slice();
+          if (tiff.getShort(0)==0x4949) tiff.order(ByteOrder.LITTLE_ENDIAN);
+          if (tiff.getShort(2)==42) {
+            int offset=tiff.getInt(4);
+            if (offset<8 || offset>tiff.limit()-2) return 1;
+            int count=Short.toUnsignedInt(tiff.getShort(offset));
+            for (int i=0, at=offset+2; i<count && at<=tiff.limit()-12; i++,at+=12) {
+              if (tiff.getShort(at)==0x112 && tiff.getShort(at+2)==3 && tiff.getInt(at+4)==1) {
+                int value=tiff.getShort(at+8);
+                return value>=1 && value<=8 ? value : 1;
+              }
+            }
+          }
+        }
+      }
+      pos = end + (jpeg ? 0 : png ? 4 : length%2);
+    }
+    return 1;
+  }
+
+  private static ApiException unsupported() {
+    return new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "지원하지 않는 사진 형식입니다.");
+  }
+  private static ApiException storageError() {
+    return new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "사진을 저장할 수 없습니다.");
+  }
+}

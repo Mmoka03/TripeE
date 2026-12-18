@@ -27,10 +27,10 @@ class PhotoFileServiceTest {
     Path outside = Files.write(temporary.resolve("outside.png"), new byte[] {(byte) 137,80,78,71,13,10,26,10});
     Files.write(storage.resolve("image"), Files.readAllBytes(outside));
     Files.writeString(storage.resolve("invalid"), "not an image");
-    when(repository.storageKey(1, false)).thenReturn(Optional.of("image"));
-    when(repository.storageKey(2, false)).thenReturn(Optional.of("../outside.png"));
-    when(repository.storageKey(4, false)).thenReturn(Optional.of("invalid"));
-    when(repository.storageKey(5, false)).thenReturn(Optional.empty());
+    when(repository.storageKey(1, false, false)).thenReturn(Optional.of("image"));
+    when(repository.storageKey(2, false, false)).thenReturn(Optional.of("../outside.png"));
+    when(repository.storageKey(4, false, false)).thenReturn(Optional.of("invalid"));
+    when(repository.storageKey(5, false, false)).thenReturn(Optional.empty());
     var service = new PhotoFileService(repository, storage.toString());
 
     assertThat(service.read(1, false).mediaType()).isEqualTo(MediaType.IMAGE_PNG);
@@ -54,7 +54,7 @@ class PhotoFileServiceTest {
       }
       throw unavailable;
     }
-    when(repository.storageKey(3, false)).thenReturn(Optional.of("link"));
+    when(repository.storageKey(3, false, false)).thenReturn(Optional.of("link"));
     var service = new PhotoFileService(repository, storage.toString());
     assertThatThrownBy(() -> service.read(3, false)).isInstanceOfSatisfying(ApiException.class,
         e -> assertThat(e.status()).isEqualTo(HttpStatus.NOT_FOUND));
@@ -69,11 +69,11 @@ class PhotoFileServiceTest {
     try (var file = new java.io.RandomAccessFile(storage.resolve("oversized").toFile(), "rw")) {
       file.setLength(10L * 1024 * 1024 + 1);
     }
-    when(repository.storageKey(1, true)).thenReturn(Optional.of("jpeg"));
-    when(repository.storageKey(2, true)).thenReturn(Optional.of("webp"));
-    when(repository.storageKey(3, true)).thenReturn(Optional.of("empty"));
-    when(repository.storageKey(4, true)).thenReturn(Optional.of("oversized"));
-    when(repository.storageKey(5, true)).thenReturn(Optional.of("missing"));
+    when(repository.storageKey(1, true, false)).thenReturn(Optional.of("jpeg"));
+    when(repository.storageKey(2, true, false)).thenReturn(Optional.of("webp"));
+    when(repository.storageKey(3, true, false)).thenReturn(Optional.of("empty"));
+    when(repository.storageKey(4, true, false)).thenReturn(Optional.of("oversized"));
+    when(repository.storageKey(5, true, false)).thenReturn(Optional.of("missing"));
     var service = new PhotoFileService(repository, storage.toString());
     assertThat(service.read(1, true).mediaType()).isEqualTo(MediaType.IMAGE_JPEG);
     assertThat(service.read(2, true).mediaType()).isEqualTo(MediaType.parseMediaType("image/webp"));
@@ -92,8 +92,8 @@ class PhotoFileServiceTest {
       file.setLength(10L * 1024 * 1024);
     }
     Files.createDirectory(storage.resolve("directory"));
-    when(repository.storageKey(1, false)).thenReturn(Optional.of("limit.png"));
-    when(repository.storageKey(2, false)).thenReturn(Optional.of("directory"));
+    when(repository.storageKey(1, false, false)).thenReturn(Optional.of("limit.png"));
+    when(repository.storageKey(2, false, false)).thenReturn(Optional.of("directory"));
     var service = new PhotoFileService(repository, storage.toString());
     assertThat(service.read(1, false).bytes()).hasSize(10 * 1024 * 1024);
     assertThatThrownBy(() -> service.read(2, false)).isInstanceOfSatisfying(ApiException.class,

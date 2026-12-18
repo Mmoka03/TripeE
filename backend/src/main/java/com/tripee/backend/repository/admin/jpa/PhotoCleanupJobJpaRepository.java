@@ -11,11 +11,12 @@ import org.springframework.data.repository.query.Param;
 
 @Profile("postgres")
 public interface PhotoCleanupJobJpaRepository extends Repository<PhotoCleanupJobEntity, String> {
-  @Query("""
-      select j.storageKey from PhotoCleanupJobEntity j
-      where not exists (select 1 from PhotoAssetEntity a where a.storageKey = j.storageKey)
-      order by j.createdAt
-      """)
+  @Query(value = """
+      select j.storage_key from photo_cleanup_job j
+      where not exists (select 1 from photo_asset a where j.storage_key in (a.storage_key,a.large_key,a.original_key))
+        and not exists (select 1 from photo_rights_evidence e where e.evidence_key=j.storage_key)
+      order by j.created_at
+      """, nativeQuery = true)
   List<String> pending(Pageable page);
 
   @Modifying

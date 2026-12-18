@@ -6,7 +6,10 @@ import java.util.Optional;
 
 public interface PhotoRepository {
   List<PhotoAsset> list(long cityId);
-  Optional<String> storageKey(long id, boolean administrator);
+  default Optional<String> storageKey(long id, boolean administrator) {
+    return storageKey(id, administrator, false);
+  }
+  Optional<String> storageKey(long id, boolean administrator, boolean large);
   PhotoAsset insert(long cityId, String key, String sourceUrl, String creatorName, String licenseName,
                     String licenseUrl, String usageNote, boolean confirmed);
 
