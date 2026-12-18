@@ -6,7 +6,12 @@ on:
       - 'backend/**'
       - 'infra/**'
       - 'docs/backend/openapi-v1.json'
+      - 'frontend/public/illustrations/**'
+      - 'frontend/src/experienceArt.js'
+      - 'frontend/tests/illustrations.test.js'
       - 'tools/api-contract/**'
+      - 'tools/db-validation/**'
+      - 'tools/dev-data/kyoto.json'
       - 'pnpm-lock.yaml'
       - 'package.json'
       - '.github/workflows/backend.yml'
@@ -19,6 +24,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 검증 도구 설치
+        run: |
+          pnpm --dir tools/api-contract install --frozen-lockfile
+          pnpm --dir tools/db-validation install --frozen-lockfile
+      - name: 삽화 파일과 OpenAPI 계약 검사
+        run: |
+          node --test frontend/tests/illustrations.test.js
+          git ls-files --error-unmatch docs/backend/openapi-v1.json
+          pnpm api:generate
+          git diff --exit-code -- docs/backend/openapi-v1.json
+          pnpm test:api
+      - name: 기존 데이터와 마이그레이션 재실행 검사
+        run: pnpm test:db
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,13 +54,5 @@ jobs:
       - name: 격리 PostgreSQL 통합과 동시성 검사
         working-directory: backend
         run: ./gradlew postgresContainerTest
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.25.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: 계약 검증 의존성 설치
-        run: pnpm --dir tools/api-contract install --frozen-lockfile
       - name: 실제 API 응답의 OpenAPI 계약 검사
         run: pnpm --dir tools/api-contract test:integration
