@@ -63,7 +63,7 @@ PNG로 저장하며 장당 입력과 저장 결과는 각각 10 MiB, 해상도�
 명령이 아닌 신뢰할 수 없는 데이터로 취급하고 외부 서비스 연결 및 취소를 안전하게 처리해야 함.
 AI 호출은 DB 잠금 밖에서 최대 30초 동안 기다리며 응답은 자동으로 저장하거나 게시하지 않음.
 
-요청 DTO에는 Jakarta Validation 제약을 적용하고 MVC 테스트로 입력·응답을 확인함. 공통 설정은 DTO에 선언되지 않은 JSON 필드를 거부함. 공개 조회와 관리자 접근 오류에는 Problem Details의 `type`, `status`, `instance`와 프로젝트 필드 `code`, `traceId`를 담음. 관리자 쓰기 API의 422 오류 응답에 필드별 `violations`를 제공하는 작업은 아직 남아 있음.
+요청 DTO에는 Jakarta Validation 제약을 적용하고 MVC 테스트로 입력·응답을 확인함. 공통 설정은 DTO에 선언되지 않은 JSON 필드를 거부함. 공개 조회와 관리자 접근 오류에는 Problem Details의 `type`, `status`, `instance`와 프로젝트 필드 `code`, `traceId`를 담음. 관리자 쓰기 API의 422 업무 검증 오류에는 `violations[{path,code,message}]`를 제공함. path는 요청 본문 기준 JSON Pointer이며 일반 초안·안전 독립 게시·재검토의 중첩 위치를 구분함. 게시 실패는 미리보기와 같은 초안/유효 안전정보 경로를 사용함. 첫 오류만 반환할 수 있으며 구문·헤더 등의 400 오류는 기존 공통 안내를 유지함.
 
 백엔드는 하나의 애플리케이션으로 배포하고 `controller`, `service`, `repository`, `config` 계층 아래에
 `admin`, `city`, `tag` 기능별 패키지를 둠. `controller`는 HTTP 요청·응답, `service`는 업무 규칙과
@@ -96,3 +96,5 @@ PostgreSQL 데이터 접근 방식과 변경 기준은 [데이터 접근 결정]
 - 위 테스트와 `./gradlew test`를 실행한 뒤 `./gradlew combinedContainerCoverageReport`로
   두 테스트의 커버리지를 합산할 수 있음.
 - 실제 서버가 기동하면 저장소 루트에서 `pnpm --dir tools/api-contract test:live`로 HTTP 응답을 OpenAPI와 대조함. 다른 포트에서는 `TRIPEE_API_ORIGIN`에 서버 주소를 설정함. 상세 응답은 DB에 해당 상태의 도시가 있을 때 검사함.
+
+[백엔드 성능 개선 기록](../docs/backend/performance/README.md)에서 초안 저장 최적화, 도시 조회 API 측정값, 사진 정리와 편집권 처리 내역을 확인할 수 있음.
