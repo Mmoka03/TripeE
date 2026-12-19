@@ -8,6 +8,9 @@ import com.tripee.backend.service.admin.ExperienceSuggestionService;
 import com.tripee.backend.common.exception.ApiException;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
@@ -85,6 +88,36 @@ class ExperienceSuggestionServiceTest {
     assertThatThrownBy(() -> service.suggest(1, 2, "token", session, input())).isInstanceOfSatisfying(ApiException.class,
         e -> assertThat(e.code()).isEqualTo("AI_UPSTREAM_ERROR"));
     verify(drafts, never()).replace(anyLong(), anyLong(), any(), any());
+  }
+
+  @Test
+  void interruptionCancelsProviderAndRestoresCallerInterruptFlag() throws Exception {
+    var started = new CountDownLatch(1);
+    var cancelled = new CountDownLatch(1);
+    when(provider.generate(anyList())).thenAnswer(call -> {
+      started.countDown();
+      try {
+        new CountDownLatch(1).await(10, TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        cancelled.countDown();
+      }
+      return null;
+    });
+    var caller = new FutureTask<>(() -> {
+      assertThatThrownBy(() -> service.suggest(1, 2, "token", session, input()))
+          .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("AI_UPSTREAM_ERROR"));
+      return Thread.currentThread().isInterrupted();
+    });
+    var thread = Thread.startVirtualThread(caller);
+    try {
+      assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+      thread.interrupt();
+      assertThat(caller.get(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(cancelled.await(5, TimeUnit.SECONDS)).isTrue();
+      verify(drafts, never()).replace(anyLong(), anyLong(), any(), any());
+    } finally {
+      thread.interrupt();
+    }
   }
 
   @Test void abortsSlowProviderWithoutSavingDraft() {
