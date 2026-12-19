@@ -2,6 +2,7 @@ package com.tripee.backend.repository.admin.jdbc;
 
 import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.model.admin.CityModels.City;
+import com.tripee.backend.repository.admin.AdminCityRepository.CreatedCityIds;
 import java.math.BigDecimal;
 import java.sql.Types;
 import org.springframework.context.annotation.Profile;
@@ -22,12 +23,13 @@ public class JdbcAdminCityCommands {
     this.json = json;
   }
 
-  public long[] create(long countryId, long actorId, String nameKo, String nameEn, String tagline,
-                BigDecimal latitude, BigDecimal longitude) {
+  public CreatedCityIds create(
+      long countryId, long actorId, String nameKo, String nameEn, String tagline,
+      BigDecimal latitude, BigDecimal longitude) {
     boolean countryExists = jdbc.sql("SELECT EXISTS(SELECT 1 FROM country WHERE id = :id)")
         .param("id", countryId).query(Boolean.class).single();
     if (!countryExists) {
-      throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "국가를 확인해 주세요.");
+      throw ApiException.validation("/countryId", "국가를 확인해 주세요.");
     }
     long cityId = jdbc.sql("INSERT INTO city(country_id) VALUES (:countryId) RETURNING id")
         .param("countryId", countryId).query(Long.class).single();
@@ -54,7 +56,7 @@ public class JdbcAdminCityCommands {
         .param("countryId", countryId).param("nameKo", nameKo, Types.VARCHAR)
         .param("nameEn", nameEn, Types.VARCHAR).param("latitude", latitude, Types.NUMERIC)
         .param("longitude", longitude, Types.NUMERIC).param("tagline", tagline, Types.VARCHAR).update();
-    return new long[]{cityId, revisionId};
+    return new CreatedCityIds(cityId, revisionId);
   }
 
   public void setVisibility(long cityId, String visibility) {

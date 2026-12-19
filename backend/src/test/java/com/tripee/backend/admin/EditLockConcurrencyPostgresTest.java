@@ -1,9 +1,16 @@
 package com.tripee.backend.admin;
 
-import com.tripee.backend.service.admin.AdminSession;
-import com.tripee.backend.service.admin.EditLockService;
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.repository.admin.AdminCityRepository;
+import com.tripee.backend.repository.admin.AuditRepository;
+import com.tripee.backend.repository.admin.EditLockRepository;
+import com.tripee.backend.service.admin.AdminCityService;
+import com.tripee.backend.service.admin.AdminSession;
+import com.tripee.backend.service.admin.DraftService;
+import com.tripee.backend.service.admin.EditLockService;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -14,9 +21,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -28,6 +37,95 @@ import static org.assertj.core.api.Assertions.assertThat;
 class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegrationTestBase {
   @Autowired EditLockService locks;
   @Autowired JdbcClient jdbc;
+  @Autowired AdminCityService admin;
+  @Autowired AdminCityRepository cities;
+  @Autowired TransactionTemplate transactions;
+
+  @Autowired EditLockRepository rows;
+  @Autowired DraftService drafts;
+  @Autowired AuditRepository audit;
+  @Autowired ObjectMapper json;
+
+  private EditLockService at(Instant time) {
+    return new EditLockService(rows, transactions, Clock.fixed(time, ZoneOffset.UTC));
+  }
+
+  @Test
+  void heartbeatKeepsResponseAndStoredExpiryAlignedEvenWhenClockMovesBack() {
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
+    var start = Instant.parse("2026-12-17T00:00:00Z");
+    var session = new MockHttpSession();
+    session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", start));
+    var lease = at(start).acquire(city, 1, UUID.randomUUID(), session);
+    assertThat(lease.heartbeatIntervalSeconds()).isEqualTo(60);
+    assertThat(lease.leaseDurationSeconds()).isEqualTo(300);
+    assertThat(lease.expiresAt()).isEqualTo(start.plusSeconds(300));
+    assertThat(rows.find(city).orElseThrow().expiresAt()).isEqualTo(lease.expiresAt());
+
+    var renewed = at(start.plusSeconds(60)).heartbeat(city, 1, lease.leaseToken(), session);
+    assertThat(renewed.expiresAt()).isEqualTo(start.plusSeconds(360));
+    assertThat(rows.find(city).orElseThrow().expiresAt()).isEqualTo(renewed.expiresAt());
+
+    var delayed = at(start.plusSeconds(59)).heartbeat(city, 1, lease.leaseToken(), session);
+    assertThat(delayed.expiresAt()).isEqualTo(renewed.expiresAt());
+    assertThat(rows.find(city).orElseThrow().expiresAt()).isEqualTo(delayed.expiresAt());
+  }
+
+  @Test
+  void lateRequestsAndLogoutCannotDisplaceNextEditorAtExpiry() {
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
+    var a = new MockHttpSession();
+    var b = new MockHttpSession();
+    var boundary = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+    a.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", boundary.minusSeconds(300)));
+    b.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("2", "B", boundary));
+    var old = at(boundary.minusSeconds(300)).acquire(city, 1, UUID.randomUUID(), a).leaseToken();
+    assertThat(at(boundary.minusMillis(1)).view(city).isLocked()).isTrue();
+    assertThat(at(boundary).view(city).isLocked()).isFalse();
+    var token = at(boundary).acquire(city, 2, UUID.randomUUID(), b).leaseToken();
+    var before = drafts.find(city, 2, token, b);
+    var events = audit.list(city, null, 10);
+    var input = json.readTree("""
+        {"nameKo":"교토","nameEn":"Kyoto","coordinates":null,"tagline":null,
+         "tagIds":[],"photos":[],"contentItems":[],"safetyDraft":null}
+        """);
+    for (Runnable delayed : java.util.List.<Runnable>of(
+        () -> locks.heartbeat(city, 1, old, a),
+        () -> drafts.replace(city, 1, old, before.version(), input, a),
+        () -> locks.release(city, 1, old, a))) {
+      org.assertj.core.api.Assertions.assertThatThrownBy(delayed::run)
+          .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
+    }
+    locks.releaseSession(a);
+    assertThat(locks.heartbeat(city, 2, token, b)).isNotNull();
+    assertThat(drafts.find(city, 2, token, b)).isEqualTo(before);
+    assertThat(audit.list(city, null, 10)).isEqualTo(events);
+    assertThat(drafts.replace(city, 2, token, before.version(), input, b).version()).isNotEqualTo(before.version());
+    locks.releaseSession(b);
+  }
+
+  @Test
+  void committedDeletionForgetsOnlyThatCityAndRollbackKeepsOwnership() {
+    var session = new MockHttpSession();
+    session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));
+    long first = cities.create(1, 1, null, null, null, null, null).cityId();
+    long second = cities.create(1, 1, null, null, null, null, null).cityId();
+    var a = locks.acquire(first, 1, UUID.randomUUID(), session);
+    var b = locks.acquire(second, 1, UUID.randomUUID(), session);
+    var id = Long.toString(first);
+    String version = admin.find(id).version();
+    transactions.executeWithoutResult(status -> {
+      admin.delete(id, a.leaseToken(), version, 1, session);
+      assertThat(RepositoryFixtures.hasBinding(session, first)).isTrue();
+      status.setRollbackOnly();
+    });
+    assertThat(locks.heartbeat(first, 1, a.leaseToken(), session)).isNotNull();
+    admin.delete(id, a.leaseToken(), version, 1, session);
+    assertThat(RepositoryFixtures.hasBinding(session, first)).isFalse();
+    assertThat(locks.heartbeat(second, 1, b.leaseToken(), session)).isNotNull();
+    locks.releaseSession(session);
+    assertThat(locks.view(second).isLocked()).isFalse();
+  }
 
   @Test
   void releasingASessionDoesNotReleaseAnotherSessionsLock() {

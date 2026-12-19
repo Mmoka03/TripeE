@@ -46,7 +46,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void safetyPublicationPreservesOnlyMatchingReviewedEvidence() {
-    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
     String source = sources.create("https://example.org/advisory", "공식 출처", null).id();
     long first = drafts.createPublishedSafety(city, 1, null, safetyInput(source, "CONFIRM", "기존"));
     var firstView = safety.current(city).orElseThrow();
@@ -64,7 +64,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void savingAndDiscardingSafetyDraftPreservesPreviousRevisionAndRejectsMissingSources() {
-    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
     String source = sources.create("https://example.org/safety-draft", "안전 출처", null).id();
     var input = (ObjectNode) json.readTree("""
         {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,
@@ -94,7 +94,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void changedContentClearsEvidenceUntilItIsConfirmedAgain() {
-    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
     String source = sources.create("https://example.org/content-evidence", "검토 출처", null).id();
     var input = (ObjectNode) json.readTree("""
         {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,"tagIds":[],"photos":[],

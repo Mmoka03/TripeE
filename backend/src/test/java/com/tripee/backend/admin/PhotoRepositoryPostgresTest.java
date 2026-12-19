@@ -31,7 +31,7 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void savesNullableMetadataAndUsesDatabaseTransactionTimeForConfirmation() {
-    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
     var first = photos.insert(city, "unconfirmed.png", "https://example.org/a", null, null, null, null, false);
     var second = photos.insert(city, "confirmed.png", "https://example.org/b", "작가", "CC0",
         "https://example.org/license", "출처 확인", true);
@@ -48,37 +48,37 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void publicAccessRequiresPublishedLinkAndDatabaseRejectsCrossCityLinks() {
-    long[] ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
-    var photo = photos.insert(ids[0], "published.png", "https://example.org/a", null, "CC0", null, null, true);
+    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
+    var photo = photos.insert(ids.cityId(), "published.png", "https://example.org/a", null, "CC0", null, null, true);
     long id = Long.parseLong(photo.id());
     assertThat(photos.storageKey(id, true)).contains("published.png");
     assertThat(photos.storageKey(id, false)).isEmpty();
     jdbc.sql("insert into revision_photo(revision_id,photo_asset_id,display_order) values (:revision,:photo,1)")
-        .param("revision", ids[1]).param("photo", id).update();
+        .param("revision", ids.draftRevisionId()).param("photo", id).update();
     assertThat(photos.storageKey(id, false)).isEmpty();
-    RepositoryFixtures.publish(jdbc, ids[0], ids[1]);
+    RepositoryFixtures.publish(jdbc, ids.cityId(), ids.draftRevisionId());
     assertThat(photos.storageKey(id, false)).contains("published.png");
-    var unlinked = photos.insert(ids[0], "unlinked.png", "https://example.org/b", null, null, null, null, false);
+    var unlinked = photos.insert(ids.cityId(), "unlinked.png", "https://example.org/b", null, null, null, null, false);
     assertThat(photos.storageKey(Long.parseLong(unlinked.id()), false)).isEmpty();
-    long otherCity = cities.create(1, 1, null, null, null, null, null)[0];
+    long otherCity = cities.create(1, 1, null, null, null, null, null).cityId();
     var foreign = photos.insert(otherCity, "other-city.png", "https://example.org/c", null, null, null, null, false);
     long foreignId = Long.parseLong(foreign.id());
     assertThat(photos.storageKey(foreignId, false)).isEmpty();
     assertThat(photos.storageKey(foreignId, true)).contains("other-city.png");
-    cities.changeVisibility(ids[0], 1, "PREPARING", cities.find(ids[0]));
+    cities.changeVisibility(ids.cityId(), 1, "PREPARING", cities.find(ids.cityId()));
     assertThat(photos.storageKey(id, false)).isEmpty();
     assertThat(photos.storageKey(id, true)).contains("published.png");
     // DB가 잘못된 소유 관계 자체를 거부함. 실패 후 테스트 트랜잭션은 롤백됨.
     assertThatThrownBy(() -> jdbc.sql("""
         insert into revision_photo(revision_id,photo_asset_id,display_order) values (:revision,:photo,2)
-        """).param("revision", ids[1]).param("photo", foreignId).update())
+        """).param("revision", ids.draftRevisionId()).param("photo", foreignId).update())
         .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
         .hasMessageContaining("photo asset belongs to a different city");
   }
 
   @Test
   void cleanupExcludesReferencedFilesLimitsBatchAndDeletesOnlyCompletedKey() {
-    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
     photos.insert(city, "referenced.png", "https://example.org/a", null, null, null, null, false);
     jdbc.sql("insert into photo_cleanup_job(storage_key) values ('referenced.png')").update();
     jdbc.sql("""
