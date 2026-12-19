@@ -1,0 +1,52 @@
+package com.tripee.backend.admin;
+import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.repository.admin.PhotoRepository.PhotoAsset;
+import com.tripee.backend.service.admin.PhotoService;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockMultipartFile;
+import tools.jackson.databind.json.JsonMapper;
+import static com.tripee.backend.admin.AdminMockFixtures.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+class PhotoControllerTest extends AdminHttpTestBase {
+  static final String PATH=CITY_PATH+"/photo-assets";
+  static final String METADATA="{\"sourceUrl\":\"https://example.com/photo\",\"creatorName\":null,\"licenseName\":null,\"licenseUrl\":null,\"usageNote\":\"fixture\",\"rightsConfirmed\":true}";
+  MockMultipartFile file(){return new MockMultipartFile("file","test.png","image/png",new byte[]{1,2,3});}
+  MockMultipartFile metadata(String json){return new MockMultipartFile("metadata","metadata.json","application/json",json.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+  @Test void multipartPartsBindToServiceAndReturnAssetLocation() throws Exception {
+    // 바이트 디코딩은 PhotoServiceTest 담당. 이 테스트는 multipart 바인딩 담당임.
+    var asset=new JsonMapper().treeToValue(fixture("photo"),PhotoAsset.class);
+    when(photos.upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any(),eq(body(METADATA)))).thenReturn(asset);
+    mvc.perform(lease(multipart(PATH).file(file()).file(metadata(METADATA))))
+        .andExpect(status().isCreated()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("Location","/api/v1/media/photo-assets/11")).andExpect(jsonPath("$.cityId").value(CITY));
+    verify(photos).upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),argThat(f->f.getOriginalFilename().equals("test.png") && f.getSize()==3),eq(body(METADATA)));
+    when(photos.list(CITY_ID,ACTOR,TOKEN,session)).thenReturn(new PhotoService.Items(List.of(asset)));
+    mvc.perform(lease(get(PATH))).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.items[0].id").value("11"));
+    verify(photos).list(CITY_ID,ACTOR,TOKEN,session);
+  }
+  @ParameterizedTest @ValueSource(strings={"file","metadata","malformed"})
+  void missingAndMalformedPartsNeverReachPhotoService(String kind) throws Exception {
+    var request=multipart(PATH);
+    if(!kind.equals("file"))request.file(file());
+    if(!kind.equals("metadata"))request.file(metadata(kind.equals("malformed") ? "{" : METADATA));
+    mvc.perform(lease(request)).andExpect(problem(400,"MALFORMED_REQUEST",PATH));verifyNoInteractions(photos);
+  }
+  @Test void multipartWithoutLeaseIsRejectedBeforeService() throws Exception {
+    mvc.perform(auth(multipart(PATH).file(file()).file(metadata(METADATA))))
+        .andExpect(problem(400,"MALFORMED_REQUEST",PATH));verifyNoInteractions(photos);
+  }
+  @Test void nonMultipartUploadIsRejectedBeforeService() throws Exception {
+    mvc.perform(lease(post(PATH)).contentType("application/json").content("{}")).andExpect(problem(415,"UNSUPPORTED_MEDIA_TYPE",PATH));verifyNoInteractions(photos);
+  }
+  @ParameterizedTest @CsvSource({"409,EDIT_LOCK_NOT_OWNED","413,PAYLOAD_TOO_LARGE","422,VALIDATION_FAILED"})
+  void uploadServiceErrorsKeepProblemDetails(int status,String code) throws Exception {
+    when(photos.upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any(),any())).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"사진 등록 실패"));
+    mvc.perform(lease(multipart(PATH).file(file()).file(metadata(METADATA)))).andExpect(problem(status,code,PATH));
+  }
+}
