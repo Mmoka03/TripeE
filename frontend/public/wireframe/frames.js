@@ -69,7 +69,7 @@
     'FHD 1920×1080. 오프닝 재생·다시 보기, 지도 진입. 도시별 사진·메타·출처를 함께 교체함.',
   );
   n.push(
-    photo('kyoto.jpg', 0, 0, 1920, 1080, '대표 도시 사진'),
+    photo('naples.jpg', 0, 0, 1920, 1080, '나폴리 해안과 포실리포 언덕'),
     box('사진 명암 오버레이', 0, 0, 1920, 1080, '#142d39', 0),
   );
   n[1].opacity = 0.55;
@@ -80,7 +80,7 @@
     text('다음 여행은\n어디로?', 96, 320, 1120, 132, 'white', 700),
     text('지도 위의 한 점이,\n당신의 다음 여행이 되는 곳.', 100, 660, 600, 28, 'white'),
     ...button('도시 탐색하기 ↗', 100, 780, 250, C.coral, C.ink),
-    text('FEATURED CITY / 01\n교토, 일본 · Kyoto, Japan', 1440, 800, 380, 24, 'white'),
+    text('FEATURED CITY / 01\n나폴리, 이탈리아 · Naples, Italy', 1440, 800, 380, 24, 'white'),
     text('오프닝 다시 보기 ↻', 1510, 910, 300, 16, 'white'),
     text('01 — DISCOVER                    SCROLL TO EXPLORE ↓', 96, 1010, 1100, 16, 'white'),
     text('사진 출처 ↗', 1640, 1010, 200, 14, 'white'),
@@ -421,7 +421,7 @@
     n.push(box('선택한 도시 목록 패널', x, y, pw, ph, '#fffdf8', 20));
     if (!compact)
       n.push(
-        photo('kyoto.jpg', x, y, pw, m ? 142 : 200, '묶음 표지 / 교토 포함'),
+        photo('earth-night-2016.jpg', x, y, pw, m ? 142 : 200, '묶음 표지 / 야간 지구'),
         text('사진 출처 ↗', x + 16, y + (m ? 148 : 208), pw - 32, 12, C.muted),
       );
     n.push(...button('×', x + pw - 58, y + 10, 44, '#fffdf8', C.teal));
@@ -462,34 +462,45 @@
       box('도시 상세 패널', x, y, pw, ph, '#fffdf8', 20),
       text('← 선택한 도시 목록', x + 18, y + 18, pw - 82, 16, C.teal, 600),
       text('×', x + pw - 40, y + 13, 30, 26, C.teal),
-      photo('kyoto.jpg', x + 18, y + 64, pw - 36, m ? 170 : 220, '교토 사진 슬라이드'),
-      text(
-        '‹                       1 / 3                       ›',
-        x + 30,
-        y + (m ? 198 : 248),
-        pw - 60,
-        16,
-        'white',
-      ),
-      text('교토  Kyoto', x + 18, y + (m ? 258 : 310), pw - 36, 30, C.ink, 700),
-      text('일본 · 전통과 골목의 풍경', x + 18, y + (m ? 300 : 352), pw - 36, 16, C.muted),
-      text(
-        '경험        방문 시기        안전정보',
-        x + 18,
-        y + (m ? 340 : 400),
-        pw - 36,
-        15,
-        C.teal,
-        600,
-      ),
-      text(
-        '대표 경험\n\n검토된 도시 정보와 근거 표시\n\n미확인 정보는 별도로 구분함',
-        x + 18,
-        y + (m ? 390 : 465),
-        pw - 36,
-        m ? 17 : 22,
-      ),
+      text('교토', x + 20, y + 54, pw - 40, 26, C.ink, 700),
+      text('일본 · Kyoto', x + 20, y + 94, pw - 40, 14, C.muted),
+      text('둘러보기', x + 20, y + 134, 66, 15, C.ink, 700),
+      text('여행 준비', x + 104, y + 134, 70, 15, C.ink, 500),
+      text('안전정보  미확인', x + 193, y + 134, pw - 210, 14, C.muted, 500),
+      box('선택한 탭', x + 20, y + 163, 54, 2, C.ink),
+      // 브라우저는 공통 삽화로 영역을 표시함. Figma 내보내기에서만 검수한 교토 사진을 넣음.
+      {
+        ...photo(
+          '../illustrations/BAMBOO.svg',
+          x,
+          y + 165,
+          pw,
+          m ? 178 : 215,
+          '교토 사진 슬라이드',
+        ),
+        radius: 0,
+        sample: 'kyoto',
+      },
     );
+    const bottom = y + 165 + (m ? 178 : 215);
+    n.push(
+      { ...box('사진 조작 배경', x, bottom - 36, pw, 36, '#132932'), opacity: 0.72 },
+      text('사진 출처', x + 18, bottom - 28, 102, 13, 'white', 600),
+      text('‹    1 / 2    ›', x + pw - 114, bottom - 30, 106, 15, 'white', 600),
+    );
+    const experiences = [
+      ['아라시야마 대나무숲', '대나무 숲길을 지나 도게쓰교가 보이는 강변으로.'],
+      ['후시미이나리 신사', '붉은 도리이가 이어지는 센본도리이 길을 걸어요.'],
+      ['니시키시장', '시장 골목을 따라 교토의 식재료를 둘러보세요.'],
+    ];
+    experiences.forEach(([title, body], index) => {
+      const top = bottom + 18 + index * (m ? 75 : 90);
+      n.push(
+        text(title, x + 20, top, pw - 40, m ? 16 : 18, C.ink, 700),
+        text(body, x + 20, top + 29, pw - 40, m ? 13 : 15, C.muted),
+      );
+    });
+    if (!m) n.push(text('자료와 출처', x + 20, bottom + 300, pw - 40, 15, C.teal, 600));
   }
   n = mapBase(
     'map-detail',

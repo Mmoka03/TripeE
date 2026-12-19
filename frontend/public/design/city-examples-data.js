@@ -1,4 +1,4 @@
-// 사진·출처·좌표·이동 대상을 한 묶음으로 관리함. 지도 시연용 도시 전체를 후보로 쓰지 않음.
+// 이미지·출처·좌표·이동 대상을 한 묶음으로 관리함. 지도 시연용 도시 전체를 후보로 쓰지 않음.
 (() => {
   const commons = 'https://commons.wikimedia.org/wiki/File:';
   const cc0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
@@ -49,30 +49,22 @@
       countryEnglish: 'Japan',
       coordinates: [135.7681, 35.0116],
       photo: {
-        src: 'kyoto.jpg',
-        width: 2400,
-        height: 1596,
-        alt: '산과 벚꽃 아래 교토 아라시야마의 강을 가로지르는 도게츠교',
-        title: 'Arashiyama Togetsukyo-bridge',
-        author: 'Tomomarusan',
-        license: 'CC BY 2.5',
-        source: commons + 'Arashiyama_Togetsukyo-bridge.jpg',
-        licenseUrl: 'https://creativecommons.org/licenses/by/2.5/',
-        creditId: 'credit-kyoto',
-        position: '50% 50%',
+        src: '../illustrations/TORII.svg',
+        width: 64,
+        height: 64,
+        alt: '교토의 붉은 도리이 삽화',
+        creditId: 'credit-illustrations',
+        illustration: true,
+        position: '70% 45%',
       },
       mood: {
-        src: 'kyoto-bamboo.jpg',
-        width: 1280,
-        height: 853,
-        alt: '교토의 대나무숲 사이로 이어지는 길',
-        title: 'Bamboo forest Kyoto',
-        author: 'lb0104672',
-        license: 'CC0 1.0',
-        source: commons + 'Bamboo_forest_Kyoto.jpg',
-        licenseUrl: cc0,
-        creditId: 'credit-bamboo',
-        position: '50% 50%',
+        src: '../illustrations/BAMBOO.svg',
+        width: 64,
+        height: 64,
+        alt: '교토의 대나무숲 삽화',
+        creditId: 'credit-illustrations',
+        illustration: true,
+        position: '50% 15%',
       },
     },
     {

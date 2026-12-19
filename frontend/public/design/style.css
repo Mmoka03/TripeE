@@ -125,6 +125,27 @@ img {
   object-fit: cover;
   object-position: 52% 48%;
 }
+/* 교토의 자체 삽화는 화면 비율과 관계없이 전체 윤곽을 보여준다. */
+:is(.hero-photo, .fold-photograph, .journey-mood, .journey-guide-photo) img.city-illustration {
+  object-fit: contain;
+  padding: 8%;
+  background: linear-gradient(155deg, #f7e0bd 12%, #f5b382 58%, #a5bcae);
+}
+.hero-photo img.city-illustration {
+  padding: 12vh 6vw 12vh 45vw;
+}
+.fold-photograph img.city-illustration {
+  padding: 4% 6% 5% 40%;
+}
+.journey-mood img.city-illustration {
+  padding: 10% 15% 32%;
+  background: linear-gradient(155deg, #e9e7bc, #8bb6a0 64%, #32615c);
+}
+@media (max-width: 700px) {
+  .hero-photo img.city-illustration {
+    padding: 10vh 5vw 44vh 38vw;
+  }
+}
 .hero-shade {
   position: absolute;
   inset: 0;

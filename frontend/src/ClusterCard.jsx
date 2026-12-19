@@ -1,7 +1,7 @@
 import React, { forwardRef, useRef, useState } from 'react';
 import Icon from './Icon';
 
-// 검수된 도시 사진이 없는 묶음에는 도시와 무관한 공통 이미지를 명시해 사용함.
+// 여러 도시를 함께 보여주는 카드에는 공통 탐색 이미지를 사용함.
 const ClusterCard = forwardRef(function ClusterCard(
   { cities, onClose, onSelect, hidden, onLocate },
   ref,
@@ -17,7 +17,6 @@ const ClusterCard = forwardRef(function ClusterCard(
       (!country || c.country === country) &&
       [c.name, c.english].some((v) => v?.toLowerCase().includes(query.trim().toLowerCase())),
   );
-  const kyoto = cities.some((city) => city.code === 'JP' && city.english === 'Kyoto');
   const [failed, setFailed] = useState(false);
   return (
     <section
@@ -29,12 +28,8 @@ const ClusterCard = forwardRef(function ClusterCard(
       <div className="travel-card-cover">
         {!failed && (
           <img
-            src={kyoto ? '/design/kyoto.jpg' : '/design/earth-night-2016.jpg'}
-            alt={
-              kyoto
-                ? '교토 아라시야마의 도게츠교와 강 풍경'
-                : '밤의 지구 — 도시 사진이 아닌 공통 탐색 이미지'
-            }
+            src="/design/earth-night-2016.jpg"
+            alt="밤의 지구 — 공통 탐색 이미지"
             onError={() => setFailed(true)}
           />
         )}
@@ -59,10 +54,8 @@ const ClusterCard = forwardRef(function ClusterCard(
           '이미지를 불러오지 못했어요.'
         ) : (
           <>
-            <span>{kyoto ? '교토 도게츠교' : '공통 탐색 이미지'}</span>
-            <a href={`/design/index.html#credit-${kyoto ? 'kyoto' : 'earth'}`}>
-              사진 출처·이용 조건
-            </a>
+            <span>공통 탐색 이미지</span>
+            <a href="/design/index.html#credit-earth">사진 출처·이용 조건</a>
           </>
         )}
       </div>
