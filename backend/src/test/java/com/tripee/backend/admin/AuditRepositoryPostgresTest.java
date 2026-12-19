@@ -3,6 +3,11 @@ package com.tripee.backend.admin;
 import com.tripee.backend.PostgresIntegrationTestBase;
 import com.tripee.backend.repository.admin.AdminCityRepository;
 import com.tripee.backend.repository.admin.AuditRepository;
+import com.tripee.backend.repository.admin.DraftRepository;
+import com.tripee.backend.repository.admin.SafetyRepository;
+import com.tripee.backend.service.admin.AdminSession;
+import com.tripee.backend.service.admin.EditLockService;
+import com.tripee.backend.service.admin.SafetyService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import org.junit.jupiter.api.Tag;
@@ -11,8 +16,13 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Tag("postgres")
@@ -25,6 +35,12 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Autowired AdminCityRepository cities;
   @Autowired AuditRepository audit;
   @Autowired JdbcClient jdbc;
+  @Autowired DraftRepository drafts;
+  @Autowired SafetyRepository safety;
+  @Autowired SafetyService safetyService;
+  @Autowired ObjectMapper json;
+  @Autowired TransactionTemplate transactions;
+  @Autowired EditLockService locks;
 
   @Test
   void filtersPaginatesAndPreservesNullReferencesAndJsonTypes() {
@@ -97,5 +113,77 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(detail.at("/beforeData/city/id").asLong()).isEqualTo(ids.cityId());
     assertThat(detail.at("/beforeData/revisions").size()).isEqualTo(1);
     assertThat(audit.historicalPublication(ids.cityId(), ids.draftRevisionId())).isEmpty();
+  }
+
+  private MockHttpSession editor() {
+    var session = new MockHttpSession();
+    session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));
+    return session;
+  }
+
+  @Test
+  void archivesActualFirstPublicationAndPreservesItAfterSafetyChangeAndDeletion() {
+    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
+    long city = ids.cityId();
+    jdbc.sql("INSERT INTO revision_tag(revision_id,tag_id) SELECT :revision,id FROM tag WHERE code='HISTORY'")
+        .param("revision", ids.draftRevisionId()).update();
+    drafts.publish(city, 1, drafts.find(city).orElseThrow(), safety.current(city).orElseThrow());
+    var published = safety.current(city).orElseThrow();
+    var event = audit.list(city, null, 1).getFirst();
+    long eventId = Long.parseLong(event.get("id").asString());
+    var history = audit.historicalPublication(city, ids.draftRevisionId()).orElseThrow().get("snapshot");
+    assertThat(history.get("safety")).isEqualTo(published);
+    assertThat(history.at("/country/nameKo").asString()).isEqualTo("일본");
+    assertThat(history.at("/tags/0/labelKo").asString()).isEqualTo("역사");
+    assertThat(history.at("/tags/0/labelEn").asString()).isEqualTo("History");
+    assertThat(history.get("schemaVersion").asInt()).isEqualTo(2);
+    assertThat(audit.find(eventId).orElseThrow().get("snapshotSchemaVersion").asInt()).isEqualTo(2);
+    safetyService.publish(city, 1, safetyService.current(city).version(),
+        json.readTree("""
+            {"reviewState":"UNVERIFIED","items":[]}
+            """), editor());
+    assertThat(safety.current(city).orElseThrow().get("revisionId")).isNotEqualTo(published.get("revisionId"));
+    cities.delete(city, 1);
+    assertThat(audit.find(eventId).orElseThrow().get("afterData")).isEqualTo(history);
+  }
+
+  @Test
+  void independentSafetyRecordsGeneralRevisionAndRepublishRetainsItsOriginalAuthor() {
+    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
+    long city = ids.cityId();
+    var safetyInput = json.readTree("""
+        {"reviewState":"UNVERIFIED","items":[]}
+        """);
+    var session = editor();
+    safetyService.publish(city, 1, safetyService.current(city).version(), safetyInput, session);
+    assertThat(audit.list(city, null, 1).getFirst().get("revisionRefId").isNull()).isTrue();
+    drafts.publish(city, 1, drafts.find(city).orElseThrow(), safety.current(city).orElseThrow());
+    var updated = safetyService.publish(city, 1, safetyService.current(city).version(), safetyInput, session);
+    var event = audit.list(city, null, 1).getFirst();
+    assertThat(event.get("revisionRefId").asString()).isEqualTo(Long.toString(ids.draftRevisionId()));
+    drafts.create(city, 2);
+    long newId = drafts.publish(city, 2, drafts.find(city).orElseThrow(), updated.value());
+    assertThat(audit.historicalPublication(city, newId).orElseThrow().at("/snapshot/safety")).isEqualTo(updated.value());
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void failedPublicationAuditRollsBackCitySafetyAndLock() {
+    long city = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE).cityId();
+    var session = editor();
+    locks.acquire(city, 1, java.util.UUID.randomUUID(), session);
+    var before = drafts.find(city);
+    var initial = safety.current(city);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+      jdbc.sql("""
+          CREATE TEMP TABLE audit_event (LIKE tripee.audit_event INCLUDING DEFAULTS INCLUDING IDENTITY,
+            CONSTRAINT reject_publication CHECK (action <> 'PUBLISH')) ON COMMIT DROP
+          """).update();
+      drafts.publish(city, 1, before.orElseThrow(), initial.orElseThrow());
+    })).hasStackTraceContaining("reject_publication");
+    assertThat(drafts.find(city)).isEqualTo(before);
+    assertThat(safety.current(city)).isEqualTo(initial);
+    assertThat(locks.view(city).isLocked()).isTrue();
+    locks.releaseSession(session);
   }
 }

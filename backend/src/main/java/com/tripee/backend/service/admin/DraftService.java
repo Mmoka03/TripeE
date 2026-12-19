@@ -1,15 +1,18 @@
 package com.tripee.backend.service.admin;
 
-import com.tripee.backend.repository.admin.DraftRepository;
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.common.exception.Violation;
+import com.tripee.backend.model.admin.Versioned;
+import com.tripee.backend.repository.admin.AdminCityRepository;
+import com.tripee.backend.repository.admin.DraftRepository;
+import com.tripee.backend.repository.admin.SafetyRepository;
 import jakarta.servlet.http.HttpSession;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
-import com.tripee.backend.model.admin.Versioned;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
-import com.tripee.backend.repository.admin.SafetyRepository;
-import com.tripee.backend.repository.admin.AdminCityRepository;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -36,51 +39,65 @@ public class DraftService {
   }
 
   public Preview preview(long cityId, long actorId, String token, JsonNode expected, HttpSession session) {
-    return locks.withLease(cityId, actorId, token, session, () -> evaluate(cityId, expected));
+    return locks.withLease(cityId, actorId, token, session, () -> evaluate(cityId, expected).preview());
   }
 
-  private Preview evaluate(long cityId, JsonNode expected) {
-      JsonNode draft = current(cityId);
-      if (!expected.isObject() || expected.size() != 2 || !expected.has("expectedRevisionId")
-          || !expected.has("expectedEditVersion") || !expected.get("expectedRevisionId").isString()
-          || !expected.get("expectedEditVersion").isString()) {
-        throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "초안 버전을 확인해 주세요.");
-      }
-      if (!expected.get("expectedRevisionId").equals(draft.get("revisionId"))
-          || !expected.get("expectedEditVersion").equals(draft.get("editVersion"))) {
-        throw new ApiException(HttpStatus.CONFLICT, "DRAFT_VERSION_MISMATCH", "초안이 변경되었습니다.");
-      }
-      JsonNode publishedSafety = safety.current(cityId).orElseThrow();
-      JsonNode effective = publishedSafety;
-      if (!draft.get("safetyDraft").isNull()) {
-        var modified = json.createObjectNode();
-        modified.set("revisionId", draft.get("safetyDraft").get("revisionId"));
-        modified.set("reviewState", draft.get("safetyDraft").get("reviewState"));
-        modified.set("items", draft.get("safetyDraft").get("items"));
-        modified.putNull("publishedAt");
-        modified.putNull("publishedBy");
-        effective = modified;
-      }
-      var violations = new java.util.ArrayList<>(publicationValidator.validate(draft, effective));
-      if (!draft.get("safetyDraft").isNull()
-          && !draft.get("baseSafetyRevisionId").equals(publishedSafety.get("revisionId"))) {
-        violations.add(new PublicationValidator.Violation("/safetyDraft", "SAFETY_CHANGED", "안전정보를 다시 검토해 주세요."));
-      }
-      return new Preview(Long.toString(cityId), draft.get("revisionId").asString(),
-          draft.get("editVersion").asString(), effective, draft, violations.isEmpty(), violations);
+  // 공개 버전 ID는 충돌 응답에만 사용하며 미리보기 계약에는 포함하지 않는다.
+  private record Evaluation(Preview preview, String publicSafetyId) {}
+
+  private static String publicSafetyId(JsonNode current) {
+    var id = current.get("revisionId");
+    return id.isNull() ? null : id.asString();
+  }
+
+  private Evaluation evaluate(long cityId, JsonNode expected) {
+    JsonNode draft = current(cityId);
+    if (!expected.isObject() || expected.size() != 2 || !expected.has("expectedRevisionId")
+        || !expected.has("expectedEditVersion") || !expected.get("expectedRevisionId").isString()
+        || !expected.get("expectedEditVersion").isString()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "초안 버전을 확인해 주세요.");
+    }
+    if (!expected.get("expectedRevisionId").equals(draft.get("revisionId"))
+        || !expected.get("expectedEditVersion").equals(draft.get("editVersion"))) {
+      throw new ApiException(HttpStatus.CONFLICT, "DRAFT_VERSION_MISMATCH", "초안이 변경되었습니다.");
+    }
+    JsonNode publishedSafety = safety.current(cityId).orElseThrow();
+    JsonNode effective = publishedSafety;
+    if (!draft.get("safetyDraft").isNull()) {
+      var modified = json.createObjectNode();
+      modified.set("revisionId", draft.get("safetyDraft").get("revisionId"));
+      modified.set("reviewState", draft.get("safetyDraft").get("reviewState"));
+      modified.set("items", draft.get("safetyDraft").get("items"));
+      modified.putNull("publishedAt");
+      modified.putNull("publishedBy");
+      effective = modified;
+    }
+    var violations = new ArrayList<>(publicationValidator.validate(draft, effective));
+    if (!draft.get("safetyDraft").isNull()
+        && !draft.get("baseSafetyRevisionId").equals(publishedSafety.get("revisionId"))) {
+      violations.add(new Violation("/safetyDraft", "SAFETY_CHANGED", "안전정보를 다시 검토해 주세요."));
+    }
+    return new Evaluation(new Preview(Long.toString(cityId), draft.get("revisionId").asString(),
+        draft.get("editVersion").asString(), effective, draft, violations.isEmpty(), violations), publicSafetyId(publishedSafety));
   }
 
   public Published publish(long cityId, long actorId, String token, JsonNode expected,
-                                          HttpSession session) {
+                           HttpSession session) {
     return locks.withLease(cityId, actorId, token, session, () -> {
-      Preview preview = evaluate(cityId, expected);
+      var evaluation = evaluate(cityId, expected);
+      Preview preview = evaluation.preview();
       if (!preview.canPublish()) {
         boolean safetyChanged = preview.violations().stream().anyMatch(v -> v.code().equals("SAFETY_CHANGED"));
-        throw new ApiException(safetyChanged ? HttpStatus.CONFLICT : HttpStatus.UNPROCESSABLE_ENTITY,
-            safetyChanged ? "SAFETY_CHANGED" : "PUBLICATION_NOT_READY", "게시 조건을 확인해 주세요.");
+        if (safetyChanged) {
+          var base = preview.draft().get("baseSafetyRevisionId");
+          throw ApiException.safetyChanged(base.isNull() ? null : base.asString(),
+              evaluation.publicSafetyId(), preview.violations());
+        }
+        throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "PUBLICATION_NOT_READY", "게시 조건을 확인해 주세요.", preview.violations());
       }
       long revisionId = drafts.publish(cityId, actorId, preview.draft(), preview.effectiveSafety());
       JsonNode result = json.valueToTree(cities.find(cityId));
+      locks.forgetAfterCommit(cityId, session);
       return new Published(result, revisionId);
     });
   }
@@ -88,10 +105,10 @@ public class DraftService {
   public record Published(JsonNode city, long revisionId) {}
 
   public record Preview(String cityId, String revisionId, String editVersion, JsonNode effectiveSafety,
-                        JsonNode draft, boolean canPublish, java.util.List<PublicationValidator.Violation> violations) {}
+                        JsonNode draft, boolean canPublish, List<Violation> violations) {}
 
   public Versioned<JsonNode> reviewSafety(long cityId, long actorId, String token, JsonNode input,
-                                               HttpSession session) {
+                                          HttpSession session) {
     return locks.withLease(cityId, actorId, token, session, () -> {
       if (!input.isObject() || input.size() != 4 || !input.has("expectedRevisionId")
           || !input.has("expectedEditVersion") || !input.has("reviewedPublicSafetyRevisionId")
@@ -105,14 +122,15 @@ public class DraftService {
       }
       JsonNode currentSafety = safety.current(cityId).orElseThrow();
       JsonNode reviewed = input.get("reviewedPublicSafetyRevisionId");
+      Long reviewedId = reviewed.isNull() ? null : DraftWriteValidator.id(reviewed, "/reviewedPublicSafetyRevisionId");
       if (!reviewed.equals(currentSafety.get("revisionId"))) {
-        throw new ApiException(HttpStatus.CONFLICT, "SAFETY_CHANGED", "공개 안전정보가 변경되었습니다.");
+        throw ApiException.safetyChanged(reviewed.isNull() ? null : reviewed.asString(),
+            publicSafetyId(currentSafety), List.of());
       }
       if (input.get("safety").isNull()) {
-        throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "안전정보를 입력해 주세요.");
+        throw ApiException.validation("/safety", "안전정보를 입력해 주세요.");
       }
-      validator.validateSafety(input.get("safety"));
-      Long reviewedId = reviewed.isNull() ? null : Long.parseLong(reviewed.asString());
+      validator.validateSafety(input.get("safety"), "/safety");
       drafts.reviewSafety(cityId, actorId, before, input.get("safety"), reviewedId);
       return versioned(current(cityId));
     });
@@ -124,6 +142,13 @@ public class DraftService {
       JsonNode before = current(cityId);
       checkMatch(before, ifMatch);
       validator.validate(input);
+      if (input.get("nameKo").isNull() || input.get("nameEn").isNull() || input.get("coordinates").isNull()) {
+        var city = cities.find(cityId);
+        if ("PREPARING".equals(city.visibility()) && city.publishedRevisionId() == null) {
+          throw new ApiException(HttpStatus.CONFLICT, "PREPARING_REQUIRES_REVISION",
+              "준비 중인 도시의 이름과 좌표를 유지하거나 먼저 비공개로 전환해 주세요.");
+        }
+      }
       drafts.replace(cityId, actorId, before, input);
       return versioned(current(cityId));
     });
@@ -161,11 +186,8 @@ public class DraftService {
   }
 
   private static void checkMatch(JsonNode draft, String value) {
-    if (value == null) throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "PRECONDITION_REQUIRED", "If-Match가 필요합니다.");
-    if (!value.matches("\"[^\"\\r\\n]+\"")) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "If-Match 형식을 확인해 주세요.");
-    }
-    if (!etag(draft).equals(value)) {
+    String supplied = IfMatch.requireStrong(value);
+    if (!etag(draft).equals(supplied)) {
       throw new ApiException(HttpStatus.PRECONDITION_FAILED, "RESOURCE_VERSION_MISMATCH", "초안이 변경되었습니다.");
     }
   }

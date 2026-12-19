@@ -12,8 +12,10 @@ import tools.jackson.databind.ObjectMapper;
 class DraftPublicationStore {
   private final JdbcClient jdbc;
   private final ObjectMapper json;
+  private final SafetyRepository safety;
 
-  DraftPublicationStore(JdbcClient jdbc, ObjectMapper json) {
+  DraftPublicationStore(JdbcClient jdbc, ObjectMapper json, SafetyRepository safety) {
+    this.safety = safety;
     this.jdbc = jdbc;
     this.json = json;
   }
@@ -44,13 +46,23 @@ class DraftPublicationStore {
         UPDATE city SET visibility='PUBLIC',published_revision_id=:revision,draft_revision_id=NULL,
           published_safety_revision_id=:safety WHERE id=:city
         """).param("revision", revision).param("safety", safetyId).param("city", cityId).update();
-    jdbc.sql("""
-        INSERT INTO audit_event(actor_id,city_ref_id,revision_ref_id,safety_revision_ref_id,action,after_data)
-        VALUES (:actor,:city,:revision,:safety,'PUBLISH',
-          jsonb_build_object('schemaVersion',1,'draft',CAST(:draft AS jsonb),'safety',CAST(:safetyView AS jsonb)))
+    // 최초 게시와 동시 수정의 버전 ID·게시자는 포인터 전환 후에 확정된다.
+    JsonNode publishedSafety = safety.current(cityId).orElseThrow();
+    int recorded = jdbc.sql("""
+        INSERT INTO audit_event(actor_id,city_ref_id,revision_ref_id,safety_revision_ref_id,
+                                action,snapshot_schema_version,after_data)
+        SELECT :actor,c.id,:revision,c.published_safety_revision_id,'PUBLISH',2,
+          jsonb_build_object('schemaVersion',2,'draft',CAST(:draft AS jsonb),'safety',CAST(:safetyView AS jsonb),
+            'country',jsonb_build_object('id',k.id::text,'code',k.code,'nameKo',k.name_ko,'nameEn',k.name_en),
+            'tags',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',t.id::text,'code',t.code,
+                       'labelKo',t.label_ko,'labelEn',t.label_en) ORDER BY t.id)
+              FROM revision_tag rt JOIN tag t ON t.id=rt.tag_id WHERE rt.revision_id=:revision),'[]'::jsonb))
+        FROM city c JOIN country k ON k.id=c.country_id
+        WHERE c.id=:city AND c.published_revision_id=:revision AND c.published_safety_revision_id=:safety
         """).param("actor", actorId).param("city", cityId).param("revision", revision)
         .param("safety", safetyId).param("draft", json.writeValueAsString(draft))
-        .param("safetyView", json.writeValueAsString(effectiveSafety)).update();
+        .param("safetyView", json.writeValueAsString(publishedSafety)).update();
+    if (recorded != 1) throw new IllegalStateException("게시 이력을 기록하지 못했습니다.");
     jdbc.sql("DELETE FROM city_edit_lock WHERE city_id=:city").param("city", cityId).update();
     return revision;
   }

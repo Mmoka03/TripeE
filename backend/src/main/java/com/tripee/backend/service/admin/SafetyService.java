@@ -1,17 +1,17 @@
 package com.tripee.backend.service.admin;
 
-import com.tripee.backend.repository.admin.SafetyRepository;
+import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.DraftRepository;
 import com.tripee.backend.repository.admin.EditLockRepository;
-import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.repository.admin.SafetyRepository;
+import jakarta.servlet.http.HttpSession;
+import java.time.Clock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
-import com.tripee.backend.model.admin.Versioned;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.transaction.support.TransactionTemplate;
-import java.time.Clock;
+import tools.jackson.databind.JsonNode;
 
 @Service
 @Profile("postgres")
@@ -50,15 +50,12 @@ public class SafetyService {
         cityLocks.lockCity(cityId);
         AdminSession.requireActive(session, clock.instant());
         var beforeResponse = current(cityId);
-        if (ifMatch == null) throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "PRECONDITION_REQUIRED", "If-Match가 필요합니다.");
-        if (!ifMatch.matches("\"[^\"\\r\\n]+\"")) {
-          throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "If-Match 형식을 확인해 주세요.");
-        }
-        if (!ifMatch.equals(beforeResponse.version())) {
+        String supplied = IfMatch.requireStrong(ifMatch);
+        if (!beforeResponse.version().equals(supplied)) {
           throw new ApiException(HttpStatus.PRECONDITION_FAILED, "SAFETY_VERSION_MISMATCH", "안전정보가 변경되었습니다.");
         }
         if (input == null || input.isNull()) {
-          throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "안전정보를 입력해 주세요.");
+          throw ApiException.validation("", "안전정보를 입력해 주세요.");
         }
         validator.validateSafety(input);
         JsonNode before = beforeResponse.value();
@@ -66,8 +63,9 @@ public class SafetyService {
         long newId = drafts.createPublishedSafety(cityId, actorId, previous, input);
         var afterResponse = current(cityId);
         JsonNode after = afterResponse.value();
-        if (!publication.validateSafety(after).isEmpty()) {
-          throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "안전정보 게시 조건을 확인해 주세요.");
+        var violations = publication.validateSafety(after, "");
+        if (!violations.isEmpty()) {
+          throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "안전정보 게시 조건을 확인해 주세요.", violations);
         }
         drafts.auditSafety(cityId, actorId, newId, before, after);
         return afterResponse;
