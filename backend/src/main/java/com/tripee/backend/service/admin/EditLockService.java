@@ -1,7 +1,8 @@
 package com.tripee.backend.service.admin;
 
-import com.tripee.backend.repository.admin.EditLockRepository;
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.model.admin.EditLeasePolicy;
+import com.tripee.backend.repository.admin.EditLockRepository;
 import jakarta.servlet.http.HttpSession;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
@@ -15,9 +16,12 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
@@ -60,7 +64,8 @@ public class EditLockService {
         }
         locks.save(cityId, actorId, editorId, hash, now);
         var current = locks.find(cityId).orElseThrow();
-        return new Lease(Long.toString(cityId), actor(current), editorId, token, current.expiresAt(), now, 60, 300);
+        return new Lease(Long.toString(cityId), actor(current), editorId, token, current.expiresAt(), now,
+            EditLeasePolicy.HEARTBEAT_INTERVAL_SECONDS, EditLeasePolicy.DURATION_SECONDS);
       });
       bindings(session).put(cityId, new Binding(hash, editorId));
       return lease;
@@ -74,10 +79,9 @@ public class EditLockService {
         Instant now = clock.instant();
         AdminSession.requireActive(session, now);
         var current = requireOwner(cityId, actorId, token, session, now);
-        Instant renewed = now.isAfter(current.expiresAt().minusSeconds(300))
-            ? now : current.expiresAt().minusSeconds(300);
+        Instant renewed = EditLeasePolicy.nextHeartbeat(current.expiresAt(), now);
         locks.renew(cityId, renewed);
-        return new Heartbeat(renewed.plusSeconds(300), now);
+        return new Heartbeat(EditLeasePolicy.expiresAt(renewed), now);
       });
     }
   }
@@ -97,6 +101,21 @@ public class EditLockService {
     }
   }
 
+  // 게시·삭제로 DB의 잠금이 사라진 경우에만 withLease 안에서 호출한다.
+  void forgetAfterCommit(long cityId, HttpSession session) {
+    var active = bindings(session);
+    var original = active.get(cityId);
+    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+      @Override
+      public void afterCommit() {
+        synchronized (session) {
+          // 외부 트랜잭션이 끝나기 전에 다시 획득한 편집권은 유지한다.
+          active.remove(cityId, original);
+        }
+      }
+    });
+  }
+
   public void releaseSession(HttpSession session) {
     synchronized (session) {
       var snapshot = new HashMap<>(bindings(session));
@@ -111,7 +130,7 @@ public class EditLockService {
 
   // 도시 행 잠금과 세션 모니터를 유지하며 같은 트랜잭션에서 세션·편집권을 검사함.
   public <T> T withLease(long cityId, long actorId, String token, HttpSession session,
-                         java.util.function.Supplier<T> operation) {
+                         Supplier<T> operation) {
     synchronized (session) {
       return transactions.execute(status -> {
         locks.lockCity(cityId);
