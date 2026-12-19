@@ -17,6 +17,11 @@ const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
 ajv.addSchema({ ...spec, $id: 'urn:tripee:integration' });
 const seen = new Set();
+const missingSafetyConflicts = new Set([
+  'put /admin/cities/{cityId}/draft',
+  'post /admin/cities/{cityId}/draft/publications',
+  'post /admin/cities/{cityId}/draft/safety-reviews',
+]);
 const failures = [];
 const escape = (value) => value.replaceAll('~', '~0').replaceAll('/', '~1');
 for (const response of responses) {
@@ -53,11 +58,15 @@ for (const response of responses) {
         assert.ok(validate(response.body), ajv.errorsText(validate.errors, { separator: '; ' }));
       }
     } else assert.equal(response.body, undefined, '본문이 없는 응답에 JSON이 포함됨');
+    if (response.status === 409 && response.body?.code === 'SAFETY_CHANGED') {
+      missingSafetyConflicts.delete(`${response.method} ${path}`);
+    }
     seen.add(`${response.method} ${path} ${response.status}`);
   } catch (error) {
     failures.push(`${label}: ${error.message}`);
   }
 }
+for (const route of missingSafetyConflicts) failures.push(`SAFETY_CHANGED 검증 누락: ${route}`);
 for (const required of [
   'get /cities 200',
   'get /tags 200',

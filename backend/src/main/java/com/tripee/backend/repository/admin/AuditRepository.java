@@ -6,6 +6,6 @@ import tools.jackson.databind.JsonNode;
 
 public interface AuditRepository {
   Optional<JsonNode> find(long id);
-  List<JsonNode> list(Long cityId, Long before, int limit);
+  List<JsonNode> list(Long cityId, Long before, int fetchLimit);
   Optional<JsonNode> historicalPublication(long cityId, long revisionId);
 }

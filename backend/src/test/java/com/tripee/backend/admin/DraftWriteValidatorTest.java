@@ -12,6 +12,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
 
 @Tag("service")
 class DraftWriteValidatorTest {
@@ -23,6 +24,45 @@ class DraftWriteValidatorTest {
         {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,
          "tagIds":[],"photos":[],"contentItems":[],"safetyDraft":null}
         """);
+  }
+
+  @Test
+  void fieldPointersDistinguishMissingUnknownAndDuplicateInputs() {
+    var input = draft();
+    input.remove("photos");
+    assertPath(input, "/photos");
+    input.putArray("photos");
+    input.put("unexpected/~field", true);
+    assertPath(input, "/unexpected~1~0field");
+    input.remove("unexpected/~field");
+    input.putArray("tagIds").add("1").add("1");
+    assertPath(input, "/tagIds/1");
+    input.putArray("tagIds");
+    input.putObject("coordinates").put("latitude", 91).put("longitude", 135);
+    assertPath(input, "/coordinates/latitude");
+    input.putObject("coordinates").put("latitude", 35).put("longitude", 181);
+    assertPath(input, "/coordinates/longitude");
+  }
+
+  @Test
+  void safetyErrorsRetainStandaloneDraftAndReviewRequestLocations() {
+    var safety = json.readTree("{\"reviewState\":\"INVALID\",\"items\":[]}");
+    assertThatThrownBy(() -> validator.validateSafety(safety)).isInstanceOfSatisfying(ApiException.class,
+        e -> assertThat(e.violations().getFirst().path()).isEqualTo("/reviewState"));
+    var input = draft();
+    input.set("safetyDraft", safety);
+    assertPath(input, "/safetyDraft/reviewState");
+    assertThatThrownBy(() -> validator.validateSafety(safety, "/safety")).isInstanceOfSatisfying(ApiException.class,
+        e -> assertThat(e.violations().getFirst().path()).isEqualTo("/safety/reviewState"));
+  }
+
+  private void assertPath(ObjectNode input, String path) {
+    assertThatThrownBy(() -> validator.validate(input)).isInstanceOfSatisfying(ApiException.class, e -> {
+      assertThat(e.status().value()).isEqualTo(422);
+      assertThat(e.violations()).hasSize(1);
+      assertThat(e.violations().getFirst().path()).isEqualTo(path);
+      assertThat(e.violations().getFirst().message()).isNotBlank();
+    });
   }
 
   @ParameterizedTest

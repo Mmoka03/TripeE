@@ -12,36 +12,45 @@ import tools.jackson.databind.JsonNode;
 @Profile("postgres")
 class DraftContentStore {
   private final JdbcClient jdbc;
-  DraftContentStore(JdbcClient jdbc) { this.jdbc = jdbc; }
+  private final DraftSourceStore sourceStore;
+
+  DraftContentStore(JdbcClient jdbc, DraftSourceStore sourceStore) {
+    this.jdbc = jdbc;
+    this.sourceStore = sourceStore;
+  }
 
   void replace(long cityId, long revision, long actorId, JsonNode before, JsonNode input) {
-    for (JsonNode tag : input.get("tagIds")) {
+    for (int i = 0; i < input.get("tagIds").size(); i++) {
+      JsonNode tag = input.get("tagIds").get(i);
       long tagId = Long.parseLong(tag.asString());
       boolean valid = jdbc.sql("""
           SELECT EXISTS(SELECT 1 FROM tag t WHERE t.id=:id AND
             (t.is_active OR EXISTS(SELECT 1 FROM revision_tag rt WHERE rt.revision_id=:revision AND rt.tag_id=t.id)))
           """).param("id", tagId).param("revision", revision).query(Boolean.class).single();
-      if (!valid) throw invalid("태그를 확인해 주세요.");
+      if (!valid) throw invalid("/tagIds/" + i, "태그를 확인해 주세요.");
     }
-    for (JsonNode photo : input.get("photos")) {
+    for (int i = 0; i < input.get("photos").size(); i++) {
+      JsonNode photo = input.get("photos").get(i);
       boolean valid = jdbc.sql("SELECT EXISTS(SELECT 1 FROM photo_asset WHERE id=:id AND city_id=:city)")
           .param("id", Long.parseLong(photo.get("photoAssetId").asString()))
           .param("city", cityId).query(Boolean.class).single();
-      if (!valid) throw invalid("사진 소속 도시를 확인해 주세요.");
+      if (!valid) throw invalid("/photos/" + i + "/photoAssetId", "사진 소속 도시를 확인해 주세요.");
     }
     var existingIds = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:revision")
         .param("revision", revision).query(Long.class).list();
+    var sourceIds = sourceStore.existingIds(input.get("contentItems"));
     var keptIds = new java.util.HashSet<Long>();
-    for (JsonNode item : input.get("contentItems")) {
+    for (int i = 0; i < input.get("contentItems").size(); i++) {
+      JsonNode item = input.get("contentItems").get(i);
       if (!item.get("id").isNull()) {
         long itemId = Long.parseLong(item.get("id").asString());
-        if (!existingIds.contains(itemId)) throw invalid("초안 콘텐츠 ID를 확인해 주세요.");
+        if (!existingIds.contains(itemId)) throw invalid("/contentItems/" + i + "/id", "초안 콘텐츠 ID를 확인해 주세요.");
         keptIds.add(itemId);
       }
-      for (JsonNode source : item.get("sources")) {
-        boolean valid = jdbc.sql("SELECT EXISTS(SELECT 1 FROM source_document WHERE id=:id)")
-            .param("id", Long.parseLong(source.get("sourceDocumentId").asString())).query(Boolean.class).single();
-        if (!valid) throw invalid("출처를 확인해 주세요.");
+      for (int j = 0; j < item.get("sources").size(); j++) {
+        JsonNode source = item.get("sources").get(j);
+        boolean valid = sourceIds.contains(Long.parseLong(source.get("sourceDocumentId").asString()));
+        if (!valid) throw invalid("/contentItems/" + i + "/sources/" + j + "/sourceDocumentId", "출처를 확인해 주세요.");
       }
     }
     jdbc.sql("SET CONSTRAINTS tripee.uq_content_order, tripee.uq_revision_photo_order DEFERRED").update();
@@ -105,33 +114,30 @@ class DraftContentStore {
             .param("position", item.get("displayOrder").asInt()).param("selected", item.get("isSelected").asBoolean()).update();
       }
       jdbc.sql("DELETE FROM content_source WHERE content_item_id=:id").param("id", itemId).update();
-      for (JsonNode source : item.get("sources")) {
-        JsonNode oldSource = null;
-        if (old != null) {
-          for (JsonNode candidate : old.get("sources")) {
-            if (candidate.get("sourceDocument").get("id").equals(source.get("sourceDocumentId"))) oldSource = candidate;
-          }
+      var previous = new java.util.HashMap<String, JsonNode>();
+      if (unchanged) {
+        for (JsonNode link : old.get("sources")) {
+          previous.put(link.at("/sourceDocument/id").asString(), link);
         }
-        boolean preserve = unchanged && oldSource != null
+      }
+      var links = new java.util.ArrayList<DraftSourceStore.Link>();
+      for (JsonNode source : item.get("sources")) {
+        String id = source.get("sourceDocumentId").asString();
+        JsonNode oldSource = previous.get(id);
+        boolean preserve = oldSource != null
             && oldSource.get("evidenceNote").equals(source.get("evidenceNote"))
             && !oldSource.get("checkedAt").isNull();
-        boolean confirm = source.get("reviewAction").asString().equals("CONFIRM");
-        String checkedAt = preserve ? oldSource.get("checkedAt").asString() : null;
-        Long checkedBy = preserve ? Long.parseLong(oldSource.get("checkedBy").get("id").asString()) : null;
-        jdbc.sql("""
-            INSERT INTO content_source(content_item_id,source_document_id,evidence_note,checked_at,checked_by)
-            VALUES (:item,:source,:note,CASE WHEN :confirm THEN CURRENT_TIMESTAMP ELSE CAST(:checkedAt AS timestamptz) END,
-              CASE WHEN :confirm THEN :actor ELSE :checkedBy END)
-            """).param("item", itemId).param("source", Long.parseLong(source.get("sourceDocumentId").asString()))
-            .param("note", nullable(source.get("evidenceNote")), java.sql.Types.VARCHAR).param("confirm", confirm)
-            .param("checkedAt", checkedAt, java.sql.Types.VARCHAR).param("actor", actorId)
-            .param("checkedBy", checkedBy, java.sql.Types.BIGINT).update();
+        links.add(new DraftSourceStore.Link(Long.parseLong(id), nullable(source.get("evidenceNote")), null,
+            source.get("reviewAction").asString().equals("CONFIRM"),
+            preserve ? oldSource.get("checkedAt").asString() : null,
+            preserve ? Long.parseLong(oldSource.at("/checkedBy/id").asString()) : null));
       }
+      sourceStore.insertContent(itemId, actorId, links);
     }
   }
 
   private static String nullable(JsonNode value) { return value.isNull() ? null : value.asString(); }
-  private static ApiException invalid(String message) {
-    return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", message);
+  private static ApiException invalid(String path, String message) {
+    return ApiException.validation(path, message);
   }
 }

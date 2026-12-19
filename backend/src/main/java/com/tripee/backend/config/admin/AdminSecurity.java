@@ -1,11 +1,5 @@
 package com.tripee.backend.config.admin;
 
-import com.tripee.backend.controller.admin.*;
-import com.tripee.backend.service.admin.*;
-import com.tripee.backend.repository.admin.*;
-import com.tripee.backend.config.admin.*;
-
-
 import com.tripee.backend.common.exception.ApiProblems;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,8 +15,8 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.csrf.CsrfException;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)

@@ -10,7 +10,7 @@ SELECT jsonb_build_object(
     'asset', jsonb_build_object('id', a.id::text, 'cityId', a.city_id::text,
       'imageUrl', '/api/v1/media/photo-assets/' || a.id, 'sourceUrl', a.source_url,
       'creatorName', a.creator_name, 'licenseName', a.license_name, 'licenseUrl', a.license_url,
-      'usageNote', a.usage_note, 'rightsCheckedAt', a.rights_checked_at, 'blockedAt', a.blocked_at, 'workTitle', a.work_title),
+      'usageNote', a.usage_note, 'rightsCheckedAt', to_char(a.rights_checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), 'blockedAt', to_char(a.blocked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), 'workTitle', a.work_title),
     'focusX', p.focus_x, 'focusY', p.focus_y,
     'displayOrder', p.display_order, 'altText', p.alt_text, 'caption', p.caption)
     ORDER BY p.display_order) FROM revision_photo p JOIN photo_asset a ON a.id=p.photo_asset_id
@@ -20,9 +20,9 @@ SELECT jsonb_build_object(
     'displayOrder', i.display_order, 'isSelected', i.is_selected,
     'sources', COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'sourceDocument', jsonb_build_object('id', d.id::text, 'url', d.url, 'title', d.title,
-        'publisher', d.publisher, 'createdAt', d.created_at, 'publisherType', d.publisher_type,
-        'channel', d.channel, 'sourcePublishedAt', d.source_published_at),
-      'evidenceNote', s.evidence_note, 'checkedAt', s.checked_at,
+        'publisher', d.publisher, 'createdAt', to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), 'publisherType', d.publisher_type,
+        'channel', d.channel, 'sourcePublishedAt', to_char(d.source_published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')),
+      'evidenceNote', s.evidence_note, 'checkedAt', to_char(s.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
       'checkedBy', CASE WHEN a.id IS NULL THEN NULL ELSE
         jsonb_build_object('id', a.id::text, 'displayName', a.display_name) END) ORDER BY d.id)
       FROM content_source s JOIN source_document d ON d.id=s.source_document_id
@@ -37,22 +37,22 @@ SELECT jsonb_build_object(
         'officialLevel', si.official_level, 'scopeType', si.scope_type,
         'originalScopeText', si.original_scope_text, 'cityCoverage', si.city_coverage,
         'cityScopeNote', si.city_scope_note, 'title', si.title, 'body', si.body,
-        'displayOrder', si.display_order, 'effectiveFrom', si.effective_from,
-        'effectiveUntil', si.effective_until,
+        'displayOrder', si.display_order, 'effectiveFrom', to_char(si.effective_from AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+        'effectiveUntil', to_char(si.effective_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
         'reliabilityStatus', si.reliability_status, 'conflictSummary', si.conflict_summary,
         'exceptionReason', si.exception_reason,
         'sources', COALESCE((SELECT jsonb_agg(jsonb_build_object(
           'sourceDocument', jsonb_build_object('id', d.id::text, 'url', d.url,
-            'title', d.title, 'publisher', d.publisher, 'createdAt', d.created_at,
-            'publisherType', d.publisher_type, 'channel', d.channel, 'sourcePublishedAt', d.source_published_at),
-          'evidenceNote', ss.evidence_note, 'evidenceExcerpt', ss.evidence_excerpt, 'checkedAt', ss.checked_at,
+            'title', d.title, 'publisher', d.publisher, 'createdAt', to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+            'publisherType', d.publisher_type, 'channel', d.channel, 'sourcePublishedAt', to_char(d.source_published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')),
+          'evidenceNote', ss.evidence_note, 'evidenceExcerpt', ss.evidence_excerpt, 'checkedAt', to_char(ss.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
           'checkedBy', CASE WHEN a.id IS NULL THEN NULL ELSE
             jsonb_build_object('id', a.id::text, 'displayName', a.display_name) END) ORDER BY d.id)
           FROM safety_source ss JOIN source_document d ON d.id=ss.source_document_id
           LEFT JOIN admin_account a ON a.id=ss.checked_by WHERE ss.safety_item_id=si.id), '[]'::jsonb))
       ORDER BY si.display_order) FROM safety_item si WHERE si.safety_revision_id=sr.id), '[]'::jsonb))
     FROM safety_revision sr WHERE sr.id=r.draft_safety_revision_id) END,
-  'updatedAt', r.updated_at, 'updatedBy',
+  'updatedAt', to_char(r.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), 'updatedBy',
     jsonb_build_object('id', updater.id::text, 'displayName', updater.display_name)) AS draft
 FROM city c JOIN city_revision r ON r.id=c.draft_revision_id
 JOIN admin_account updater ON updater.id=r.updated_by

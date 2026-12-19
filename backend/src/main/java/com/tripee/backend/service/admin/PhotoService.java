@@ -71,7 +71,7 @@ public class PhotoService {
       });
     } catch (RuntimeException failure) {
       files.discard(key, failure);
-      images.discard(stored);
+      images.discard(stored, failure);
       throw failure;
     }
   }

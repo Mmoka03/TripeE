@@ -1,10 +1,7 @@
 package com.tripee.backend.controller.tag;
 
-import com.tripee.backend.controller.tag.*;
-import com.tripee.backend.repository.tag.*;
+import com.tripee.backend.repository.tag.TagRepository;
 import com.tripee.backend.service.tag.TagService;
-
-
 import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;

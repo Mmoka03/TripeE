@@ -41,7 +41,7 @@ class JpaJdbcTransactionPostgresTest extends com.tripee.backend.PostgresIntegrat
   @Test
   void jdbcCityQuerydslReadsJpaPhotoAndAuditRollbackTogether() {
     long[] ids = transactions.execute(status -> {
-      long city = cities.create(1, 1, null, null, null, null, null)[0];
+      long city = cities.create(1, 1, null, null, null, null, null).cityId();
       assertThat(cities.find(city).id()).isEqualTo(Long.toString(city));
       long photo = Long.parseLong(photos.insert(city, "rollback.png", "https://example.org/photo",
           null, null, null, null, false).id());
@@ -60,7 +60,7 @@ class JpaJdbcTransactionPostgresTest extends com.tripee.backend.PostgresIntegrat
   @Test
   void mixedJpaPhotoInsertJdbcCityDeleteAndCleanupAreAtomic() {
     long[] ids = transactions.execute(status -> {
-      long city = cities.create(1, 1, null, null, null, null, null)[0];
+      long city = cities.create(1, 1, null, null, null, null, null).cityId();
       long photo = Long.parseLong(photos.insert(city, "delete-in-transaction.png", "https://example.org/photo",
           null, null, null, null, false).id());
       cities.delete(city, 1);

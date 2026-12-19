@@ -31,17 +31,23 @@ public class PhotoCleanupService {
         Path candidate = storage.resolve(key).normalize();
         if (!candidate.startsWith(storage) || candidate.equals(storage)) {
           log.warn("Photo cleanup skipped an invalid storage key");
+          jobs.failed(key, false);
           continue;
         }
         Path parent = candidate.getParent();
         if (Files.exists(parent) && (!parent.toRealPath().startsWith(storage.toRealPath()))) {
           log.warn("Photo cleanup skipped a path outside the storage directory");
+          jobs.failed(key, false);
           continue;
         }
         Files.deleteIfExists(candidate);
         jobs.completed(key);
+      } catch (java.nio.file.InvalidPathException failure) {
+        jobs.failed(key, false);
+        log.warn("Photo cleanup requires review of an invalid storage key");
       } catch (IOException | SecurityException failure) {
-        log.warn("Photo cleanup failed; the job will be retried", failure);
+        jobs.failed(key, true);
+        log.warn("Photo cleanup failed and was deferred for retry or review", failure);
       }
     }
   }

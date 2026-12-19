@@ -62,8 +62,8 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void preservesFreshUploadLinkedPhotoAndActiveEvidenceEvenWithStaleCleanupCandidates() {
-    long[] ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
-    long city = ids[0];
+    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
+    long city = ids.cityId();
     var rights = json.readTree("""
         {"sourceKind":"SELF","creatorName":"A","usageNote":"원본 보유"}
         """);
@@ -77,8 +77,8 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
     photos.register(city, "display/two.jpg", "large/two.jpg", "originals/two", "a".repeat(64), rights);
     assertThat(photos.find(city, photo).orElseThrow().duplicate()).isTrue();
     jdbc.sql("insert into revision_photo(revision_id,photo_asset_id,display_order) values (?,?,1)")
-        .params(ids[1], photo).update();
-    RepositoryFixtures.publish(jdbc, city, ids[1]);
+        .params(ids.draftRevisionId(), photo).update();
+    RepositoryFixtures.publish(jdbc, city, ids.draftRevisionId());
     jdbc.sql("update photo_rights_evidence set last_public_end_at=now()-interval '31 days' where photo_ref_id=?")
         .param(photo).update();
     assertThat(retention.expired(30)).doesNotContain(ref);

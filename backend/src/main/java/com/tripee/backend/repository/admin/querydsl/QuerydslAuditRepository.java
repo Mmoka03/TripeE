@@ -45,13 +45,13 @@ public class QuerydslAuditRepository implements AuditRepository {
   }
 
   @Override
-  public List<JsonNode> list(Long cityId, Long before, int limit) {
+  public List<JsonNode> list(Long cityId, Long before, int fetchLimit) {
     // 목록에서는 큰 JSON 스냅샷을 읽지 않음.
     return queries.select(E.id, E.cityRefId, E.revisionRefId, E.safetyRevisionRefId, A.id, A.displayName,
             E.action, E.occurredAt)
         .from(E).join(A).on(A.id.eq(E.actorId))
         .where(cityId == null ? null : E.cityRefId.eq(cityId), before == null ? null : E.id.lt(before))
-        .orderBy(E.id.desc()).limit(limit).fetch().stream().<JsonNode>map(this::summary).toList();
+        .orderBy(E.id.desc()).limit(fetchLimit).fetch().stream().<JsonNode>map(this::summary).toList();
   }
 
   private ObjectNode summary(Tuple row) {

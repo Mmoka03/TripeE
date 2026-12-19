@@ -1,0 +1,2114 @@
+{
+  "datasetId": "natural-earth-city-examples-v1",
+  "visibility": "PREPARING",
+  "source": {
+    "title": "Natural Earth 1:10m Populated Places (simple)",
+    "pageUrl": "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/",
+    "termsUrl": "https://www.naturalearthdata.com/about/terms-of-use/",
+    "commit": "789c9904087846cc3361302857aa2e76b0ae71ff",
+    "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/789c9904087846cc3361302857aa2e76b0ae71ff/geojson/ne_10m_populated_places_simple.geojson",
+    "sha256": "fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f"
+  },
+  "cities": [
+    {
+      "fixtureKey": "ne-1159151523",
+      "region": "아시아",
+      "country": {
+        "code": "KR",
+        "nameKo": "대한민국",
+        "nameEn": "South Korea"
+      },
+      "nameKo": "서울",
+      "nameEn": "Seoul",
+      "coordinates": {
+        "latitude": 37.568295,
+        "longitude": 126.997785
+      },
+      "tagline": "[city-examples-v1:ne-1159151523] 대한민국 · 서울 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151523",
+        "name": "Seoul",
+        "countryName": "South Korea"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159149599",
+      "region": "아시아",
+      "country": {
+        "code": "KR",
+        "nameKo": "대한민국",
+        "nameEn": "South Korea"
+      },
+      "nameKo": "부산",
+      "nameEn": "Busan",
+      "coordinates": {
+        "latitude": 35.096999,
+        "longitude": 129.008102
+      },
+      "tagline": "[city-examples-v1:ne-1159149599] 대한민국 · 부산 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159149599",
+        "name": "Busan",
+        "countryName": "South Korea"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151537",
+      "region": "아시아",
+      "country": {
+        "code": "JP",
+        "nameKo": "일본",
+        "nameEn": "Japan"
+      },
+      "nameKo": "오사카",
+      "nameEn": "Osaka",
+      "coordinates": {
+        "latitude": 34.691095,
+        "longitude": 135.503754
+      },
+      "tagline": "[city-examples-v1:ne-1159151537] 일본 · 오사카 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151537",
+        "name": "Ōsaka",
+        "countryName": "Japan"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151609",
+      "region": "아시아",
+      "country": {
+        "code": "JP",
+        "nameKo": "일본",
+        "nameEn": "Japan"
+      },
+      "nameKo": "도쿄",
+      "nameEn": "Tokyo",
+      "coordinates": {
+        "latitude": 35.686963,
+        "longitude": 139.749462
+      },
+      "tagline": "[city-examples-v1:ne-1159151609] 일본 · 도쿄 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151609",
+        "name": "Tokyo",
+        "countryName": "Japan"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151399",
+      "region": "아시아",
+      "country": {
+        "code": "JP",
+        "nameKo": "일본",
+        "nameEn": "Japan"
+      },
+      "nameKo": "삿포로",
+      "nameEn": "Sapporo",
+      "coordinates": {
+        "latitude": 43.076925,
+        "longitude": 141.338099
+      },
+      "tagline": "[city-examples-v1:ne-1159151399] 일본 · 삿포로 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151399",
+        "name": "Sapporo",
+        "countryName": "Japan"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159149927",
+      "region": "아시아",
+      "country": {
+        "code": "JP",
+        "nameKo": "일본",
+        "nameEn": "Japan"
+      },
+      "nameKo": "후쿠오카",
+      "nameEn": "Fukuoka",
+      "coordinates": {
+        "latitude": 33.596961,
+        "longitude": 130.408068
+      },
+      "tagline": "[city-examples-v1:ne-1159149927] 일본 · 후쿠오카 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159149927",
+        "name": "Fukuoka",
+        "countryName": "Japan"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151595",
+      "region": "아시아",
+      "country": {
+        "code": "CN",
+        "nameKo": "중국",
+        "nameEn": "China"
+      },
+      "nameKo": "베이징",
+      "nameEn": "Beijing",
+      "coordinates": {
+        "latitude": 39.90172,
+        "longitude": 116.394201
+      },
+      "tagline": "[city-examples-v1:ne-1159151595] 중국 · 베이징 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151595",
+        "name": "Beijing",
+        "countryName": "China"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151605",
+      "region": "아시아",
+      "country": {
+        "code": "CN",
+        "nameKo": "중국",
+        "nameEn": "China"
+      },
+      "nameKo": "상하이",
+      "nameEn": "Shanghai",
+      "coordinates": {
+        "latitude": 31.218398,
+        "longitude": 121.434559
+      },
+      "tagline": "[city-examples-v1:ne-1159151605] 중국 · 상하이 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151605",
+        "name": "Shanghai",
+        "countryName": "China"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151331",
+      "region": "아시아",
+      "country": {
+        "code": "CN",
+        "nameKo": "중국",
+        "nameEn": "China"
+      },
+      "nameKo": "광저우",
+      "nameEn": "Guangzhou",
+      "coordinates": {
+        "latitude": 23.124723,
+        "longitude": 113.261785
+      },
+      "tagline": "[city-examples-v1:ne-1159151331] 중국 · 광저우 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151331",
+        "name": "Guangzhou",
+        "countryName": "China"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151533",
+      "region": "아시아",
+      "country": {
+        "code": "CN",
+        "nameKo": "중국",
+        "nameEn": "China"
+      },
+      "nameKo": "청두",
+      "nameEn": "Chengdu",
+      "coordinates": {
+        "latitude": 30.671946,
+        "longitude": 104.068074
+      },
+      "tagline": "[city-examples-v1:ne-1159151533] 중국 · 청두 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151533",
+        "name": "Chengdu",
+        "countryName": "China"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151509",
+      "region": "아시아",
+      "country": {
+        "code": "TH",
+        "nameKo": "태국",
+        "nameEn": "Thailand"
+      },
+      "nameKo": "방콕",
+      "nameEn": "Bangkok",
+      "coordinates": {
+        "latitude": 13.751945,
+        "longitude": 100.514699
+      },
+      "tagline": "[city-examples-v1:ne-1159151509] 태국 · 방콕 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151509",
+        "name": "Bangkok",
+        "countryName": "Thailand"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159149407",
+      "region": "아시아",
+      "country": {
+        "code": "TH",
+        "nameKo": "태국",
+        "nameEn": "Thailand"
+      },
+      "nameKo": "치앙마이",
+      "nameEn": "Chiang Mai",
+      "coordinates": {
+        "latitude": 18.799975,
+        "longitude": 98.980046
+      },
+      "tagline": "[city-examples-v1:ne-1159149407] 태국 · 치앙마이 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159149407",
+        "name": "Chiang Mai",
+        "countryName": "Thailand"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151251",
+      "region": "아시아",
+      "country": {
+        "code": "VN",
+        "nameKo": "베트남",
+        "nameEn": "Vietnam"
+      },
+      "nameKo": "하노이",
+      "nameEn": "Hanoi",
+      "coordinates": {
+        "latitude": 21.035273,
+        "longitude": 105.848068
+      },
+      "tagline": "[city-examples-v1:ne-1159151251] 베트남 · 하노이 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151251",
+        "name": "Hanoi",
+        "countryName": "Vietnam"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151253",
+      "region": "아시아",
+      "country": {
+        "code": "VN",
+        "nameKo": "베트남",
+        "nameEn": "Vietnam"
+      },
+      "nameKo": "호찌민",
+      "nameEn": "Ho Chi Minh City",
+      "coordinates": {
+        "latitude": 10.762125,
+        "longitude": 106.702985
+      },
+      "tagline": "[city-examples-v1:ne-1159151253] 베트남 · 호찌민 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151253",
+        "name": "Ho Chi Minh City",
+        "countryName": "Vietnam"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159149351",
+      "region": "아시아",
+      "country": {
+        "code": "VN",
+        "nameKo": "베트남",
+        "nameEn": "Vietnam"
+      },
+      "nameKo": "다낭",
+      "nameEn": "Da Nang",
+      "coordinates": {
+        "latitude": 16.060039,
+        "longitude": 108.249971
+      },
+      "tagline": "[city-examples-v1:ne-1159149351] 베트남 · 다낭 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159149351",
+        "name": "Da Nang",
+        "countryName": "Vietnam"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151627",
+      "region": "아시아",
+      "country": {
+        "code": "SG",
+        "nameKo": "싱가포르",
+        "nameEn": "Singapore"
+      },
+      "nameKo": "싱가포르",
+      "nameEn": "Singapore",
+      "coordinates": {
+        "latitude": 1.294979,
+        "longitude": 103.853875
+      },
+      "tagline": "[city-examples-v1:ne-1159151627] 싱가포르 · 싱가포르 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151627",
+        "name": "Singapore",
+        "countryName": "Singapore"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151317",
+      "region": "아시아",
+      "country": {
+        "code": "MY",
+        "nameKo": "말레이시아",
+        "nameEn": "Malaysia"
+      },
+      "nameKo": "쿠알라룸푸르",
+      "nameEn": "Kuala Lumpur",
+      "coordinates": {
+        "latitude": 3.139797,
+        "longitude": 101.688699
+      },
+      "tagline": "[city-examples-v1:ne-1159151317] 말레이시아 · 쿠알라룸푸르 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151317",
+        "name": "Kuala Lumpur",
+        "countryName": "Malaysia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159149765",
+      "region": "아시아",
+      "country": {
+        "code": "MY",
+        "nameKo": "말레이시아",
+        "nameEn": "Malaysia"
+      },
+      "nameKo": "조지타운",
+      "nameEn": "George Town",
+      "coordinates": {
+        "latitude": 5.413613,
+        "longitude": 100.329368
+      },
+      "tagline": "[city-examples-v1:ne-1159149765] 말레이시아 · 조지타운 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159149765",
+        "name": "George Town",
+        "countryName": "Malaysia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151599",
+      "region": "아시아",
+      "country": {
+        "code": "ID",
+        "nameKo": "인도네시아",
+        "nameEn": "Indonesia"
+      },
+      "nameKo": "자카르타",
+      "nameEn": "Jakarta",
+      "coordinates": {
+        "latitude": -6.172472,
+        "longitude": 106.827492
+      },
+      "tagline": "[city-examples-v1:ne-1159151599] 인도네시아 · 자카르타 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151599",
+        "name": "Jakarta",
+        "countryName": "Indonesia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159146905",
+      "region": "아시아",
+      "country": {
+        "code": "ID",
+        "nameKo": "인도네시아",
+        "nameEn": "Indonesia"
+      },
+      "nameKo": "덴파사르",
+      "nameEn": "Denpasar",
+      "coordinates": {
+        "latitude": -8.650029,
+        "longitude": 115.219985
+      },
+      "tagline": "[city-examples-v1:ne-1159146905] 인도네시아 · 덴파사르 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159146905",
+        "name": "Denpasar",
+        "countryName": "Indonesia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151525",
+      "region": "아시아",
+      "country": {
+        "code": "PH",
+        "nameKo": "필리핀",
+        "nameEn": "Philippines"
+      },
+      "nameKo": "마닐라",
+      "nameEn": "Manila",
+      "coordinates": {
+        "latitude": 14.606105,
+        "longitude": 120.980271
+      },
+      "tagline": "[city-examples-v1:ne-1159151525] 필리핀 · 마닐라 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151525",
+        "name": "Manila",
+        "countryName": "Philippines"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150721",
+      "region": "아시아",
+      "country": {
+        "code": "PH",
+        "nameKo": "필리핀",
+        "nameEn": "Philippines"
+      },
+      "nameKo": "세부",
+      "nameEn": "Cebu",
+      "coordinates": {
+        "latitude": 10.321922,
+        "longitude": 123.898129
+      },
+      "tagline": "[city-examples-v1:ne-1159150721] 필리핀 · 세부 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150721",
+        "name": "Cebu",
+        "countryName": "Philippines"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151405",
+      "region": "아시아",
+      "country": {
+        "code": "IN",
+        "nameKo": "인도",
+        "nameEn": "India"
+      },
+      "nameKo": "델리",
+      "nameEn": "Delhi",
+      "coordinates": {
+        "latitude": 28.671939,
+        "longitude": 77.228058
+      },
+      "tagline": "[city-examples-v1:ne-1159151405] 인도 · 델리 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151405",
+        "name": "Delhi",
+        "countryName": "India"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151611",
+      "region": "아시아",
+      "country": {
+        "code": "IN",
+        "nameKo": "인도",
+        "nameEn": "India"
+      },
+      "nameKo": "뭄바이",
+      "nameEn": "Mumbai",
+      "coordinates": {
+        "latitude": 19.068408,
+        "longitude": 72.875839
+      },
+      "tagline": "[city-examples-v1:ne-1159151611] 인도 · 뭄바이 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151611",
+        "name": "Mumbai",
+        "countryName": "India"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151423",
+      "region": "아시아",
+      "country": {
+        "code": "IN",
+        "nameKo": "인도",
+        "nameEn": "India"
+      },
+      "nameKo": "자이푸르",
+      "nameEn": "Jaipur",
+      "coordinates": {
+        "latitude": 26.923079,
+        "longitude": 75.808042
+      },
+      "tagline": "[city-examples-v1:ne-1159151423] 인도 · 자이푸르 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151423",
+        "name": "Jaipur",
+        "countryName": "India"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151543",
+      "region": "아시아",
+      "country": {
+        "code": "IN",
+        "nameKo": "인도",
+        "nameEn": "India"
+      },
+      "nameKo": "벵갈루루",
+      "nameEn": "Bengaluru",
+      "coordinates": {
+        "latitude": 12.971941,
+        "longitude": 77.558064
+      },
+      "tagline": "[city-examples-v1:ne-1159151543] 인도 · 벵갈루루 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151543",
+        "name": "Bengaluru",
+        "countryName": "India"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150655",
+      "region": "아시아",
+      "country": {
+        "code": "NP",
+        "nameKo": "네팔",
+        "nameEn": "Nepal"
+      },
+      "nameKo": "카트만두",
+      "nameEn": "Kathmandu",
+      "coordinates": {
+        "latitude": 27.718638,
+        "longitude": 85.314696
+      },
+      "tagline": "[city-examples-v1:ne-1159150655] 네팔 · 카트만두 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150655",
+        "name": "Kathmandu",
+        "countryName": "Nepal"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150719",
+      "region": "아시아",
+      "country": {
+        "code": "LK",
+        "nameKo": "스리랑카",
+        "nameEn": "Sri Lanka"
+      },
+      "nameKo": "콜롬보",
+      "nameEn": "Colombo",
+      "coordinates": {
+        "latitude": 6.931966,
+        "longitude": 79.857751
+      },
+      "tagline": "[city-examples-v1:ne-1159150719] 스리랑카 · 콜롬보 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150719",
+        "name": "Colombo",
+        "countryName": "Sri Lanka"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151497",
+      "region": "아시아",
+      "country": {
+        "code": "AE",
+        "nameKo": "아랍에미리트",
+        "nameEn": "United Arab Emirates"
+      },
+      "nameKo": "두바이",
+      "nameEn": "Dubai",
+      "coordinates": {
+        "latitude": 25.214912,
+        "longitude": 55.286946
+      },
+      "tagline": "[city-examples-v1:ne-1159151497] 아랍에미리트 · 두바이 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151497",
+        "name": "Dubai",
+        "countryName": "United Arab Emirates"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150565",
+      "region": "아시아",
+      "country": {
+        "code": "AE",
+        "nameKo": "아랍에미리트",
+        "nameEn": "United Arab Emirates"
+      },
+      "nameKo": "아부다비",
+      "nameEn": "Abu Dhabi",
+      "coordinates": {
+        "latitude": 24.466684,
+        "longitude": 54.366593
+      },
+      "tagline": "[city-examples-v1:ne-1159150565] 아랍에미리트 · 아부다비 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150565",
+        "name": "Abu Dhabi",
+        "countryName": "United Arab Emirates"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151577",
+      "region": "유럽",
+      "country": {
+        "code": "GB",
+        "nameKo": "영국",
+        "nameEn": "United Kingdom"
+      },
+      "nameKo": "런던",
+      "nameEn": "London",
+      "coordinates": {
+        "latitude": 51.501941,
+        "longitude": -0.118668
+      },
+      "tagline": "[city-examples-v1:ne-1159151577] 영국 · 런던 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151577",
+        "name": "London",
+        "countryName": "United Kingdom"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159146365",
+      "region": "유럽",
+      "country": {
+        "code": "GB",
+        "nameKo": "영국",
+        "nameEn": "United Kingdom"
+      },
+      "nameKo": "에든버러",
+      "nameEn": "Edinburgh",
+      "coordinates": {
+        "latitude": 55.948328,
+        "longitude": -3.219091
+      },
+      "tagline": "[city-examples-v1:ne-1159146365] 영국 · 에든버러 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159146365",
+        "name": "Edinburgh",
+        "countryName": "United Kingdom"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151613",
+      "region": "유럽",
+      "country": {
+        "code": "FR",
+        "nameKo": "프랑스",
+        "nameEn": "France"
+      },
+      "nameKo": "파리",
+      "nameEn": "Paris",
+      "coordinates": {
+        "latitude": 48.858092,
+        "longitude": 2.352992
+      },
+      "tagline": "[city-examples-v1:ne-1159151613] 프랑스 · 파리 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151613",
+        "name": "Paris",
+        "countryName": "France"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150845",
+      "region": "유럽",
+      "country": {
+        "code": "FR",
+        "nameKo": "프랑스",
+        "nameEn": "France"
+      },
+      "nameKo": "리옹",
+      "nameEn": "Lyon",
+      "coordinates": {
+        "latitude": 45.771954,
+        "longitude": 4.828085
+      },
+      "tagline": "[city-examples-v1:ne-1159150845] 프랑스 · 리옹 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150845",
+        "name": "Lyon",
+        "countryName": "France"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159147221",
+      "region": "유럽",
+      "country": {
+        "code": "FR",
+        "nameKo": "프랑스",
+        "nameEn": "France"
+      },
+      "nameKo": "니스",
+      "nameEn": "Nice",
+      "coordinates": {
+        "latitude": 43.716964,
+        "longitude": 7.263078
+      },
+      "tagline": "[city-examples-v1:ne-1159147221] 프랑스 · 니스 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159147221",
+        "name": "Nice",
+        "countryName": "France"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151503",
+      "region": "유럽",
+      "country": {
+        "code": "ES",
+        "nameKo": "스페인",
+        "nameEn": "Spain"
+      },
+      "nameKo": "마드리드",
+      "nameEn": "Madrid",
+      "coordinates": {
+        "latitude": 40.401972,
+        "longitude": -3.685297
+      },
+      "tagline": "[city-examples-v1:ne-1159151503] 스페인 · 마드리드 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151503",
+        "name": "Madrid",
+        "countryName": "Spain"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151261",
+      "region": "유럽",
+      "country": {
+        "code": "ES",
+        "nameKo": "스페인",
+        "nameEn": "Spain"
+      },
+      "nameKo": "바르셀로나",
+      "nameEn": "Barcelona",
+      "coordinates": {
+        "latitude": 41.385245,
+        "longitude": 2.181424
+      },
+      "tagline": "[city-examples-v1:ne-1159151261] 스페인 · 바르셀로나 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151261",
+        "name": "Barcelona",
+        "countryName": "Spain"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151273",
+      "region": "유럽",
+      "country": {
+        "code": "PT",
+        "nameKo": "포르투갈",
+        "nameEn": "Portugal"
+      },
+      "nameKo": "리스본",
+      "nameEn": "Lisbon",
+      "coordinates": {
+        "latitude": 38.724669,
+        "longitude": -9.146812
+      },
+      "tagline": "[city-examples-v1:ne-1159151273] 포르투갈 · 리스본 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151273",
+        "name": "Lisbon",
+        "countryName": "Portugal"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159146429",
+      "region": "유럽",
+      "country": {
+        "code": "PT",
+        "nameKo": "포르투갈",
+        "nameEn": "Portugal"
+      },
+      "nameKo": "포르투",
+      "nameEn": "Porto",
+      "coordinates": {
+        "latitude": 41.151952,
+        "longitude": -8.621947
+      },
+      "tagline": "[city-examples-v1:ne-1159146429] 포르투갈 · 포르투 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159146429",
+        "name": "Porto",
+        "countryName": "Portugal"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151593",
+      "region": "유럽",
+      "country": {
+        "code": "IT",
+        "nameKo": "이탈리아",
+        "nameEn": "Italy"
+      },
+      "nameKo": "로마",
+      "nameEn": "Rome",
+      "coordinates": {
+        "latitude": 41.897902,
+        "longitude": 12.481313
+      },
+      "tagline": "[city-examples-v1:ne-1159151593] 이탈리아 · 로마 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151593",
+        "name": "Rome",
+        "countryName": "Italy"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151315",
+      "region": "유럽",
+      "country": {
+        "code": "IT",
+        "nameKo": "이탈리아",
+        "nameEn": "Italy"
+      },
+      "nameKo": "밀라노",
+      "nameEn": "Milan",
+      "coordinates": {
+        "latitude": 45.471921,
+        "longitude": 9.203063
+      },
+      "tagline": "[city-examples-v1:ne-1159151315] 이탈리아 · 밀라노 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151315",
+        "name": "Milan",
+        "countryName": "Italy"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159149751",
+      "region": "유럽",
+      "country": {
+        "code": "IT",
+        "nameKo": "이탈리아",
+        "nameEn": "Italy"
+      },
+      "nameKo": "피렌체",
+      "nameEn": "Florence",
+      "coordinates": {
+        "latitude": 43.780001,
+        "longitude": 11.25
+      },
+      "tagline": "[city-examples-v1:ne-1159149751] 이탈리아 · 피렌체 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159149751",
+        "name": "Florence",
+        "countryName": "Italy"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150277",
+      "region": "유럽",
+      "country": {
+        "code": "IT",
+        "nameKo": "이탈리아",
+        "nameEn": "Italy"
+      },
+      "nameKo": "베네치아",
+      "nameEn": "Venice",
+      "coordinates": {
+        "latitude": 45.438659,
+        "longitude": 12.334999
+      },
+      "tagline": "[city-examples-v1:ne-1159150277] 이탈리아 · 베네치아 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150277",
+        "name": "Venice",
+        "countryName": "Italy"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151529",
+      "region": "유럽",
+      "country": {
+        "code": "DE",
+        "nameKo": "독일",
+        "nameEn": "Germany"
+      },
+      "nameKo": "베를린",
+      "nameEn": "Berlin",
+      "coordinates": {
+        "latitude": 52.523764,
+        "longitude": 13.399603
+      },
+      "tagline": "[city-examples-v1:ne-1159151529] 독일 · 베를린 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151529",
+        "name": "Berlin",
+        "countryName": "Germany"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151357",
+      "region": "유럽",
+      "country": {
+        "code": "DE",
+        "nameKo": "독일",
+        "nameEn": "Germany"
+      },
+      "nameKo": "뮌헨",
+      "nameEn": "Munich",
+      "coordinates": {
+        "latitude": 48.131888,
+        "longitude": 11.573048
+      },
+      "tagline": "[city-examples-v1:ne-1159151357] 독일 · 뮌헨 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151357",
+        "name": "Munich",
+        "countryName": "Germany"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151351",
+      "region": "유럽",
+      "country": {
+        "code": "DE",
+        "nameKo": "독일",
+        "nameEn": "Germany"
+      },
+      "nameKo": "프랑크푸르트",
+      "nameEn": "Frankfurt",
+      "coordinates": {
+        "latitude": 50.099977,
+        "longitude": 8.675015
+      },
+      "tagline": "[city-examples-v1:ne-1159151351] 독일 · 프랑크푸르트 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151351",
+        "name": "Frankfurt",
+        "countryName": "Germany"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151519",
+      "region": "유럽",
+      "country": {
+        "code": "NL",
+        "nameKo": "네덜란드",
+        "nameEn": "Netherlands"
+      },
+      "nameKo": "암스테르담",
+      "nameEn": "Amsterdam",
+      "coordinates": {
+        "latitude": 52.351914,
+        "longitude": 4.914694
+      },
+      "tagline": "[city-examples-v1:ne-1159151519] 네덜란드 · 암스테르담 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151519",
+        "name": "Amsterdam",
+        "countryName": "Netherlands"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151465",
+      "region": "유럽",
+      "country": {
+        "code": "BE",
+        "nameKo": "벨기에",
+        "nameEn": "Belgium"
+      },
+      "nameKo": "브뤼셀",
+      "nameEn": "Brussels",
+      "coordinates": {
+        "latitude": 50.835263,
+        "longitude": 4.331371
+      },
+      "tagline": "[city-examples-v1:ne-1159151465] 벨기에 · 브뤼셀 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151465",
+        "name": "Brussels",
+        "countryName": "Belgium"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151271",
+      "region": "유럽",
+      "country": {
+        "code": "CH",
+        "nameKo": "스위스",
+        "nameEn": "Switzerland"
+      },
+      "nameKo": "취리히",
+      "nameEn": "Zurich",
+      "coordinates": {
+        "latitude": 47.381934,
+        "longitude": 8.548064
+      },
+      "tagline": "[city-examples-v1:ne-1159151271] 스위스 · 취리히 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151271",
+        "name": "Zürich",
+        "countryName": "Switzerland"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151505",
+      "region": "유럽",
+      "country": {
+        "code": "CH",
+        "nameKo": "스위스",
+        "nameEn": "Switzerland"
+      },
+      "nameKo": "제네바",
+      "nameEn": "Geneva",
+      "coordinates": {
+        "latitude": 46.210008,
+        "longitude": 6.140028
+      },
+      "tagline": "[city-examples-v1:ne-1159151505] 스위스 · 제네바 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151505",
+        "name": "Geneva",
+        "countryName": "Switzerland"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151563",
+      "region": "유럽",
+      "country": {
+        "code": "AT",
+        "nameKo": "오스트리아",
+        "nameEn": "Austria"
+      },
+      "nameKo": "빈",
+      "nameEn": "Vienna",
+      "coordinates": {
+        "latitude": 48.201961,
+        "longitude": 16.364693
+      },
+      "tagline": "[city-examples-v1:ne-1159151563] 오스트리아 · 빈 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151563",
+        "name": "Vienna",
+        "countryName": "Austria"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151359",
+      "region": "유럽",
+      "country": {
+        "code": "CZ",
+        "nameKo": "체코",
+        "nameEn": "Czechia"
+      },
+      "nameKo": "프라하",
+      "nameEn": "Prague",
+      "coordinates": {
+        "latitude": 50.086967,
+        "longitude": 14.422939
+      },
+      "tagline": "[city-examples-v1:ne-1159151359] 체코 · 프라하 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151359",
+        "name": "Prague",
+        "countryName": "Czechia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151257",
+      "region": "유럽",
+      "country": {
+        "code": "HU",
+        "nameKo": "헝가리",
+        "nameEn": "Hungary"
+      },
+      "nameKo": "부다페스트",
+      "nameEn": "Budapest",
+      "coordinates": {
+        "latitude": 47.501952,
+        "longitude": 19.081375
+      },
+      "tagline": "[city-examples-v1:ne-1159151257] 헝가리 · 부다페스트 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151257",
+        "name": "Budapest",
+        "countryName": "Hungary"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151299",
+      "region": "유럽",
+      "country": {
+        "code": "PL",
+        "nameKo": "폴란드",
+        "nameEn": "Poland"
+      },
+      "nameKo": "바르샤바",
+      "nameEn": "Warsaw",
+      "coordinates": {
+        "latitude": 52.230872,
+        "longitude": 21.005347
+      },
+      "tagline": "[city-examples-v1:ne-1159151299] 폴란드 · 바르샤바 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151299",
+        "name": "Warsaw",
+        "countryName": "Poland"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159149709",
+      "region": "유럽",
+      "country": {
+        "code": "PL",
+        "nameKo": "폴란드",
+        "nameEn": "Poland"
+      },
+      "nameKo": "크라쿠프",
+      "nameEn": "Krakow",
+      "coordinates": {
+        "latitude": 50.061925,
+        "longitude": 19.958066
+      },
+      "tagline": "[city-examples-v1:ne-1159149709] 폴란드 · 크라쿠프 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159149709",
+        "name": "Kraków",
+        "countryName": "Poland"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151437",
+      "region": "유럽",
+      "country": {
+        "code": "DK",
+        "nameKo": "덴마크",
+        "nameEn": "Denmark"
+      },
+      "nameKo": "코펜하겐",
+      "nameEn": "Copenhagen",
+      "coordinates": {
+        "latitude": 55.68051,
+        "longitude": 12.56154
+      },
+      "tagline": "[city-examples-v1:ne-1159151437] 덴마크 · 코펜하겐 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151437",
+        "name": "København",
+        "countryName": "Denmark"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151507",
+      "region": "유럽",
+      "country": {
+        "code": "SE",
+        "nameKo": "스웨덴",
+        "nameEn": "Sweden"
+      },
+      "nameKo": "스톡홀름",
+      "nameEn": "Stockholm",
+      "coordinates": {
+        "latitude": 59.324127,
+        "longitude": 18.0663
+      },
+      "tagline": "[city-examples-v1:ne-1159151507] 스웨덴 · 스톡홀름 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151507",
+        "name": "Stockholm",
+        "countryName": "Sweden"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151281",
+      "region": "유럽",
+      "country": {
+        "code": "NO",
+        "nameKo": "노르웨이",
+        "nameEn": "Norway"
+      },
+      "nameKo": "오슬로",
+      "nameEn": "Oslo",
+      "coordinates": {
+        "latitude": 59.918636,
+        "longitude": 10.748033
+      },
+      "tagline": "[city-examples-v1:ne-1159151281] 노르웨이 · 오슬로 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151281",
+        "name": "Oslo",
+        "countryName": "Norway"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151419",
+      "region": "유럽",
+      "country": {
+        "code": "FI",
+        "nameKo": "핀란드",
+        "nameEn": "Finland"
+      },
+      "nameKo": "헬싱키",
+      "nameEn": "Helsinki",
+      "coordinates": {
+        "latitude": 60.163804,
+        "longitude": 24.932457
+      },
+      "tagline": "[city-examples-v1:ne-1159151419] 핀란드 · 헬싱키 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151419",
+        "name": "Helsinki",
+        "countryName": "Finland"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151545",
+      "region": "유럽",
+      "country": {
+        "code": "GR",
+        "nameKo": "그리스",
+        "nameEn": "Greece"
+      },
+      "nameKo": "아테네",
+      "nameEn": "Athens",
+      "coordinates": {
+        "latitude": 37.985272,
+        "longitude": 23.731375
+      },
+      "tagline": "[city-examples-v1:ne-1159151545] 그리스 · 아테네 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151545",
+        "name": "Athens",
+        "countryName": "Greece"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151575",
+      "region": "아메리카",
+      "country": {
+        "code": "US",
+        "nameKo": "미국",
+        "nameEn": "United States"
+      },
+      "nameKo": "뉴욕",
+      "nameEn": "New York",
+      "coordinates": {
+        "latitude": 40.721562,
+        "longitude": -73.995718
+      },
+      "tagline": "[city-examples-v1:ne-1159151575] 미국 · 뉴욕 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151575",
+        "name": "New York",
+        "countryName": "United States of America"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151569",
+      "region": "아메리카",
+      "country": {
+        "code": "US",
+        "nameKo": "미국",
+        "nameEn": "United States"
+      },
+      "nameKo": "로스앤젤레스",
+      "nameEn": "Los Angeles",
+      "coordinates": {
+        "latitude": 34.049219,
+        "longitude": -118.231986
+      },
+      "tagline": "[city-examples-v1:ne-1159151569] 미국 · 로스앤젤레스 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151569",
+        "name": "Los Angeles",
+        "countryName": "United States of America"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151491",
+      "region": "아메리카",
+      "country": {
+        "code": "US",
+        "nameKo": "미국",
+        "nameEn": "United States"
+      },
+      "nameKo": "시카고",
+      "nameEn": "Chicago",
+      "coordinates": {
+        "latitude": 41.847961,
+        "longitude": -87.635237
+      },
+      "tagline": "[city-examples-v1:ne-1159151491] 미국 · 시카고 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151491",
+        "name": "Chicago",
+        "countryName": "United States of America"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151479",
+      "region": "아메리카",
+      "country": {
+        "code": "US",
+        "nameKo": "미국",
+        "nameEn": "United States"
+      },
+      "nameKo": "샌프란시스코",
+      "nameEn": "San Francisco",
+      "coordinates": {
+        "latitude": 37.784263,
+        "longitude": -122.3996
+      },
+      "tagline": "[city-examples-v1:ne-1159151479] 미국 · 샌프란시스코 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151479",
+        "name": "San Francisco",
+        "countryName": "United States of America"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151223",
+      "region": "아메리카",
+      "country": {
+        "code": "US",
+        "nameKo": "미국",
+        "nameEn": "United States"
+      },
+      "nameKo": "시애틀",
+      "nameEn": "Seattle",
+      "coordinates": {
+        "latitude": 47.600423,
+        "longitude": -122.315322
+      },
+      "tagline": "[city-examples-v1:ne-1159151223] 미국 · 시애틀 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151223",
+        "name": "Seattle",
+        "countryName": "United States of America"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151221",
+      "region": "아메리카",
+      "country": {
+        "code": "US",
+        "nameKo": "미국",
+        "nameEn": "United States"
+      },
+      "nameKo": "호놀룰루",
+      "nameEn": "Honolulu",
+      "coordinates": {
+        "latitude": 21.303429,
+        "longitude": -157.858301
+      },
+      "tagline": "[city-examples-v1:ne-1159151221] 미국 · 호놀룰루 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151221",
+        "name": "Honolulu",
+        "countryName": "United States of America"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151557",
+      "region": "아메리카",
+      "country": {
+        "code": "CA",
+        "nameKo": "캐나다",
+        "nameEn": "Canada"
+      },
+      "nameKo": "토론토",
+      "nameEn": "Toronto",
+      "coordinates": {
+        "latitude": 43.664645,
+        "longitude": -79.389459
+      },
+      "tagline": "[city-examples-v1:ne-1159151557] 캐나다 · 토론토 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151557",
+        "name": "Toronto",
+        "countryName": "Canada"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151555",
+      "region": "아메리카",
+      "country": {
+        "code": "CA",
+        "nameKo": "캐나다",
+        "nameEn": "Canada"
+      },
+      "nameKo": "밴쿠버",
+      "nameEn": "Vancouver",
+      "coordinates": {
+        "latitude": 49.275362,
+        "longitude": -123.12359
+      },
+      "tagline": "[city-examples-v1:ne-1159151555] 캐나다 · 밴쿠버 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151555",
+        "name": "Vancouver",
+        "countryName": "Canada"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151457",
+      "region": "아메리카",
+      "country": {
+        "code": "CA",
+        "nameKo": "캐나다",
+        "nameEn": "Canada"
+      },
+      "nameKo": "몬트리올",
+      "nameEn": "Montreal",
+      "coordinates": {
+        "latitude": 45.501945,
+        "longitude": -73.585243
+      },
+      "tagline": "[city-examples-v1:ne-1159151457] 캐나다 · 몬트리올 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151457",
+        "name": "Montréal",
+        "countryName": "Canada"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151587",
+      "region": "아메리카",
+      "country": {
+        "code": "MX",
+        "nameKo": "멕시코",
+        "nameEn": "Mexico"
+      },
+      "nameKo": "멕시코시티",
+      "nameEn": "Mexico City",
+      "coordinates": {
+        "latitude": 19.444388,
+        "longitude": -99.132934
+      },
+      "tagline": "[city-examples-v1:ne-1159151587] 멕시코 · 멕시코시티 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151587",
+        "name": "Mexico City",
+        "countryName": "Mexico"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150767",
+      "region": "아메리카",
+      "country": {
+        "code": "MX",
+        "nameKo": "멕시코",
+        "nameEn": "Mexico"
+      },
+      "nameKo": "칸쿤",
+      "nameEn": "Cancun",
+      "coordinates": {
+        "latitude": 21.16996,
+        "longitude": -86.830008
+      },
+      "tagline": "[city-examples-v1:ne-1159150767] 멕시코 · 칸쿤 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150767",
+        "name": "Cancún",
+        "countryName": "Mexico"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151347",
+      "region": "아메리카",
+      "country": {
+        "code": "CU",
+        "nameKo": "쿠바",
+        "nameEn": "Cuba"
+      },
+      "nameKo": "아바나",
+      "nameEn": "Havana",
+      "coordinates": {
+        "latitude": 23.133905,
+        "longitude": -82.366128
+      },
+      "tagline": "[city-examples-v1:ne-1159151347] 쿠바 · 아바나 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151347",
+        "name": "Havana",
+        "countryName": "Cuba"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150849",
+      "region": "아메리카",
+      "country": {
+        "code": "CR",
+        "nameKo": "코스타리카",
+        "nameEn": "Costa Rica"
+      },
+      "nameKo": "산호세",
+      "nameEn": "San Jose",
+      "coordinates": {
+        "latitude": 9.930371,
+        "longitude": -84.078814
+      },
+      "tagline": "[city-examples-v1:ne-1159150849] 코스타리카 · 산호세 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150849",
+        "name": "San José",
+        "countryName": "Costa Rica"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151601",
+      "region": "아메리카",
+      "country": {
+        "code": "CO",
+        "nameKo": "콜롬비아",
+        "nameEn": "Colombia"
+      },
+      "nameKo": "보고타",
+      "nameEn": "Bogota",
+      "coordinates": {
+        "latitude": 4.598369,
+        "longitude": -74.08529
+      },
+      "tagline": "[city-examples-v1:ne-1159151601] 콜롬비아 · 보고타 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151601",
+        "name": "Bogota",
+        "countryName": "Colombia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151511",
+      "region": "아메리카",
+      "country": {
+        "code": "PE",
+        "nameKo": "페루",
+        "nameEn": "Peru"
+      },
+      "nameKo": "리마",
+      "nameEn": "Lima",
+      "coordinates": {
+        "latitude": -12.046067,
+        "longitude": -77.052008
+      },
+      "tagline": "[city-examples-v1:ne-1159151511] 페루 · 리마 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151511",
+        "name": "Lima",
+        "countryName": "Peru"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150611",
+      "region": "아메리카",
+      "country": {
+        "code": "PE",
+        "nameKo": "페루",
+        "nameEn": "Peru"
+      },
+      "nameKo": "쿠스코",
+      "nameEn": "Cusco",
+      "coordinates": {
+        "latitude": -13.525028,
+        "longitude": -71.972155
+      },
+      "tagline": "[city-examples-v1:ne-1159150611] 페루 · 쿠스코 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150611",
+        "name": "Cusco",
+        "countryName": "Peru"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151619",
+      "region": "아메리카",
+      "country": {
+        "code": "BR",
+        "nameKo": "브라질",
+        "nameEn": "Brazil"
+      },
+      "nameKo": "리우데자네이루",
+      "nameEn": "Rio de Janeiro",
+      "coordinates": {
+        "latitude": -22.907308,
+        "longitude": -43.212117
+      },
+      "tagline": "[city-examples-v1:ne-1159151619] 브라질 · 리우데자네이루 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151619",
+        "name": "Rio de Janeiro",
+        "countryName": "Brazil"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151621",
+      "region": "아메리카",
+      "country": {
+        "code": "BR",
+        "nameKo": "브라질",
+        "nameEn": "Brazil"
+      },
+      "nameKo": "상파울루",
+      "nameEn": "Sao Paulo",
+      "coordinates": {
+        "latitude": -23.556734,
+        "longitude": -46.626966
+      },
+      "tagline": "[city-examples-v1:ne-1159151621] 브라질 · 상파울루 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151621",
+        "name": "São Paulo",
+        "countryName": "Brazil"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151559",
+      "region": "아메리카",
+      "country": {
+        "code": "AR",
+        "nameKo": "아르헨티나",
+        "nameEn": "Argentina"
+      },
+      "nameKo": "부에노스아이레스",
+      "nameEn": "Buenos Aires",
+      "coordinates": {
+        "latitude": -34.610715,
+        "longitude": -58.432513
+      },
+      "tagline": "[city-examples-v1:ne-1159151559] 아르헨티나 · 부에노스아이레스 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151559",
+        "name": "Buenos Aires",
+        "countryName": "Argentina"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151615",
+      "region": "아메리카",
+      "country": {
+        "code": "CL",
+        "nameKo": "칠레",
+        "nameEn": "Chile"
+      },
+      "nameKo": "산티아고",
+      "nameEn": "Santiago",
+      "coordinates": {
+        "latitude": -33.440205,
+        "longitude": -70.650504
+      },
+      "tagline": "[city-examples-v1:ne-1159151615] 칠레 · 산티아고 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151615",
+        "name": "Santiago",
+        "countryName": "Chile"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150675",
+      "region": "아프리카",
+      "country": {
+        "code": "MA",
+        "nameKo": "모로코",
+        "nameEn": "Morocco"
+      },
+      "nameKo": "마라케시",
+      "nameEn": "Marrakesh",
+      "coordinates": {
+        "latitude": 31.631939,
+        "longitude": -8.001933
+      },
+      "tagline": "[city-examples-v1:ne-1159150675] 모로코 · 마라케시 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150675",
+        "name": "Marrakesh",
+        "countryName": "Morocco"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151521",
+      "region": "아프리카",
+      "country": {
+        "code": "MA",
+        "nameKo": "모로코",
+        "nameEn": "Morocco"
+      },
+      "nameKo": "카사블랑카",
+      "nameEn": "Casablanca",
+      "coordinates": {
+        "latitude": 33.601922,
+        "longitude": -7.618313
+      },
+      "tagline": "[city-examples-v1:ne-1159151521] 모로코 · 카사블랑카 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151521",
+        "name": "Casablanca",
+        "countryName": "Morocco"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151603",
+      "region": "아프리카",
+      "country": {
+        "code": "EG",
+        "nameKo": "이집트",
+        "nameEn": "Egypt"
+      },
+      "nameKo": "카이로",
+      "nameEn": "Cairo",
+      "coordinates": {
+        "latitude": 30.051906,
+        "longitude": 31.248022
+      },
+      "tagline": "[city-examples-v1:ne-1159151603] 이집트 · 카이로 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151603",
+        "name": "Cairo",
+        "countryName": "Egypt"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151349",
+      "region": "아프리카",
+      "country": {
+        "code": "EG",
+        "nameKo": "이집트",
+        "nameEn": "Egypt"
+      },
+      "nameKo": "알렉산드리아",
+      "nameEn": "Alexandria",
+      "coordinates": {
+        "latitude": 31.201965,
+        "longitude": 29.94805
+      },
+      "tagline": "[city-examples-v1:ne-1159151349] 이집트 · 알렉산드리아 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151349",
+        "name": "Alexandria",
+        "countryName": "Egypt"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151583",
+      "region": "아프리카",
+      "country": {
+        "code": "ZA",
+        "nameKo": "남아프리카공화국",
+        "nameEn": "South Africa"
+      },
+      "nameKo": "케이프타운",
+      "nameEn": "Cape Town",
+      "coordinates": {
+        "latitude": -33.918065,
+        "longitude": 18.433042
+      },
+      "tagline": "[city-examples-v1:ne-1159151583] 남아프리카공화국 · 케이프타운 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151583",
+        "name": "Cape Town",
+        "countryName": "South Africa"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151515",
+      "region": "아프리카",
+      "country": {
+        "code": "ZA",
+        "nameKo": "남아프리카공화국",
+        "nameEn": "South Africa"
+      },
+      "nameKo": "요하네스버그",
+      "nameEn": "Johannesburg",
+      "coordinates": {
+        "latitude": -26.168099,
+        "longitude": 28.028064
+      },
+      "tagline": "[city-examples-v1:ne-1159151515] 남아프리카공화국 · 요하네스버그 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151515",
+        "name": "Johannesburg",
+        "countryName": "South Africa"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151597",
+      "region": "아프리카",
+      "country": {
+        "code": "KE",
+        "nameKo": "케냐",
+        "nameEn": "Kenya"
+      },
+      "nameKo": "나이로비",
+      "nameEn": "Nairobi",
+      "coordinates": {
+        "latitude": -1.281401,
+        "longitude": 36.814711
+      },
+      "tagline": "[city-examples-v1:ne-1159151597] 케냐 · 나이로비 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151597",
+        "name": "Nairobi",
+        "countryName": "Kenya"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150829",
+      "region": "아프리카",
+      "country": {
+        "code": "KE",
+        "nameKo": "케냐",
+        "nameEn": "Kenya"
+      },
+      "nameKo": "몸바사",
+      "nameEn": "Mombasa",
+      "coordinates": {
+        "latitude": -4.03808,
+        "longitude": 39.687972
+      },
+      "tagline": "[city-examples-v1:ne-1159150829] 케냐 · 몸바사 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150829",
+        "name": "Mombasa",
+        "countryName": "Kenya"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151305",
+      "region": "아프리카",
+      "country": {
+        "code": "TZ",
+        "nameKo": "탄자니아",
+        "nameEn": "Tanzania"
+      },
+      "nameKo": "다르에스살람",
+      "nameEn": "Dar es Salaam",
+      "coordinates": {
+        "latitude": -6.798067,
+        "longitude": 39.266396
+      },
+      "tagline": "[city-examples-v1:ne-1159151305] 탄자니아 · 다르에스살람 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151305",
+        "name": "Dar es Salaam",
+        "countryName": "Tanzania"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150789",
+      "region": "아프리카",
+      "country": {
+        "code": "TZ",
+        "nameKo": "탄자니아",
+        "nameEn": "Tanzania"
+      },
+      "nameKo": "잔지바르",
+      "nameEn": "Zanzibar",
+      "coordinates": {
+        "latitude": -6.16,
+        "longitude": 39.200026
+      },
+      "tagline": "[city-examples-v1:ne-1159150789] 탄자니아 · 잔지바르 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150789",
+        "name": "Zanzibar",
+        "countryName": "Tanzania"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151549",
+      "region": "아프리카",
+      "country": {
+        "code": "ET",
+        "nameKo": "에티오피아",
+        "nameEn": "Ethiopia"
+      },
+      "nameKo": "아디스아바바",
+      "nameEn": "Addis Ababa",
+      "coordinates": {
+        "latitude": 9.035256,
+        "longitude": 38.698059
+      },
+      "tagline": "[city-examples-v1:ne-1159151549] 에티오피아 · 아디스아바바 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151549",
+        "name": "Addis Ababa",
+        "countryName": "Ethiopia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151403",
+      "region": "아프리카",
+      "country": {
+        "code": "GH",
+        "nameKo": "가나",
+        "nameEn": "Ghana"
+      },
+      "nameKo": "아크라",
+      "nameEn": "Accra",
+      "coordinates": {
+        "latitude": 5.55198,
+        "longitude": -0.218662
+      },
+      "tagline": "[city-examples-v1:ne-1159151403] 가나 · 아크라 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151403",
+        "name": "Accra",
+        "countryName": "Ghana"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151513",
+      "region": "아프리카",
+      "country": {
+        "code": "SN",
+        "nameKo": "세네갈",
+        "nameEn": "Senegal"
+      },
+      "nameKo": "다카르",
+      "nameEn": "Dakar",
+      "coordinates": {
+        "latitude": 14.717778,
+        "longitude": -17.475076
+      },
+      "tagline": "[city-examples-v1:ne-1159151513] 세네갈 · 다카르 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151513",
+        "name": "Dakar",
+        "countryName": "Senegal"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159149385",
+      "region": "아프리카",
+      "country": {
+        "code": "RW",
+        "nameKo": "르완다",
+        "nameEn": "Rwanda"
+      },
+      "nameKo": "키갈리",
+      "nameEn": "Kigali",
+      "coordinates": {
+        "latitude": -1.951644,
+        "longitude": 30.058586
+      },
+      "tagline": "[city-examples-v1:ne-1159149385] 르완다 · 키갈리 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159149385",
+        "name": "Kigali",
+        "countryName": "Rwanda"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159150537",
+      "region": "아프리카",
+      "country": {
+        "code": "TN",
+        "nameKo": "튀니지",
+        "nameEn": "Tunisia"
+      },
+      "nameKo": "튀니스",
+      "nameEn": "Tunis",
+      "coordinates": {
+        "latitude": 36.802778,
+        "longitude": 10.179678
+      },
+      "tagline": "[city-examples-v1:ne-1159150537] 튀니지 · 튀니스 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159150537",
+        "name": "Tunis",
+        "countryName": "Tunisia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151623",
+      "region": "오세아니아",
+      "country": {
+        "code": "AU",
+        "nameKo": "호주",
+        "nameEn": "Australia"
+      },
+      "nameKo": "시드니",
+      "nameEn": "Sydney",
+      "coordinates": {
+        "latitude": -33.871373,
+        "longitude": 151.212548
+      },
+      "tagline": "[city-examples-v1:ne-1159151623] 호주 · 시드니 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151623",
+        "name": "Sydney",
+        "countryName": "Australia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151565",
+      "region": "오세아니아",
+      "country": {
+        "code": "AU",
+        "nameKo": "호주",
+        "nameEn": "Australia"
+      },
+      "nameKo": "멜버른",
+      "nameEn": "Melbourne",
+      "coordinates": {
+        "latitude": -37.818086,
+        "longitude": 144.97307
+      },
+      "tagline": "[city-examples-v1:ne-1159151565] 호주 · 멜버른 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151565",
+        "name": "Melbourne",
+        "countryName": "Australia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151169",
+      "region": "오세아니아",
+      "country": {
+        "code": "AU",
+        "nameKo": "호주",
+        "nameEn": "Australia"
+      },
+      "nameKo": "브리즈번",
+      "nameEn": "Brisbane",
+      "coordinates": {
+        "latitude": -27.453085,
+        "longitude": 153.033147
+      },
+      "tagline": "[city-examples-v1:ne-1159151169] 호주 · 브리즈번 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151169",
+        "name": "Brisbane",
+        "countryName": "Australia"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151703",
+      "region": "오세아니아",
+      "country": {
+        "code": "NZ",
+        "nameKo": "뉴질랜드",
+        "nameEn": "New Zealand"
+      },
+      "nameKo": "오클랜드",
+      "nameEn": "Auckland",
+      "coordinates": {
+        "latitude": -36.848055,
+        "longitude": 174.763027
+      },
+      "tagline": "[city-examples-v1:ne-1159151703] 뉴질랜드 · 오클랜드 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151703",
+        "name": "Auckland",
+        "countryName": "New Zealand"
+      }
+    },
+    {
+      "fixtureKey": "ne-1159151699",
+      "region": "오세아니아",
+      "country": {
+        "code": "NZ",
+        "nameKo": "뉴질랜드",
+        "nameEn": "New Zealand"
+      },
+      "nameKo": "웰링턴",
+      "nameEn": "Wellington",
+      "coordinates": {
+        "latitude": -41.292068,
+        "longitude": 174.777201
+      },
+      "tagline": "[city-examples-v1:ne-1159151699] 뉴질랜드 · 웰링턴 — 속도 검수용 예시.",
+      "naturalEarth": {
+        "id": "1159151699",
+        "name": "Wellington",
+        "countryName": "New Zealand"
+      }
+    }
+  ]
+}

@@ -5,9 +5,14 @@ import java.math.BigDecimal;
 import java.util.List;
 
 public interface AdminCityRepository {
-  long[] create(long countryId, long actorId, String nameKo, String nameEn, String tagline,
-                BigDecimal latitude, BigDecimal longitude);
-  List<City> list(Long before, String state, String query, int limit);
+  record CreatedCityIds(long cityId, long draftRevisionId) {}
+
+  CreatedCityIds create(
+      long countryId, long actorId, String nameKo, String nameEn, String tagline,
+      BigDecimal latitude, BigDecimal longitude);
+
+  /** 다음 페이지 존재 여부를 판단할 수 있도록 최대 pageSize + 1건을 반환함. */
+  List<City> list(Long before, String state, String query, int pageSize);
   City find(long id);
   boolean hasDisplayableRevision(long cityId);
   void changeVisibility(long cityId, long actorId, String visibility, City before);

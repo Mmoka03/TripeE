@@ -46,7 +46,8 @@ class AuditServiceTest {
     when(repository.list(1L, 3L, 2)).thenReturn(List.of(older));
     var first = service.list("1", null, 1);
     assertThat(first.items()).containsExactly(newest);
-    assertThat(first.nextCursor()).isNotBlank();
+    // 이전에 발급한 커서와 호환되어야 함. {"before":3,"cityRefId":1}
+    assertThat(first.nextCursor()).isEqualTo("eyJiZWZvcmUiOjMsImNpdHlSZWZJZCI6MX0");
     var second = service.list("1", first.nextCursor(), 1);
     assertThat(second.items()).containsExactly(older);
     assertThat(second.nextCursor()).isNull();

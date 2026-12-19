@@ -37,7 +37,7 @@ public class JpaSourceRepository implements SourceRepository {
   }
 
   @Override @Transactional(readOnly = true)
-  public List<Source> list(Long before, String query, int limit) {
+  public List<Source> list(Long before, String query, int fetchLimit) {
     String condition = before == null ? "" : " and s.id < :before";
     var q = entities.createQuery("""
         select s from SourceDocumentEntity s
@@ -45,7 +45,7 @@ public class JpaSourceRepository implements SourceRepository {
           or locate(lower(:query), lower(s.url)) > 0
           or locate(lower(:query), lower(coalesce(s.publisher, ''))) > 0)
         """ + condition + " order by s.id desc", SourceDocumentEntity.class)
-        .setParameter("query", query).setMaxResults(limit);
+        .setParameter("query", query).setMaxResults(fetchLimit);
     if (before != null) q.setParameter("before", before);
     return q.getResultStream().map(JpaSourceRepository::map).toList();
   }

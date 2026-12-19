@@ -72,7 +72,7 @@ class SafetySourceCheckPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private void publishLinkedCity(String sourceId, OffsetDateTime deadline) {
-    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
     var input = json.readTree("""
         {"reviewState":"PARTIAL","items":[{"kind":"LOCAL_CAUTION","assessment":"CAUTION","displayOrder":1,
          "sources":[{"sourceDocumentId":"%s","evidenceNote":"원문 대조","reviewAction":"CONFIRM"}]}]}

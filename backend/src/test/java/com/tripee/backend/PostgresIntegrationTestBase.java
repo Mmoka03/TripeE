@@ -21,9 +21,10 @@ public abstract class PostgresIntegrationTestBase {
     properties.add("spring.datasource.password", () -> APP_PASSWORD);
   }
 
-  private static synchronized PostgreSQLContainer database() {
+  static synchronized PostgreSQLContainer database() {
     if (database != null) return database;
     var container = new PostgreSQLContainer("postgres:18.6-trixie")
+        .withCommand("postgres", "-c", "shared_preload_libraries=pg_stat_statements")
         .withDatabaseName("tripee").withUsername("postgres").withPassword(UUID.randomUUID().toString());
     try {
       container.start();
@@ -39,9 +40,11 @@ public abstract class PostgresIntegrationTestBase {
       run(container, "env", "TRIPEE_DB_PASSWORD=" + APP_PASSWORD, "psql", "-X", "-U", "postgres", "-d", "tripee",
           "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "/tmp/provision.sql");
       run(container, "psql", "-X", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-c", """
+          CREATE EXTENSION pg_stat_statements;
           INSERT INTO tripee.admin_account(id,login_id,password_hash,display_name) OVERRIDING SYSTEM VALUE
             VALUES (1,'test-a','test-placeholder','A'),(2,'test-b','test-placeholder','B');
           INSERT INTO tripee.country(id,code,name_ko,name_en) OVERRIDING SYSTEM VALUE VALUES (1,'JP','일본','Japan');
+          INSERT INTO tripee.tag(code,label_ko,label_en) VALUES ('HISTORY','역사','History');
           INSERT INTO tripee.city(id,country_id) OVERRIDING SYSTEM VALUE VALUES (1,1);
           SELECT setval(pg_get_serial_sequence('tripee.city','id'), 1, true);
           """);

@@ -15,6 +15,10 @@ public record PhotoRights(String sourceKind, String workTitle, String sourceUrl,
   public static PhotoRights verified(JsonNode data) {
     if (data == null || !data.isObject() || !FIELDS.containsAll(data.propertyNames())
         || !data.path("rightsConfirmed").isBoolean() || !data.path("rightsConfirmed").asBoolean()) throw invalid();
+    if (data.hasNonNull("sourceUrl") && (!data.get("sourceUrl").isString() || !HttpUrl.isValid(data.get("sourceUrl").asString())))
+      throw ApiException.validation("/metadata/sourceUrl", "사진 출처 URL을 확인해 주세요.");
+    if (data.path("licenseName").isNull() && data.path("usageNote").isNull())
+      throw ApiException.validation("/metadata/usageNote", "사진 이용 조건을 입력해 주세요.");
     var rights = new PhotoRights(text(data, "sourceKind", 12), text(data, "workTitle", 500),
         text(data, "sourceUrl", 4096), text(data, "creatorName", 200), text(data, "licenseName", 200),
         text(data, "licenseUrl", 4096), text(data, "usageNote", 2000));

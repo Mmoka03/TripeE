@@ -21,7 +21,7 @@ const integer = (minimum = 0, maximum) => ({
   minimum,
   ...(maximum === undefined ? {} : { maximum }),
 });
-const instant = { type: 'string', format: 'date-time' };
+const instant = { type: 'string', format: 'date-time', pattern: 'Z$' };
 const uuid = { type: 'string', format: 'uuid' };
 const id = text(19, {
   pattern: '^[1-9][0-9]{0,18}$',
@@ -68,7 +68,18 @@ add(
     longitude: { type: 'number', minimum: -180, maximum: 180 },
   }),
 );
-add('Violation', obj({ path: text(), code: text(), message: text() }));
+add(
+  'Violation',
+  obj({
+    path: text(undefined, {
+      pattern: '^(?:/(?:[^~/]|~[01])*)*$',
+      description:
+        'JSON Pointer. Write validation uses the request body; an empty pointer denotes the entire body. Publication checks use draft/effective safety paths.',
+    }),
+    code: text(),
+    message: text(),
+  }),
+);
 add(
   'Problem',
   obj(
@@ -86,6 +97,18 @@ add(
     ['violations', 'context'],
   ),
 );
+// 공개 안전 버전이 없을 때만 명시적인 null을 허용한다.
+schemas.Problem.if = { properties: { code: { const: 'SAFETY_CHANGED' } } };
+schemas.Problem.then = {
+  required: ['context'],
+  properties: {
+    status: { const: 409 },
+    context: obj({
+      expectedSafetyRevisionId: nullable(ref('Id')),
+      currentSafetyRevisionId: nullable(ref('Id')),
+    }),
+  },
+};
 const sourceMetadata = {
   publisherType: en('GOVERNMENT', 'TOURISM', 'OPERATOR', 'MEDIA', 'INDIVIDUAL', 'OTHER', 'UNKNOWN'),
   channel: en('WEBSITE', 'SNS', 'OTHER', 'UNKNOWN'),
@@ -250,9 +273,22 @@ const safetyCombination = [
     },
   },
 ];
+const safetyWriteTime = nullable({
+  ...instant,
+  pattern: '^(?!.*[.][0-9]{7})',
+  description: 'Fractional seconds may contain at most six digits.',
+});
 add('SafetyItemWrite', {
+  description:
+    'Within a safety write, identical item content, effective instants, source ID and evidence note may occur only once, regardless of display order or review action. A duplicate returns 422 at the repeated sourceDocumentId.',
   ...obj(
-    { ...safetyFields, ...privateReview, sources: arr(ref('SafetySourceLinkWrite')) },
+    {
+      ...safetyFields,
+      ...privateReview,
+      effectiveFrom: safetyWriteTime,
+      effectiveUntil: safetyWriteTime,
+      sources: arr(ref('SafetySourceLinkWrite')),
+    },
     Object.keys(privateReview),
   ),
   oneOf: safetyCombination,
@@ -635,7 +671,7 @@ add(
       type: 'object',
       additionalProperties: true,
       description:
-        'Versioned history projection: saved content, then-applicable safety, resolved source/photo/tag metadata. Never credentials.',
+        'PUBLISH snapshot version 2 contains draft, country, tags and safety as actually published. Legacy version 1 snapshots may omit metadata.',
     },
   }),
 );
@@ -745,7 +781,7 @@ const httpErrors = {
   412: 'Resource version changed',
   413: 'Payload too large',
   415: 'Unsupported media type',
-  422: 'Validation failed',
+  422: 'Validation failed; violations identify invalid fields using JSON Pointer paths.',
   428: 'If-Match required',
   429: 'Rate limited',
   500: 'Unexpected failure',
@@ -1034,7 +1070,7 @@ op('/admin/cities/{cityId}/draft', 'put', 'replaceDraft', '도시 초안 전체 
   etag: true,
   errors: [404, 413, 422],
   description:
-    'Replace only this mutable draft aggregate. All arrays required; missing is error, [] means empty. IDs must belong to current draft. Safety null means untouched only until first edit; once safety draft exists null is rejected. Server increments editVersion; changing source text invalidates old check unless explicitly reconfirmed. Does not publish.',
+    'A PREPARING city without a general publication requires nameKo, nameEn and coordinates (409 PREPARING_REQUIRES_REVISION). Replace only this mutable draft aggregate. All arrays required; missing is error, [] means empty. IDs must belong to current draft. Safety null means untouched only until first edit; once safety draft exists null is rejected. Server increments editVersion; changing source text invalidates old check unless explicitly reconfirmed. Does not publish.',
 });
 op('/admin/cities/{cityId}/draft', 'delete', 'discardDraft', '수정 초안 폐기', {
   auth: true,

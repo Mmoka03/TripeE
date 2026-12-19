@@ -1,9 +1,17 @@
 package com.tripee.backend.admin;
 
+import com.tripee.backend.service.admin.EditLockService;
+import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpSession;
 
 final class RepositoryFixtures {
   private RepositoryFixtures() {}
+
+  static boolean hasBinding(MockHttpSession session, long city) {
+    var bindings = (Map<?, ?>) session.getAttribute(EditLockService.class.getName() + ".bindings");
+    return bindings != null && bindings.containsKey(city);
+  }
 
   static void publish(JdbcClient jdbc, long city, long revision) {
     long safety = jdbc.sql("""

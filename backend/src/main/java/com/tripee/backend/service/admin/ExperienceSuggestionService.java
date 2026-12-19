@@ -1,18 +1,21 @@
 package com.tripee.backend.service.admin;
 
+import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.repository.admin.DraftRepository;
 import com.tripee.backend.repository.admin.SourceRepository;
-import com.tripee.backend.common.exception.ApiException;
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpSession;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,17 +28,17 @@ public class ExperienceSuggestionService {
   private final SourceRepository sources;
   private final EditLockService locks;
   private final ExperienceSuggestionProvider provider;
-  private final java.util.concurrent.ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-  private final java.time.Duration timeout;
+  private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+  private final Duration timeout;
 
-  @org.springframework.beans.factory.annotation.Autowired
+  @Autowired
   public ExperienceSuggestionService(DraftRepository drafts, SourceRepository sources,
       EditLockService locks, ExperienceSuggestionProvider provider) {
-    this(drafts, sources, locks, provider, java.time.Duration.ofSeconds(30));
+    this(drafts, sources, locks, provider, Duration.ofSeconds(30));
   }
 
   public ExperienceSuggestionService(DraftRepository drafts, SourceRepository sources,
-      EditLockService locks, ExperienceSuggestionProvider provider, java.time.Duration timeout) {
+      EditLockService locks, ExperienceSuggestionProvider provider, Duration timeout) {
     this.drafts = drafts;
     this.sources = sources;
     this.locks = locks;
@@ -46,23 +49,33 @@ public class ExperienceSuggestionService {
   public Response suggest(long cityId, long actorId, String token, HttpSession session, JsonNode request) {
     Input input = validateInput(request);
     locks.withLease(cityId, actorId, token, session, () -> {
-      JsonNode draft = drafts.find(cityId).orElseThrow(() ->
-          new ApiException(HttpStatus.NOT_FOUND, "DRAFT_NOT_FOUND", "초안을 찾을 수 없어요."));
-      if (!draft.get("revisionId").asString().equals(input.revisionId())
-          || !draft.get("editVersion").asString().equals(input.editVersion())) {
-        throw new ApiException(HttpStatus.CONFLICT, "DRAFT_VERSION_MISMATCH", "초안이 변경되었습니다.");
-      }
-      for (SourceInput source : input.sources()) {
-        if (sources.find(Long.parseLong(source.sourceDocumentId())).isEmpty()) throw invalid();
-      }
+      verifyDraftAndSources(cityId, input);
       return null;
     });
-    // The transaction and city-row lock have ended before any external AI call starts.
-    var future = executor.submit(() -> provider.generate(input.sources()));
-    JsonNode result;
+
+    // 외부 응답을 기다리는 동안 도시 행 잠금과 편집권 검사 트랜잭션을 유지하지 않음.
+    JsonNode result = requestSuggestions(input.sources());
+    return validateOutput(input, result);
+  }
+
+  private void verifyDraftAndSources(long cityId, Input input) {
+    JsonNode draft = drafts.find(cityId).orElseThrow(() ->
+        new ApiException(HttpStatus.NOT_FOUND, "DRAFT_NOT_FOUND", "초안을 찾을 수 없어요."));
+    if (!draft.get("revisionId").asString().equals(input.revisionId())
+        || !draft.get("editVersion").asString().equals(input.editVersion())) {
+      throw new ApiException(HttpStatus.CONFLICT, "DRAFT_VERSION_MISMATCH", "초안이 변경되었습니다.");
+    }
+    for (int i = 0; i < input.sources().size(); i++) {
+      if (sources.find(Long.parseLong(input.sources().get(i).sourceDocumentId())).isEmpty())
+        throw invalid("/sources/" + i + "/sourceDocumentId");
+    }
+  }
+
+  private JsonNode requestSuggestions(List<SourceInput> inputs) {
+    var future = executor.submit(() -> provider.generate(inputs));
     try {
-      result = future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-    } catch (TimeoutException timeout) {
+      return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (TimeoutException timedOut) {
       future.cancel(true);
       throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "AI_TIMEOUT", "AI 응답 시간이 초과되었습니다.");
     } catch (InterruptedException interrupted) {
@@ -73,7 +86,6 @@ public class ExperienceSuggestionService {
       if (failure.getCause() instanceof ApiException api && "AI_UPSTREAM_ERROR".equals(api.code())) throw api;
       throw upstream();
     }
-    return validateOutput(input, result);
   }
 
   private Input validateInput(JsonNode request) {
@@ -81,16 +93,17 @@ public class ExperienceSuggestionService {
     String revision = numeric(request.get("expectedRevisionId"), false);
     String version = numeric(request.get("expectedEditVersion"), true);
     JsonNode entries = request.get("sources");
-    if (!entries.isArray() || entries.size() < 1 || entries.size() > 5) throw invalid();
+    if (!entries.isArray() || entries.size() < 1 || entries.size() > 5) throw invalid("/sources");
     List<SourceInput> result = new ArrayList<>();
     int total = 0;
-    for (JsonNode entry : entries) {
+    for (int i = 0; i < entries.size(); i++) {
+      JsonNode entry = entries.get(i);
       if (!fields(entry, Set.of("sourceDocumentId", "text"))) throw malformed();
       String id = numeric(entry.get("sourceDocumentId"), false);
       JsonNode text = entry.get("text");
-      if (!text.isString() || text.asString().isBlank()) throw invalid();
+      if (!text.isString() || text.asString().isBlank()) throw invalid("/sources/" + i + "/text");
       int length = text.asString().codePointCount(0, text.asString().length());
-      if (length > 10_000) throw invalid();
+      if (length > 10_000) throw invalid("/sources/" + i + "/text");
       total += length;
       result.add(new SourceInput(id, text.asString()));
     }
@@ -126,10 +139,12 @@ public class ExperienceSuggestionService {
   private static boolean fields(JsonNode node, Set<String> fields) {
     return node != null && node.isObject() && node.size() == fields.size() && fields.stream().allMatch(node::has);
   }
+
   private static boolean validText(JsonNode node, int max) {
     return node != null && node.isString() && !node.asString().isBlank()
         && node.asString().codePointCount(0, node.asString().length()) <= max;
   }
+
   private static String numeric(JsonNode node, boolean zeroAllowed) {
     if (node == null || !node.isString()) throw malformed();
     String value = node.asString();
@@ -137,13 +152,32 @@ public class ExperienceSuggestionService {
       if (!value.matches(zeroAllowed ? "(0|[1-9][0-9]{0,18})" : "[1-9][0-9]{0,18}")) throw new NumberFormatException();
       Long.parseLong(value);
       return value;
-    } catch (NumberFormatException bad) { throw malformed(); }
+    } catch (NumberFormatException bad) {
+      throw malformed();
+    }
   }
-  private static ApiException malformed() { return new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "요청을 확인해 주세요."); }
-  private static ApiException invalid() { return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "입력 자료를 확인해 주세요."); }
-  private static ApiException invalidOutput() { return new ApiException(HttpStatus.BAD_GATEWAY, "AI_INVALID_RESPONSE", "AI 응답 형식을 확인할 수 없습니다."); }
-  private static ApiException upstream() { return new ApiException(HttpStatus.BAD_GATEWAY, "AI_UPSTREAM_ERROR", "AI 요청을 처리할 수 없습니다."); }
-  @PreDestroy public void shutdown() { executor.shutdownNow(); }
+
+  private static ApiException malformed() {
+    return new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "요청을 확인해 주세요.");
+  }
+
+  private static ApiException invalid(String path) {
+    return ApiException.validation(path, "입력 자료를 확인해 주세요.");
+  }
+
+  private static ApiException invalidOutput() {
+    return new ApiException(HttpStatus.BAD_GATEWAY, "AI_INVALID_RESPONSE", "AI 응답 형식을 확인할 수 없습니다.");
+  }
+
+  private static ApiException upstream() {
+    return new ApiException(HttpStatus.BAD_GATEWAY, "AI_UPSTREAM_ERROR", "AI 요청을 처리할 수 없습니다.");
+  }
+
+  @PreDestroy
+  public void shutdown() {
+    executor.shutdownNow();
+  }
+
   private record Input(String revisionId, String editVersion, List<SourceInput> sources) {}
   public record SourceInput(String sourceDocumentId, String text) {}
   public record Experience(String title, String body, List<String> sourceDocumentIds) {}

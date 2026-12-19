@@ -57,7 +57,7 @@ public final class PhotoImageStore {
       render(image, orientation, 1920, 0.85f, destination(stored.largeKey()));
       return stored;
     } catch (IOException | RuntimeException failure) {
-      discard(stored);
+      discard(stored, failure);
       throw storageError();
     } finally {
       image.flush();
@@ -72,6 +72,10 @@ public final class PhotoImageStore {
   }
 
   public void discard(Stored stored) {
+    discard(stored, null);
+  }
+
+  void discard(Stored stored, Throwable failure) {
     if (stored == null) return;
     for (String key : new String[]{stored.panelKey(),stored.largeKey(),stored.originalKey()}) {
       try {
@@ -79,6 +83,7 @@ public final class PhotoImageStore {
         if (path.startsWith(storage) && Files.isDirectory(path.getParent())
             && path.getParent().toRealPath().startsWith(storage.toRealPath())) Files.deleteIfExists(path);
       } catch (IOException | SecurityException error) {
+        if (failure != null) failure.addSuppressed(error);
         LoggerFactory.getLogger(PhotoImageStore.class).warn("사진 임시 파일 정리에 실패함");
       }
     }
@@ -105,7 +110,7 @@ public final class PhotoImageStore {
             || !("image/"+format).equalsIgnoreCase(declared)) throw unsupported();
         int w = reader.getWidth(0), h = reader.getHeight(0);
         if (w <= 0 || h <= 0 || (long) w * h > 40_000_000L) {
-          throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "사진 해상도를 확인해 주세요.");
+          throw ApiException.validation("/file", "사진 해상도를 확인해 주세요.");
         }
         var image = reader.read(0);
         if (image == null) throw unsupported();

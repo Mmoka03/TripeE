@@ -1223,7 +1223,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1499,7 +1499,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2544,7 +2544,7 @@
       "put": {
         "operationId": "replaceDraft",
         "summary": "도시 초안 전체 저장",
-        "description": "Replace only this mutable draft aggregate. All arrays required; missing is error, [] means empty. IDs must belong to current draft. Safety null means untouched only until first edit; once safety draft exists null is rejected. Server increments editVersion; changing source text invalidates old check unless explicitly reconfirmed. Does not publish.",
+        "description": "A PREPARING city without a general publication requires nameKo, nameEn and coordinates (409 PREPARING_REQUIRES_REVISION). Replace only this mutable draft aggregate. All arrays required; missing is error, [] means empty. IDs must belong to current draft. Safety null means untouched only until first edit; once safety draft exists null is rejected. Server increments editVersion; changing source text invalidates old check unless explicitly reconfirmed. Does not publish.",
         "tags": [
           "Admin"
         ],
@@ -2691,7 +2691,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3145,7 +3145,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3308,7 +3308,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3565,7 +3565,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3881,7 +3881,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4245,7 +4245,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4496,7 +4496,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4640,7 +4640,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4814,7 +4814,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4998,7 +4998,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5485,7 +5485,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5708,7 +5708,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5950,7 +5950,7 @@
             }
           },
           "422": {
-            "description": "Validation failed",
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6435,7 +6435,9 @@
         "type": "object",
         "properties": {
           "path": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(?:/(?:[^~/]|~[01])*)*$",
+            "description": "JSON Pointer. Write validation uses the request body; an empty pointer denotes the entire body. Publication checks use draft/effective safety paths."
           },
           "code": {
             "type": "string"
@@ -6499,7 +6501,54 @@
           "code",
           "traceId"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "code": {
+              "const": "SAFETY_CHANGED"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "context"
+          ],
+          "properties": {
+            "status": {
+              "const": 409
+            },
+            "context": {
+              "type": "object",
+              "properties": {
+                "expectedSafetyRevisionId": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "currentSafetyRevisionId": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "expectedSafetyRevisionId",
+                "currentSafetyRevisionId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
       },
       "SourceDocument": {
         "type": "object",
@@ -6534,7 +6583,8 @@
           },
           "createdAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "publisherType": {
             "type": "string",
@@ -6561,7 +6611,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -6631,7 +6682,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -6703,7 +6755,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -6762,7 +6815,8 @@
           },
           "checkedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           }
         },
         "required": [
@@ -7175,7 +7229,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -7247,7 +7302,8 @@
           },
           "checkedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "publisherType": {
             "type": "string",
@@ -7274,7 +7330,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -7292,6 +7349,7 @@
         "additionalProperties": false
       },
       "SafetyItemWrite": {
+        "description": "Within a safety write, identical item content, effective instants, source ID and evidence note may occur only once, regardless of display order or review action. A duplicate returns 422 at the repeated sourceDocumentId.",
         "type": "object",
         "properties": {
           "kind": {
@@ -7417,7 +7475,9 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "^(?!.*[.][0-9]{7})",
+                "description": "Fractional seconds may contain at most six digits."
               },
               {
                 "type": "null"
@@ -7428,7 +7488,9 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "^(?!.*[.][0-9]{7})",
+                "description": "Fractional seconds may contain at most six digits."
               },
               {
                 "type": "null"
@@ -7664,7 +7726,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -7675,7 +7738,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -7838,7 +7902,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -7924,7 +7989,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -8049,7 +8115,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -8060,7 +8127,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -8186,7 +8254,8 @@
           },
           "publishedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           }
         },
         "required": [
@@ -8584,7 +8653,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -8595,7 +8665,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -8712,7 +8783,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -8723,7 +8795,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -8799,7 +8872,8 @@
             },
             "rightsCheckedAt": {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "Z$"
             }
           }
         }
@@ -8815,7 +8889,8 @@
           },
           "checkedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "rightsSnapshot": {
             "type": "object",
@@ -8929,7 +9004,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -9416,7 +9492,8 @@
           },
           "updatedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "updatedBy": {
             "$ref": "#/components/schemas/Actor"
@@ -9624,7 +9701,8 @@
           },
           "publishedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           }
         },
         "required": [
@@ -9914,7 +9992,8 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "date-time"
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -9923,7 +10002,8 @@
           },
           "serverTime": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           }
         },
         "required": [
@@ -9956,11 +10036,13 @@
           },
           "expiresAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "serverTime": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "heartbeatIntervalSeconds": {
             "const": 60
@@ -9986,11 +10068,13 @@
         "properties": {
           "expiresAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "serverTime": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           }
         },
         "required": [
@@ -10007,15 +10091,18 @@
           },
           "lastActivityAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "idleExpiresAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "serverTime": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           }
         },
         "required": [
@@ -10163,7 +10250,8 @@
           },
           "occurredAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           }
         },
         "required": [
@@ -10228,7 +10316,8 @@
           },
           "occurredAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "snapshotSchemaVersion": {
             "type": "integer",
@@ -10286,7 +10375,8 @@
           },
           "publishedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "Z$"
           },
           "publishedBy": {
             "$ref": "#/components/schemas/Actor"
@@ -10294,7 +10384,7 @@
           "snapshot": {
             "type": "object",
             "additionalProperties": true,
-            "description": "Versioned history projection: saved content, then-applicable safety, resolved source/photo/tag metadata. Never credentials."
+            "description": "PUBLISH snapshot version 2 contains draft, country, tags and safety as actually published. Legacy version 1 snapshots may omit metadata."
           }
         },
         "required": [
@@ -10615,7 +10705,8 @@
                 },
                 "checkedAt": {
                   "type": "string",
-                  "format": "date-time"
+                  "format": "date-time",
+                  "pattern": "Z$"
                 },
                 "cityId": {
                   "anyOf": [

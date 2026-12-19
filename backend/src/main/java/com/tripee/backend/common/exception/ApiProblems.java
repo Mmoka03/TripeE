@@ -36,7 +36,10 @@ public class ApiProblems {
 
   @ExceptionHandler(ApiException.class)
   ProblemDetail applicationError(ApiException ex, HttpServletRequest request) {
-    return problem(ex.status(), ex.code(), ex.getMessage(), request);
+    var response = problem(ex.status(), ex.code(), ex.getMessage(), request);
+    if (!ex.context().isEmpty()) response.setProperty("context", ex.context());
+    if (!ex.violations().isEmpty()) response.setProperty("violations", ex.violations());
+    return response;
   }
 
   @ExceptionHandler(HttpMessageNotReadableException.class)

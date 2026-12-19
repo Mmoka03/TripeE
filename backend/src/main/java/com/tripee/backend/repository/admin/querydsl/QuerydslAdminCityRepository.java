@@ -37,16 +37,17 @@ public class QuerydslAdminCityRepository implements AdminCityRepository {
   }
 
   @Override @Transactional
-  public long[] create(long countryId, long actorId, String nameKo, String nameEn, String tagline,
-                       BigDecimal latitude, BigDecimal longitude) {
+  public CreatedCityIds create(
+      long countryId, long actorId, String nameKo, String nameEn, String tagline,
+      BigDecimal latitude, BigDecimal longitude) {
     return commands.create(countryId, actorId, nameKo, nameEn, tagline, latitude, longitude);
   }
 
   @Override
-  public List<City> list(Long before, String state, String query, int limit) {
+  public List<City> list(Long before, String state, String query, int pageSize) {
     return selectCity().where(before == null ? null : C.id.lt(before),
             state.isEmpty() ? null : C.visibility.eq(state), search(query))
-        .orderBy(C.id.desc()).limit((long) limit + 1).fetch().stream().map(this::map).toList();
+        .orderBy(C.id.desc()).limit((long) pageSize + 1).fetch().stream().map(this::map).toList();
   }
 
   private Predicate search(String query) {

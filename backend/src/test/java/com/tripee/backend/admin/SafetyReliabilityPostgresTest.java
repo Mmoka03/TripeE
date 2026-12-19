@@ -53,7 +53,7 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void existingUnclassifiedClaimCanBeFlaggedWithoutRefreshingItsReview() {
-    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
     var source = sources.create("https://example.org/legacy", "기존 공지", null);
     var request = input(source.id());
     drafts.createPublishedSafety(city, 2, null, request);
@@ -70,7 +70,7 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void changingInformalSourceExceptionCannotReuseItsEarlierReview() {
-    long city = cities.create(1, 1, null, null, null, null, null)[0];
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
     var source = sources.create("https://example.org/account/post", "개인 제보", null,
         "INDIVIDUAL", "SNS", null);
     var request = input(source.id());

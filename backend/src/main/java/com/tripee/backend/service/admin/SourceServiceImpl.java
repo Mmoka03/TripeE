@@ -1,14 +1,13 @@
 package com.tripee.backend.service.admin;
 
+import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.common.exception.Violation;
 import com.tripee.backend.repository.admin.SourceRepository;
 import com.tripee.backend.repository.admin.SourceRepository.Source;
-import com.tripee.backend.common.exception.ApiException;
-import java.net.URI;
+import java.util.ArrayList;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import org.springframework.context.annotation.Profile;
@@ -26,11 +25,11 @@ public class SourceServiceImpl implements SourceService {
   private static final Set<String> FIELDS =
       Set.of("url", "title", "publisher", "publisherType", "channel", "sourcePublishedAt");
   private final SourceRepository sources;
-  private final ObjectMapper json;
+  private final CursorCodec cursors;
 
   public SourceServiceImpl(SourceRepository sources, ObjectMapper json) {
     this.sources = sources;
-    this.json = json;
+    this.cursors = new CursorCodec(json);
   }
 
   public Source create(JsonNode input) {
@@ -55,17 +54,18 @@ public class SourceServiceImpl implements SourceService {
         throw error(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED");
       }
     }
-    try {
-      URI uri = URI.create(url);
-      if (url.length() > 4096 || uri.getHost() == null || !List.of("http", "https").contains(uri.getScheme())
-          || title.isBlank() || title.codePointCount(0, title.length()) > 500
-          || (publisher != null && (publisher.isBlank() || publisher.codePointCount(0, publisher.length()) > 200))
-          || (Set.of("GOVERNMENT", "TOURISM", "OPERATOR").contains(publisherType) && publisher == null)) {
-        throw new IllegalArgumentException();
-      }
-    } catch (IllegalArgumentException invalid) {
-      throw error(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED");
+    List<Violation> violations = new ArrayList<>();
+    if (!HttpUrl.isValid(url)) {
+      violations.add(new Violation("/url", "INVALID_VALUE", "유효한 HTTP(S) 출처 URL을 입력해 주세요."));
     }
+    if (title.isBlank() || title.codePointCount(0, title.length()) > 500)
+      violations.add(new Violation("/title", "INVALID_VALUE", "공백이 아닌 500자 이하 제목을 입력해 주세요."));
+    if (publisher != null && (publisher.isBlank() || publisher.codePointCount(0, publisher.length()) > 200))
+      violations.add(new Violation("/publisher", "INVALID_VALUE", "발행처는 null 또는 공백이 아닌 200자 이하로 입력해 주세요."));
+    if (publisher == null && Set.of("GOVERNMENT", "TOURISM", "OPERATOR").contains(publisherType))
+      violations.add(new Violation("/publisher", "INVALID_VALUE", "기관의 발행처를 입력해 주세요."));
+    if (!violations.isEmpty())
+      throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "출처 요청을 확인해 주세요.", violations);
     return sources.create(url, title, publisher, publisherType, channel, sourcePublishedAt);
   }
 
@@ -89,7 +89,7 @@ public class SourceServiceImpl implements SourceService {
     Long before = null;
     if (cursor != null) {
       try {
-        var parsed = json.readValue(Base64.getUrlDecoder().decode(cursor), Cursor.class);
+        var parsed = cursors.decode(cursor, Cursor.class);
         if (!query.equals(parsed.query()) || parsed.before() <= 0) throw new IllegalArgumentException();
         before = parsed.before();
       } catch (RuntimeException invalid) {
@@ -97,11 +97,11 @@ public class SourceServiceImpl implements SourceService {
       }
     }
     var results = sources.list(before, query, limit + 1);
-    boolean more = results.size() > limit;
-    var items = more ? results.subList(0, limit) : results;
-    String next = more ? Base64.getUrlEncoder().withoutPadding()
-        .encodeToString(json.writeValueAsString(new Cursor(Long.parseLong(items.getLast().id()), query))
-            .getBytes(StandardCharsets.UTF_8)) : null;
+    boolean hasNext = results.size() > limit;
+    var items = hasNext ? results.subList(0, limit) : results;
+    String next = hasNext
+        ? cursors.encode(new Cursor(Long.parseLong(items.getLast().id()), query))
+        : null;
     return new Page(items, next);
   }
 

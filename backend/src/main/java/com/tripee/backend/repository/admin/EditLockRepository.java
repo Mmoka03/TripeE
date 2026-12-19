@@ -1,8 +1,10 @@
 package com.tripee.backend.repository.admin;
 
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.model.admin.EditLeasePolicy;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
@@ -55,15 +57,15 @@ public class EditLockRepository {
           acquired_at = EXCLUDED.acquired_at, last_heartbeat_at = EXCLUDED.last_heartbeat_at,
           expires_at = EXCLUDED.expires_at
         """).param("city", cityId).param("actor", actorId).param("editor", editorId)
-        .param("hash", tokenHash).param("now", OffsetDateTime.ofInstant(now, java.time.ZoneOffset.UTC))
-        .param("expires", OffsetDateTime.ofInstant(now.plusSeconds(300), java.time.ZoneOffset.UTC)).update();
+        .param("hash", tokenHash).param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
+        .param("expires", OffsetDateTime.ofInstant(EditLeasePolicy.expiresAt(now), ZoneOffset.UTC)).update();
   }
 
   public void renew(long cityId, Instant now) {
     jdbc.sql("""
         UPDATE city_edit_lock SET last_heartbeat_at = :now, expires_at = :expires WHERE city_id = :id
-        """).param("id", cityId).param("now", OffsetDateTime.ofInstant(now, java.time.ZoneOffset.UTC))
-        .param("expires", OffsetDateTime.ofInstant(now.plusSeconds(300), java.time.ZoneOffset.UTC)).update();
+        """).param("id", cityId).param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
+        .param("expires", OffsetDateTime.ofInstant(EditLeasePolicy.expiresAt(now), ZoneOffset.UTC)).update();
   }
 
   public void delete(long cityId) {

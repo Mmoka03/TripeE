@@ -11,5 +11,6 @@ public class PhotoCleanupJobEntity {
   @Id
   @Column(name = "storage_key") private String storageKey;
   @Column(name = "created_at") private java.time.Instant createdAt;
+  @Column(name = "next_attempt_at") private java.time.Instant nextAttemptAt;
   protected PhotoCleanupJobEntity() {}
 }

@@ -28,7 +28,14 @@ CREATE TABLE IF NOT EXISTS tripee.photo_cleanup_job (
     storage_key varchar(512) PRIMARY KEY,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- 기존 대기 행을 보존하고 즉시 처리 가능하게 한다. NULL은 수동 점검 대상이다.
+ALTER TABLE tripee.photo_cleanup_job
+    ADD COLUMN IF NOT EXISTS failure_count integer NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
+    ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz DEFAULT CURRENT_TIMESTAMP;
 GRANT SELECT, INSERT, DELETE ON tripee.photo_cleanup_job TO tripee_backend;
+GRANT UPDATE (failure_count, next_attempt_at) ON tripee.photo_cleanup_job TO tripee_backend;
+
+-- 관리자 인증 및 편집 작업에 필요한 권한임.
 GRANT SELECT (id, login_id, display_name, password_hash, is_active)
     ON tripee.admin_account TO tripee_backend;
 GRANT SELECT ON tripee.city_revision, tripee.content_source, tripee.source_document,
@@ -69,6 +76,8 @@ GRANT SELECT ON tripee.city, tripee.country, tripee.tag TO tripee_backend;
 -- 국가 공지 게시 중 같은 국가 행의 경합을 직렬화함.
 GRANT UPDATE (id) ON tripee.country TO tripee_backend;
 GRANT SELECT, INSERT, UPDATE, DELETE ON tripee.city_edit_lock TO tripee_backend;
+
+-- 공개 조회용 열 목록임. 앞에서 부여한 테이블 단위 권한은 그대로 유지됨.
 GRANT SELECT (id, city_id, name_ko, name_en, latitude, longitude, tagline, published_at, edit_version)
     ON tripee.city_revision TO tripee_backend;
 GRANT SELECT ON tripee.revision_tag, tripee.content_item, tripee.safety_item TO tripee_backend;

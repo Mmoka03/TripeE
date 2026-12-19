@@ -526,6 +526,20 @@ dataCheck('공개 대체 텍스트 필수', 'CityDetail', d, false);
 d = clone(publicCity);
 d.leaseToken = 'secret';
 dataCheck('공개 응답 잠금토큰 차단', 'CityDetail', d, false);
+dataCheck(
+  '안전정보 소수 초 6자리 허용',
+  'SafetyItemWrite',
+  { ...safety, effectiveFrom: '2026-12-16T00:00:00.000001Z' },
+  true,
+);
+for (const field of ['effectiveFrom', 'effectiveUntil']) {
+  dataCheck(
+    '안전정보 소수 초 7자리 거절 ' + field,
+    'SafetyItemWrite',
+    { ...safety, [field]: '2026-12-16T09:00:00.0000001+09:00' },
+    false,
+  );
+}
 dataCheck('안전 공식 발령 조합', 'SafetyItemWrite', safety, true);
 dataCheck('안전 특별 단계 허용', 'SafetyItemWrite', { ...safety, officialLevel: 'SPECIAL' }, true);
 dataCheck('발령 단계 누락 거부', 'SafetyItemWrite', { ...safety, officialLevel: null }, false);
@@ -587,17 +601,100 @@ dataCheck(
   { id: '1', code: 'HISTORY', labelKo: '역사', isActive: true },
   false,
 );
+const safetyConflict = {
+  type: 'about:blank',
+  title: 'Conflict',
+  status: 409,
+  detail: '안전정보를 다시 검토해 주세요.',
+  instance: '/api/v1/admin/cities/1/draft/publications',
+  code: 'SAFETY_CHANGED',
+  traceId: 'test',
+};
+dataCheck('안전 충돌 시 최신 버전 필수', 'Problem', safetyConflict, false);
+for (const [currentSafetyRevisionId, valid] of [
+  ['25', true],
+  [null, true],
+  [25, false],
+  ['0', false],
+]) {
+  dataCheck(
+    '안전 충돌 응답의 버전 ' + JSON.stringify(currentSafetyRevisionId),
+    'Problem',
+    { ...safetyConflict, context: { expectedSafetyRevisionId: null, currentSafetyRevisionId } },
+    valid,
+  );
+}
+const localTime = '2026-12-16T09:00:00+09:00';
 dataCheck(
-  'Problem Details 오류 응답',
+  '안전정보 입력의 시간대 허용',
+  'SafetyItemWrite',
+  { ...safety, effectiveFrom: localTime },
+  true,
+);
+dataCheck(
+  '안전정보 응답의 UTC 형식 강제',
+  'SafetyView',
+  {
+    revisionId: '25',
+    reviewState: 'UNVERIFIED',
+    items: [],
+    publishedAt: localTime,
+    publishedBy: null,
+  },
+  false,
+);
+dataCheck(
+  '준비 중 도시 표시 조건 충돌',
   'Problem',
   {
     type: 'about:blank',
     title: 'Conflict',
     status: 409,
-    detail: '안전정보를 다시 검토해주세요.',
-    instance: '/api/v1/admin/cities/1/draft/publications',
-    code: 'SAFETY_CHANGED',
+    detail: '준비 중인 도시의 이름과 좌표가 필요합니다.',
+    instance: '/api/v1/admin/cities/1/draft',
+    code: 'PREPARING_REQUIRES_REVISION',
     traceId: 'test',
+  },
+  true,
+);
+for (const path of [
+  '',
+  '/safetyDraft/items/1/sources/0/sourceDocumentId',
+  '/safety/items/1/sources/0/sourceDocumentId',
+  '/items/1/sources/0/sourceDocumentId',
+  '/contentItems/0/body',
+  '/metadata/usageNote',
+  '/escaped~1key~0',
+]) {
+  dataCheck(
+    `필드 오류 JSON Pointer 허용: ${path || '(root)'}`,
+    'Violation',
+    { path, code: 'INVALID_VALUE', message: '입력을 확인해 주세요.' },
+    true,
+  );
+}
+for (const path of ['contentItems/0/body', '/invalid~2escape']) {
+  dataCheck(
+    `필드 오류 JSON Pointer 거부: ${path}`,
+    'Violation',
+    { path, code: 'INVALID_VALUE', message: '입력을 확인해 주세요.' },
+    false,
+  );
+}
+dataCheck(
+  '422 필드 오류 응답',
+  'Problem',
+  {
+    type: 'about:blank',
+    title: 'Unprocessable Entity',
+    status: 422,
+    detail: '초안 입력을 확인해 주세요.',
+    instance: '/api/v1/admin/cities/1/draft',
+    code: 'VALIDATION_FAILED',
+    traceId: 'test',
+    violations: [
+      { path: '/contentItems/0/body', code: 'INVALID_VALUE', message: '본문을 확인해 주세요.' },
+    ],
   },
   true,
 );

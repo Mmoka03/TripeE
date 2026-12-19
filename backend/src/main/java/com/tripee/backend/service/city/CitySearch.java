@@ -1,9 +1,5 @@
 package com.tripee.backend.service.city;
 
-import com.tripee.backend.service.city.*;
-import com.tripee.backend.repository.city.*;
-
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;

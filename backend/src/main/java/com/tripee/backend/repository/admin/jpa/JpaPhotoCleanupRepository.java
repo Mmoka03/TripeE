@@ -19,5 +19,8 @@ public class JpaPhotoCleanupRepository implements PhotoCleanupRepository {
   public List<String> pending() { return jobs.pending(Pageable.ofSize(100)); }
 
   @Override @Transactional
+  public void failed(String key, boolean retryable) { jobs.recordFailure(key, retryable); }
+
+  @Override @Transactional
   public void completed(String key) { jobs.deleteCompleted(key); }
 }

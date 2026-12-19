@@ -1,9 +1,9 @@
 package com.tripee.backend.admin;
 
+import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.repository.admin.jdbc.PhotoRightsRepository;
 import com.tripee.backend.service.admin.EditLockService;
 import com.tripee.backend.service.admin.PhotoService;
-import com.tripee.backend.common.exception.ApiException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Tag;
@@ -11,14 +11,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.http.HttpStatus;
 import tools.jackson.databind.json.JsonMapper;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 @Tag("service")
@@ -78,6 +78,20 @@ class PhotoServiceTest {
   }
 
   @Test
+  void reportsSchemeRelativePhotoUrlBeforeMissingRightsEvidence() {
+    var metadata = new JsonMapper().createObjectNode().put("sourceUrl", "//example.org/a").putNull("creatorName")
+        .putNull("licenseName").putNull("licenseUrl").putNull("usageNote").put("rightsConfirmed", true);
+    var service = service(storage);
+    var file = mock(MultipartFile.class);
+    assertThatThrownBy(() -> service.upload(1, 1, "token", new MockHttpSession(), file, metadata, null))
+        .isInstanceOfSatisfying(ApiException.class, error -> {
+          assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
+          assertThat(error.violations()).extracting(v -> v.path()).containsExactly("/metadata/sourceUrl");
+        });
+    verifyNoInteractions(file, locks, repository);
+  }
+
+  @Test
   void rejectsMissingFieldsBlankLicenseAndUnsupportedLicenseUrl() {
     var json = new JsonMapper();
     var metadata = json.createObjectNode().put("sourceKind", "CC0").put("sourceUrl", "https://example.org/a").putNull("creatorName")
@@ -97,8 +111,9 @@ class PhotoServiceTest {
     verifyNoInteractions(file, locks, repository);
   }
 
-  @Test
-  void removesWrittenFileWhenDatabaseRegistrationFails() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void preservesRegistrationFailureEvenIfFileCleanupFails(boolean cleanupFails) throws Exception {
     var service = service(storage);
     var metadata = new JsonMapper().readTree("""
         {"sourceKind":"CC0","sourceUrl":"https://example.org/a","creatorName":null,"licenseName":"CC0 1.0",
@@ -109,13 +124,27 @@ class PhotoServiceTest {
     var file = new MockMultipartFile("file", "image.png", "image/png", bytes.toByteArray());
     var failure = new IllegalStateException("DB registration failed");
     when(repository.register(anyLong(), anyString(), anyString(), anyString(), anyString(), any()))
-        .thenThrow(failure);
+        .thenAnswer(call -> {
+          if (cleanupFails) {
+            // 비어 있지 않은 디렉터리로 교체하여 운영체제 권한과 무관하게 삭제 실패를 재현한다.
+            var path = storage.resolve(call.getArgument(1, String.class));
+            java.nio.file.Files.delete(path);
+            java.nio.file.Files.createDirectory(path);
+            java.nio.file.Files.createFile(path.resolve("child"));
+          }
+          throw failure;
+        });
     when(locks.withLease(anyLong(), anyLong(), anyString(), any(), any()))
         .thenReturn(null).thenAnswer(call -> ((java.util.function.Supplier<?>) call.getArgument(4)).get());
     assertThatThrownBy(() -> service.upload(1, 1, "token", new MockHttpSession(), file, metadata,
         new MockMultipartFile("evidence", "capture.png", "image/png", bytes.toByteArray()))).isSameAs(failure);
-    try (var files = java.nio.file.Files.walk(storage)) {
-      assertThat(files.filter(java.nio.file.Files::isRegularFile)).isEmpty();
+    if (cleanupFails) {
+      assertThat(failure.getSuppressed()).hasSize(1);
+      assertThat(failure.getSuppressed()[0]).isInstanceOf(java.io.IOException.class);
+    } else {
+      try (var files = java.nio.file.Files.walk(storage)) {
+        assertThat(files.filter(java.nio.file.Files::isRegularFile)).isEmpty();
+      }
     }
     verify(repository).register(eq(1L), anyString(), anyString(), anyString(), anyString(), any());
   }

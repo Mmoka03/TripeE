@@ -1,5 +1,6 @@
 package com.tripee.backend.service.admin;
 
+import com.tripee.backend.common.exception.Violation;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -39,11 +40,7 @@ public class PublicationValidator {
         required.remove(item.get("kind").asString());
         if (item.get("title").isNull() || item.get("body").isNull())
           add(errors, "/contentItems/" + index, "REQUIRED", "선정한 콘텐츠의 제목과 본문을 입력해 주세요.");
-        boolean verified = false;
-        for (JsonNode source : item.get("sources")) {
-          if (!source.get("checkedAt").isNull() && !source.get("evidenceNote").isNull()) verified = true;
-        }
-        if (!verified) add(errors, "/contentItems/" + index + "/sources", "SOURCE_UNCHECKED", "검토한 출처가 필요합니다.");
+        if (!hasVerifiedSource(item)) add(errors, "/contentItems/" + index + "/sources", "SOURCE_UNCHECKED", "검토한 출처가 필요합니다.");
       }
       index++;
     }
@@ -51,41 +48,37 @@ public class PublicationValidator {
     // 일반 콘텐츠만 수정한 경우 이미 게시한 옛 안전 자료를 새 분류로 판정하지 않음.
     boolean hasSafetyDraft = draft.hasNonNull("safetyDraft");
     JsonNode effectiveSafety = hasSafetyDraft ? draft.get("safetyDraft") : publishedSafety;
-    errors.addAll(validateSafety(effectiveSafety, publishedSafety, hasSafetyDraft || !publishedSafety.hasNonNull("revisionId")));
+    errors.addAll(validateSafety(effectiveSafety, publishedSafety, "/safetyDraft", hasSafetyDraft || !publishedSafety.hasNonNull("revisionId")));
     return errors;
   }
 
   public List<Violation> validateSafety(JsonNode safety) {
-    return validateSafety(safety, null);
+    return validateSafety(safety, null, "/safetyDraft", true);
   }
 
   public List<Violation> validateSafety(JsonNode safety, JsonNode publishedSafety) {
-    return validateSafety(safety, publishedSafety, true);
+    return validateSafety(safety, publishedSafety, "", true);
   }
 
-  private List<Violation> validateSafety(JsonNode safety, JsonNode publishedSafety, boolean reviewEvidence) {
+  private List<Violation> validateSafety(JsonNode safety, JsonNode publishedSafety, String prefix, boolean reviewEvidence) {
     List<Violation> errors = new ArrayList<>();
-    int index;
     String state = safety.get("reviewState").asString();
     JsonNode items = safety.get("items");
     if ("UNVERIFIED".equals(state) && !items.isEmpty())
-      add(errors, "/safetyDraft/items", "SAFETY_UNVERIFIED", "안전정보를 검토해 주세요.");
+      add(errors, prefix + "/items", "SAFETY_UNVERIFIED", "안전정보를 검토해 주세요.");
     if ("PARTIAL".equals(state) && items.isEmpty())
-      add(errors, "/safetyDraft/items", "REQUIRED", "검토한 안전정보가 필요합니다.");
+      add(errors, prefix + "/items", "REQUIRED", "검토한 안전정보가 필요합니다.");
     boolean official = false;
-    index = 0;
+    int index = 0;
     for (JsonNode item : items) {
       if ("OFFICIAL_ADVISORY".equals(item.get("kind").asString())) official = true;
       for (String field : List.of("title", "body", "scopeType", "originalScopeText", "cityCoverage", "cityScopeNote")) {
-        if (item.get(field).isNull()) add(errors, "/safetyDraft/items/" + index + "/" + field, "REQUIRED", "안전정보를 입력해 주세요.");
+        if (item.get(field).isNull()) add(errors, prefix + "/items/" + index + "/" + field, "REQUIRED", "안전정보를 입력해 주세요.");
       }
-      boolean verified = false;
-      for (JsonNode source : item.get("sources")) {
-        if (!source.get("checkedAt").isNull() && !source.get("evidenceNote").isNull()) verified = true;
-      }
-      if (!verified) add(errors, "/safetyDraft/items/" + index + "/sources", "SOURCE_UNCHECKED", "검토한 출처가 필요합니다.");
+      boolean verified = hasVerifiedSource(item);
+      if (!verified) add(errors, prefix + "/items/" + index + "/sources", "SOURCE_UNCHECKED", "검토한 출처가 필요합니다.");
       if (reviewEvidence && verified) {
-        String path = "/safetyDraft/items/" + index;
+        String path = prefix + "/items/" + index;
         if ("RECHECKING".equals(item.path("reliabilityStatus").asString(""))) {
           if (!matchesPublishedEvidence(item, publishedSafety)) {
             add(errors, path, "RECHECK_PREVIOUS_REQUIRED", "재확인 중에는 직전 공개 문안과 확인했던 출처를 그대로 유지해 주세요.");
@@ -97,8 +90,15 @@ public class PublicationValidator {
       index++;
     }
     if ("CHECKED".equals(state) && !official)
-      add(errors, "/safetyDraft/items", "OFFICIAL_REQUIRED", "공식 안전정보 확인이 필요합니다.");
+      add(errors, prefix + "/items", "OFFICIAL_REQUIRED", "공식 안전정보 확인이 필요합니다.");
     return errors;
+  }
+
+  private static boolean hasVerifiedSource(JsonNode item) {
+    for (JsonNode source : item.get("sources")) {
+      if (!source.get("checkedAt").isNull() && !source.get("evidenceNote").isNull()) return true;
+    }
+    return false;
   }
 
   private static boolean matchesPublishedEvidence(JsonNode item, JsonNode publishedSafety) {
@@ -152,5 +152,4 @@ public class PublicationValidator {
     errors.add(new Violation(path, code, message));
   }
 
-  public record Violation(String path, String code, String message) {}
 }
