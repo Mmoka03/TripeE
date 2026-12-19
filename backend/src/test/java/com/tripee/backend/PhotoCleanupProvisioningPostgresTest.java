@@ -1,5 +1,7 @@
 package com.tripee.backend;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -20,7 +22,8 @@ class PhotoCleanupProvisioningPostgresTest {
           storage_key varchar(512) PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         INSERT INTO tripee.photo_cleanup_job(storage_key) VALUES ('existing');
-        """, "-f", "/tmp/provision.sql", "-f", "/tmp/provision.sql", "-c", """
+        """, "-c", Files.readString(Path.of("db/migrations/V5__photo_cleanup_retry.sql")),
+        "-f", "/tmp/provision.sql", "-f", "/tmp/provision.sql", "-c", """
         SET LOCAL ROLE tripee_backend;
         SELECT failure_count, next_attempt_at <= current_timestamp,
           has_column_privilege('tripee.photo_cleanup_job','failure_count','UPDATE'),

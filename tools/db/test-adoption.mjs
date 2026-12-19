@@ -54,6 +54,9 @@ const command = (name, expectedError) =>
 const ddl = (name) => readFileSync('backend/db/migrations/' + name + '.sql', 'utf8');
 try {
   compose('up', '-d', '--wait', 'db');
+  // Verify that preflight, backup and Flyway all use the selected database.
+  sql('CREATE DATABASE legacy;');
+  env.POSTGRES_DB = 'legacy';
   // Old V3 volumes have no Flyway table. Seed data and a deliberately wrong V4 marker.
   sql(
     [

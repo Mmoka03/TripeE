@@ -21,11 +21,12 @@ function compose(args, { input, output = 'inherit' } = {}) {
 }
 
 const flyway = (...args) => compose(['run', '--rm', '--no-deps', 'flyway', ...args]);
-const db = ['exec', '-T', 'db'];
-const userDb = '-U "$POSTGRES_USER" -d "$POSTGRES_DB"';
+// Use the same Compose settings as Flyway, even if the running DB container
+// was created with a different default database.
+const client = (tool) => ['run', '--rm', '--no-deps', '-T', '--entrypoint', tool, 'db-provision'];
 
 function adopt() {
-  const version = compose([...db, 'sh', '-ec', 'exec psql -XqAt -v ON_ERROR_STOP=1 ' + userDb], {
+  const version = compose([...client('psql'), '-XqAt', '-v', 'ON_ERROR_STOP=1'], {
     input: readFileSync(new URL('./legacy.sql', import.meta.url)),
     output: 'pipe',
   });
@@ -35,7 +36,7 @@ function adopt() {
   const file = join(dir, 'before-flyway-v' + version + '-' + Date.now() + '.dump');
   const fd = openSync(file, 'wx', 0o600);
   try {
-    compose([...db, 'sh', '-ec', 'exec pg_dump -Fc ' + userDb], { output: fd });
+    compose([...client('pg_dump'), '-Fc'], { output: fd });
   } finally {
     closeSync(fd);
   }
@@ -45,7 +46,7 @@ function adopt() {
   try {
     const check = spawnSync(
       'docker',
-      ['compose', '-f', 'compose.yaml', ...db, 'pg_restore', '--file=/dev/null'],
+      ['compose', '-f', 'compose.yaml', ...client('pg_restore'), '--file=/dev/null'],
       {
         cwd: infra,
         stdio: [backup, 'ignore', 'inherit'],
