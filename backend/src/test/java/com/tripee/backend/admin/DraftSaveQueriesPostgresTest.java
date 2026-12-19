@@ -1,0 +1,165 @@
+package com.tripee.backend.admin;
+
+import com.tripee.backend.PostgresIntegrationTestBase;
+import com.tripee.backend.repository.admin.AdminCityRepository;
+import com.tripee.backend.repository.admin.EditLockRepository;
+import com.tripee.backend.repository.admin.SourceRepository;
+import com.tripee.backend.service.admin.AdminSession;
+import com.tripee.backend.service.admin.DraftService;
+import com.tripee.backend.service.admin.EditLockService;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Tag("postgres")
+@Tag("integration")
+@ActiveProfiles("postgres")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@EnabledIfSystemProperty(named = "tripee.testcontainers", matches = "true")
+class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
+  @Autowired AdminCityRepository cities;
+  @Autowired SourceRepository sources;
+  @Autowired DraftService drafts;
+  @Autowired EditLockService locks;
+  @Autowired EditLockRepository rows;
+  @Autowired TransactionTemplate transactions;
+  @Autowired JdbcClient jdbc;
+  @Autowired ObjectMapper json;
+
+  private final MockHttpSession session = new MockHttpSession();
+  private long city;
+  private String token, version;
+  private ObjectNode input;
+
+  private void prepare(boolean safety, int size) {
+    session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));
+    city = cities.create(1, 1, null, null, null, null, null).cityId();
+    token = locks.acquire(city, 1, UUID.randomUUID(), session).leaseToken();
+    version = drafts.find(city, 1, token, session).version();
+    input = (ObjectNode) json.readTree("""
+        {"nameKo":"교토","nameEn":"Kyoto","coordinates":{"latitude":35,"longitude":135},
+         "tagline":null,"tagIds":[],"photos":[],"contentItems":[],"safetyDraft":null}
+        """);
+    var item = (ObjectNode) json.readTree(safety ? """
+        {"kind":"LOCAL_CAUTION","assessment":"CAUTION","officialLevel":null,
+         "scopeType":"CITY","originalScopeText":"교토","cityCoverage":"WHOLE_CITY",
+         "cityScopeNote":"전역","title":"제목","body":"본문","displayOrder":1,
+         "effectiveFrom":null,"effectiveUntil":null}
+        """ : """
+        {"id":null,"kind":"EXPERIENCE","title":"제목","body":"본문","displayOrder":1,"isSelected":true}
+        """);
+    var links = item.putArray("sources");
+    for (int i = 0; i < size; i++) {
+      String id = sources.create("https://example.org/" + city + "/" + i, "자료", null).id();
+      links.addObject().put("sourceDocumentId", id).put("evidenceNote", "근거").put("reviewAction", "CONFIRM");
+    }
+    if (safety) input.putObject("safetyDraft").put("reviewState", "PARTIAL").putArray("items").add(item);
+    else input.putArray("contentItems").add(item);
+    var first = save();
+    if (!safety) item.set("id", first.at("/contentItems/0/id"));
+    for (var link : links) ((ObjectNode) link).put("reviewAction", "KEEP");
+  }
+
+  private tools.jackson.databind.JsonNode save() {
+    var saved = drafts.replace(city, 1, token, version, input, session);
+    version = saved.version();
+    return saved.value();
+  }
+
+  // 격리 컨테이너의 앱 계정이 실행한 최상위 SQL만 세며 통계 조회 자체는 제외한다.
+  private record Totals(long calls, long reads, long sourceReads, long sourceWrites) {}
+  private Totals totals() {
+    return jdbc.sql("""
+        SELECT coalesce(sum(calls),0), coalesce(sum(calls) FILTER (WHERE query ILIKE 'SELECT%'),0),
+               coalesce(sum(calls) FILTER (WHERE query ILIKE 'SELECT%FROM source_document%'
+                 OR query ILIKE 'SELECT%FROM safety_item %JOIN safety_source %'),0),
+               coalesce(sum(calls) FILTER (WHERE query ILIKE 'INSERT INTO content_source%'
+                 OR query ILIKE 'INSERT INTO safety_source%'),0)
+        FROM public.pg_stat_statements
+        WHERE userid=current_user::regrole AND toplevel AND query NOT ILIKE '%pg_stat_statements%'
+          AND query ~* '^(SELECT|INSERT|UPDATE|DELETE|SET CONSTRAINTS)'
+        """).query((rs, n) -> new Totals(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4))).single();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"false,1", "false,10", "false,100", "true,1", "true,10", "true,100"})
+  void measuresRepeatedDraftSave(boolean safety, int size) throws Exception {
+    boolean profile = Boolean.getBoolean("tripee.draftProfile");
+    prepare(safety, size);
+    String pointer = safety ? "/safetyDraft/items/0/sources" : "/contentItems/0/sources";
+    var original = save().at(pointer);
+    assertThat(original.size()).isEqualTo(size);
+    assertThat(original.get(0).get("checkedAt").isNull()).isFalse();
+    if (profile) for (int i = 0; i < 4; i++) save();
+    long[] durations = new long[profile ? 20 : 1];
+    var before = totals();
+    for (int i = 0; i < durations.length; i++) {
+      long start = System.nanoTime();
+      var saved = save();
+      durations[i] = System.nanoTime() - start;
+      assertThat(saved.at(pointer)).isEqualTo(original);
+    }
+    var after = totals();
+    Arrays.sort(durations);
+    double calls = (after.calls - before.calls) / (double) durations.length;
+    double reads = (after.reads - before.reads) / (double) durations.length;
+    if (profile) {
+      double[] waits = new double[5];
+      for (int i = 0; i < waits.length; i++) waits[i] = concurrentWait();
+      Arrays.sort(waits);
+      System.out.printf(Locale.ROOT, "DRAFT-PROFILE %s %d SQL=%.1f reads=%.1f median=%.2f p95=%.2f wait=%.2f ms%n",
+          safety ? "safety" : "content", size, calls, reads,
+          (durations[9] + durations[10]) / 2e6, durations[18] / 1e6, waits[2]);
+    }
+    locks.releaseSession(session);
+    // 전체 통계에는 트리거 등도 포함되므로 출처의 조회·삽입 횟수를 별도로 검증한다.
+    assertThat(after.sourceReads - before.sourceReads).isEqualTo((safety ? 2L : 1L) * durations.length);
+    assertThat(after.sourceWrites - before.sourceWrites).isEqualTo(durations.length);
+  }
+
+  // 같은 도시에서 두 번째 연결이 잠금을 대기 중임을 확인한 뒤 저장한다.
+  // 커밋 직전 PostgreSQL이 기록한 대기 시작 시각을 기준으로 경과 시간을 측정한다.
+  private double concurrentWait() throws Exception {
+    try (var pool = Executors.newSingleThreadExecutor()) {
+      var result = transactions.execute(status -> {
+        rows.lockCity(city);
+        var contender = pool.submit(() -> rows.lockCity(city));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (waitMillis() == null) {
+          if (System.nanoTime() > deadline) throw new AssertionError("대기 연결을 확인할 수 없습니다.");
+          java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+        }
+        save();
+        return new WaitResult(contender, waitMillis());
+      });
+      result.contender().get(5, TimeUnit.SECONDS);
+      return result.millis();
+    }
+  }
+
+  private record WaitResult(java.util.concurrent.Future<?> contender, double millis) {}
+
+  private Double waitMillis() {
+    return jdbc.sql("""
+        SELECT extract(epoch FROM clock_timestamp() - waitstart) * 1000 FROM pg_locks
+        WHERE NOT granted AND waitstart IS NOT NULL AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        """).query(Double.class).optional().orElse(null);
+  }
+}

@@ -87,6 +87,7 @@ tasks.register('postgresContainerTest', Test) {
   classpath = sourceSets.test.runtimeClasspath
   useJUnitPlatform { includeTags 'postgres' }
   systemProperty 'tripee.testcontainers', 'true'
+  systemProperty 'tripee.draftProfile', providers.gradleProperty('draftProfile').getOrElse('false')
   systemProperty 'tripee.contract.responses', layout.buildDirectory.file('contract/responses.jsonl').get().asFile.absolutePath
   doFirst {
     def output = layout.buildDirectory.file('contract/responses.jsonl').get().asFile

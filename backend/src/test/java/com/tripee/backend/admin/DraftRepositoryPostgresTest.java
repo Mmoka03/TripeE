@@ -6,13 +6,16 @@ import com.tripee.backend.repository.admin.AdminCityRepository;
 import com.tripee.backend.repository.admin.DraftRepository;
 import com.tripee.backend.repository.admin.SafetyRepository;
 import com.tripee.backend.repository.admin.SourceRepository;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.Tag;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import static org.assertj.core.api.Assertions.*;
@@ -25,6 +28,7 @@ import static org.assertj.core.api.Assertions.*;
 @Transactional
 class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Autowired AdminCityRepository cities;
+  @Autowired JdbcClient jdbc;
   @Autowired DraftRepository drafts;
   @Autowired SafetyRepository safety;
   @Autowired SourceRepository sources;
@@ -42,6 +46,72 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   private String checkedAt(tools.jackson.databind.JsonNode data) {
     return data.at("/items/0/sources/0/checkedAt").asString();
+  }
+
+  @Test
+  void draftSaveAndSafetyReviewEachRecordExactlyOneBeforeAndAfterSnapshot() {
+    var ids = cities.create(1, 1, null, null, null, null, null);
+    long city = ids.cityId();
+    var original = drafts.find(city).orElseThrow();
+    var input = json.readTree("""
+        {"nameKo":"교토","nameEn":null,"coordinates":null,"tagline":null,
+         "tagIds":[],"photos":[],"contentItems":[],"safetyDraft":null}
+        """);
+    drafts.replace(city, 1, original, input);
+    var saved = drafts.find(city).orElseThrow();
+    drafts.reviewSafety(city, 2, saved, json.readTree("""
+        {"reviewState":"UNVERIFIED","items":[]}
+        """), null);
+    var reviewed = drafts.find(city).orElseThrow();
+    assertThat(saved.get("editVersion").asString()).isEqualTo("1");
+    assertThat(reviewed.get("editVersion").asString()).isEqualTo("2");
+
+    record Update(long actor, long revision, JsonNode before, JsonNode after) {}
+    var events = jdbc.sql("""
+        SELECT actor_id, revision_ref_id, before_data, after_data
+        FROM audit_event WHERE city_ref_id = :city AND action = 'UPDATE_DRAFT' ORDER BY id
+        """).param("city", city).query((row, n) -> new Update(
+            row.getLong("actor_id"), row.getLong("revision_ref_id"),
+            json.readTree(row.getString("before_data")), json.readTree(row.getString("after_data")))).list();
+    assertThat(events).containsExactly(
+        new Update(1, ids.draftRevisionId(), original, saved),
+        new Update(2, ids.draftRevisionId(), saved, reviewed));
+  }
+
+  @Test
+  void copyingPublishedContentPreservesSourceReviewAndDoesNotReuseDiscardedNumber() {
+    var ids = cities.create(1, 1, "교토", "Kyoto", "여행", BigDecimal.ONE, BigDecimal.ONE);
+    long city = ids.cityId();
+    String source = sources.create("https://example.org/copy", "출처", null).id();
+    var input = json.readTree("""
+        {"nameKo":"교토","nameEn":"Kyoto","coordinates":{"latitude":1,"longitude":1},"tagline":"여행",
+         "tagIds":["1"],"photos":[],"contentItems":[{"id":null,"kind":"EXPERIENCE","title":"경험",
+         "body":"본문","displayOrder":1,"isSelected":true,"sources":[{"sourceDocumentId":"%s",
+         "evidenceNote":"근거","reviewAction":"CONFIRM"}]}],"safetyDraft":null}
+        """.formatted(source));
+    drafts.replace(city, 1, drafts.find(city).orElseThrow(), input);
+    var published = drafts.find(city).orElseThrow();
+    RepositoryFixtures.publish(jdbc, city, ids.draftRevisionId());
+
+    drafts.create(city, 2);
+    var first = drafts.find(city).orElseThrow();
+    assertThat(first.at("/contentItems/0/id")).isNotEqualTo(published.at("/contentItems/0/id"));
+    assertThat(first.at("/contentItems/0/sources")).isEqualTo(published.at("/contentItems/0/sources"));
+    assertThat(first.get("tagIds")).isEqualTo(published.get("tagIds"));
+    drafts.discard(city, 2, first);
+    drafts.create(city, 2);
+    var next = drafts.find(city).orElseThrow();
+    assertThat(next.get("revisionNo").asInt()).isGreaterThan(first.get("revisionNo").asInt());
+    assertThat(next.at("/contentItems/0/sources")).isEqualTo(published.at("/contentItems/0/sources"));
+  }
+
+  @Test
+  void currentSafetyDistinguishesMissingCityAndMissingPublication() {
+    assertThat(safety.current(Long.MAX_VALUE)).isEmpty();
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
+    assertThat(safety.current(city).orElseThrow()).isEqualTo(json.readTree("""
+        {"revisionId":null,"reviewState":"UNVERIFIED","publishedAt":null,"publishedBy":null,"items":[]}
+        """));
   }
 
   @Test
@@ -116,5 +186,17 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     evidence.put("reviewAction", "CONFIRM");
     drafts.replace(city, 1, changed, input);
     assertThat(drafts.find(city).orElseThrow().at("/contentItems/0/sources/0/checkedAt").isNull()).isFalse();
+  }
+
+  @Test
+  void ambiguousLegacyEvidenceNeedsConfirmationEvenIfOnlyOneCopyWasChecked() {
+    long city = cities.create(1, 1, null, null, null, null, null).cityId();
+    String id = sources.create("https://example.org/legacy", "자료", null).id();
+    var legacy = safetyInput(id, "CONFIRM", "동일");
+    var items = (tools.jackson.databind.node.ArrayNode) legacy.get("items");
+    items.add(((ObjectNode) safetyInput(id, "KEEP", "동일").at("/items/0")).put("displayOrder", 2));
+    long old = drafts.createPublishedSafety(city, 1, null, legacy);
+    drafts.createPublishedSafety(city, 1, old, safetyInput(id, "KEEP", "동일"));
+    assertThat(safety.current(city).orElseThrow().at("/items/0/sources/0/checkedAt").isNull()).isTrue();
   }
 }

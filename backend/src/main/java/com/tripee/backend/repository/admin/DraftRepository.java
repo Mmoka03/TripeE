@@ -1,13 +1,18 @@
 package com.tripee.backend.repository.admin;
 
+import com.tripee.backend.common.exception.ApiException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.sql.Types;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import com.tripee.backend.common.exception.ApiException;
-import org.springframework.http.HttpStatus;
 
 @Repository
 @Profile("postgres")
@@ -19,15 +24,15 @@ public class DraftRepository {
   private final ObjectMapper json;
   private final String draftDetailSql;
 
-  public DraftRepository(JdbcClient jdbc, ObjectMapper json, DraftSafetyStore safetyStore, DraftPublicationStore publications, DraftContentStore contents,
-      @org.springframework.beans.factory.annotation.Value("classpath:sql/draft-detail.sql")
-      org.springframework.core.io.Resource sql) throws java.io.IOException {
+  public DraftRepository(JdbcClient jdbc, ObjectMapper json, DraftSafetyStore safetyStore,
+      DraftPublicationStore publications, DraftContentStore contents,
+      @Value("classpath:sql/draft-detail.sql") Resource sql) throws IOException {
     this.jdbc = jdbc;
     this.safetyStore = safetyStore;
     this.contents = contents;
     this.publications = publications;
     this.json = json;
-    this.draftDetailSql = sql.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    this.draftDetailSql = sql.getContentAsString(StandardCharsets.UTF_8);
   }
 
   public Optional<JsonNode> find(long cityId) {
@@ -35,19 +40,34 @@ public class DraftRepository {
   }
 
   public void create(long cityId, long actorId) {
-    var city = jdbc.sql("""
-        SELECT published_revision_id, draft_revision_id, published_safety_revision_id
-        FROM city WHERE id=:cityId
-        """).param("cityId", cityId).query((r, n) -> new CityPointers(
-            r.getObject("published_revision_id", Long.class), r.getObject("draft_revision_id", Long.class),
-            r.getObject("published_safety_revision_id", Long.class))).single();
+    CityPointers city = findCityPointers(cityId);
     if (city.draft() != null) {
       throw new ApiException(HttpStatus.CONFLICT, "DRAFT_ALREADY_EXISTS", "이미 초안이 있습니다.");
     }
     if (city.published() == null) {
       throw new ApiException(HttpStatus.CONFLICT, "DRAFT_NOT_AVAILABLE", "복사할 공개본이 없습니다.");
     }
-    long revision = jdbc.sql("""
+
+    long draftRevisionId = insertDraftFromPublished(cityId, actorId, city);
+    copyTagsAndPhotos(city.published(), draftRevisionId);
+    copyContentWithSources(city.published(), draftRevisionId);
+    jdbc.sql("UPDATE city SET draft_revision_id=:revision WHERE id=:cityId")
+        .param("revision", draftRevisionId).param("cityId", cityId).update();
+    recordDraftCreation(cityId, actorId, draftRevisionId);
+  }
+
+  private CityPointers findCityPointers(long cityId) {
+    return jdbc.sql("""
+        SELECT published_revision_id, draft_revision_id, published_safety_revision_id
+        FROM city WHERE id=:cityId
+        """).param("cityId", cityId).query((r, n) -> new CityPointers(
+            r.getObject("published_revision_id", Long.class), r.getObject("draft_revision_id", Long.class),
+            r.getObject("published_safety_revision_id", Long.class))).single();
+  }
+
+  private long insertDraftFromPublished(long cityId, long actorId, CityPointers city) {
+    // 폐기된 초안의 번호도 재사용하지 않도록 감사 이력과 현재 버전의 최댓값을 함께 확인함.
+    return jdbc.sql("""
         INSERT INTO city_revision(city_id, revision_no, name_ko, name_en, latitude, longitude, tagline,
           base_safety_revision_id, created_by, updated_by)
         SELECT :cityId, GREATEST(COALESCE((SELECT max(revision_no) FROM city_revision WHERE city_id=:cityId),0),
@@ -55,35 +75,44 @@ public class DraftRepository {
             WHERE city_ref_id=:cityId AND after_data->>'revisionNo' ~ '^[0-9]+$'),0)) + 1,
           name_ko, name_en, latitude, longitude, tagline, :safety, :actor, :actor
         FROM city_revision WHERE id=:published RETURNING id
-        """).param("cityId", cityId).param("safety", city.safety(), java.sql.Types.BIGINT)
+        """).param("cityId", cityId).param("safety", city.safety(), Types.BIGINT)
         .param("actor", actorId).param("published", city.published()).query(Long.class).single();
-    jdbc.sql("INSERT INTO revision_tag SELECT :newId, tag_id FROM revision_tag WHERE revision_id=:oldId")
-        .param("newId", revision).param("oldId", city.published()).update();
+  }
+
+  private void copyTagsAndPhotos(long publishedRevisionId, long draftRevisionId) {
+    jdbc.sql("""
+        INSERT INTO revision_tag(revision_id, tag_id)
+        SELECT :draft, tag_id FROM revision_tag WHERE revision_id=:published
+        """).param("draft", draftRevisionId).param("published", publishedRevisionId).update();
     jdbc.sql("""
         INSERT INTO revision_photo(revision_id, photo_asset_id, display_order, alt_text, caption)
-        SELECT :newId, photo_asset_id, display_order, alt_text, caption FROM revision_photo WHERE revision_id=:oldId
-        """).param("newId", revision).param("oldId", city.published()).update();
-    var ids = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:oldId ORDER BY id")
-        .param("oldId", city.published()).query(Long.class).list();
-    for (long oldId : ids) {
-      long newId = jdbc.sql("""
+        SELECT :draft, photo_asset_id, display_order, alt_text, caption FROM revision_photo WHERE revision_id=:published
+        """).param("draft", draftRevisionId).param("published", publishedRevisionId).update();
+  }
+
+  private void copyContentWithSources(long publishedRevisionId, long draftRevisionId) {
+    var sourceItemIds = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:published ORDER BY id")
+        .param("published", publishedRevisionId).query(Long.class).list();
+    for (long sourceItemId : sourceItemIds) {
+      long copiedItemId = jdbc.sql("""
           INSERT INTO content_item(revision_id, kind, title, body, display_order, is_selected)
-          SELECT :revision, kind, title, body, display_order, is_selected FROM content_item WHERE id=:oldId
+          SELECT :revision, kind, title, body, display_order, is_selected FROM content_item WHERE id=:sourceItemId
           RETURNING id
-          """).param("revision", revision).param("oldId", oldId).query(Long.class).single();
+          """).param("revision", draftRevisionId).param("sourceItemId", sourceItemId).query(Long.class).single();
       jdbc.sql("""
           INSERT INTO content_source(content_item_id, source_document_id, evidence_note, checked_at, checked_by)
-          SELECT :newId, source_document_id, evidence_note, checked_at, checked_by
-          FROM content_source WHERE content_item_id=:oldId
-          """).param("newId", newId).param("oldId", oldId).update();
+          SELECT :copiedItemId, source_document_id, evidence_note, checked_at, checked_by
+          FROM content_source WHERE content_item_id=:sourceItemId
+          """).param("copiedItemId", copiedItemId).param("sourceItemId", sourceItemId).update();
     }
-    jdbc.sql("UPDATE city SET draft_revision_id=:revision WHERE id=:cityId")
-        .param("revision", revision).param("cityId", cityId).update();
+  }
+
+  private void recordDraftCreation(long cityId, long actorId, long draftRevisionId) {
     JsonNode snapshot = find(cityId).orElseThrow();
     jdbc.sql("""
         INSERT INTO audit_event(actor_id, city_ref_id, revision_ref_id, action, after_data)
         VALUES (:actor, :cityId, :revision, 'CREATE_DRAFT', CAST(:snapshot AS jsonb))
-        """).param("actor", actorId).param("cityId", cityId).param("revision", revision)
+        """).param("actor", actorId).param("cityId", cityId).param("revision", draftRevisionId)
         .param("snapshot", json.writeValueAsString(snapshot)).update();
   }
 
@@ -94,24 +123,23 @@ public class DraftRepository {
     }
     contents.replace(cityId, revision, actorId, before, input);
     if (!input.get("safetyDraft").isNull()) {
-      safetyStore.replaceSafety(cityId, revision, actorId, input.get("safetyDraft"));
+      try {
+        safetyStore.replaceSafety(cityId, revision, actorId, input.get("safetyDraft"));
+      } catch (ApiException ex) {
+        throw ex.withPathPrefix("/safetyDraft");
+      }
     }
     JsonNode coords = input.get("coordinates");
     jdbc.sql("""
         UPDATE city_revision SET name_ko=:ko,name_en=:en,tagline=:tagline,latitude=:latitude,longitude=:longitude,
           edit_version=edit_version+1,updated_at=CURRENT_TIMESTAMP,updated_by=:actor WHERE id=:revision
-        """).param("ko", nullable(input.get("nameKo")), java.sql.Types.VARCHAR)
-        .param("en", nullable(input.get("nameEn")), java.sql.Types.VARCHAR)
-        .param("tagline", nullable(input.get("tagline")), java.sql.Types.VARCHAR)
-        .param("latitude", coords.isNull() ? null : coords.get("latitude").decimalValue(), java.sql.Types.NUMERIC)
-        .param("longitude", coords.isNull() ? null : coords.get("longitude").decimalValue(), java.sql.Types.NUMERIC)
+        """).param("ko", nullable(input.get("nameKo")), Types.VARCHAR)
+        .param("en", nullable(input.get("nameEn")), Types.VARCHAR)
+        .param("tagline", nullable(input.get("tagline")), Types.VARCHAR)
+        .param("latitude", coords.isNull() ? null : coords.get("latitude").decimalValue(), Types.NUMERIC)
+        .param("longitude", coords.isNull() ? null : coords.get("longitude").decimalValue(), Types.NUMERIC)
         .param("actor", actorId).param("revision", revision).update();
-    JsonNode after = find(cityId).orElseThrow();
-    jdbc.sql("""
-        INSERT INTO audit_event(actor_id,city_ref_id,revision_ref_id,action,before_data,after_data)
-        VALUES (:actor,:city,:revision,'UPDATE_DRAFT',CAST(:before AS jsonb),CAST(:after AS jsonb))
-        """).param("actor", actorId).param("city", cityId).param("revision", revision)
-        .param("before", json.writeValueAsString(before)).param("after", json.writeValueAsString(after)).update();
+    recordDraftUpdate(cityId, actorId, revision, before);
   }
 
   public long createPublishedSafety(long cityId, long actorId, Long previousRevision, JsonNode input) {
@@ -125,23 +153,31 @@ public class DraftRepository {
   public void reviewSafety(long cityId, long actorId, JsonNode before, JsonNode safety, Long reviewedId) {
     long revision = Long.parseLong(before.get("revisionId").asString());
     jdbc.sql("UPDATE city_revision SET base_safety_revision_id=:base WHERE id=:revision")
-        .param("base", reviewedId, java.sql.Types.BIGINT).param("revision", revision).update();
+        .param("base", reviewedId, Types.BIGINT).param("revision", revision).update();
     JsonNode existing = before.get("safetyDraft");
     if (!existing.isNull()) {
       jdbc.sql("UPDATE safety_revision SET base_revision_id=:base WHERE id=:id AND published_at IS NULL")
-          .param("base", reviewedId, java.sql.Types.BIGINT)
+          .param("base", reviewedId, Types.BIGINT)
           .param("id", Long.parseLong(existing.get("revisionId").asString())).update();
     }
-    safetyStore.replaceSafety(cityId, revision, actorId, safety);
+    try {
+      safetyStore.replaceSafety(cityId, revision, actorId, safety);
+    } catch (ApiException ex) {
+      throw ex.withPathPrefix("/safety");
+    }
     jdbc.sql("""
         UPDATE city_revision SET edit_version=edit_version+1,updated_at=CURRENT_TIMESTAMP,updated_by=:actor
         WHERE id=:revision
         """).param("actor", actorId).param("revision", revision).update();
+    recordDraftUpdate(cityId, actorId, revision, before);
+  }
+
+  private void recordDraftUpdate(long cityId, long actorId, long revisionId, JsonNode before) {
     JsonNode after = find(cityId).orElseThrow();
     jdbc.sql("""
-        INSERT INTO audit_event(actor_id,city_ref_id,revision_ref_id,action,before_data,after_data)
-        VALUES (:actor,:city,:revision,'UPDATE_DRAFT',CAST(:before AS jsonb),CAST(:after AS jsonb))
-        """).param("actor", actorId).param("city", cityId).param("revision", revision)
+        INSERT INTO audit_event(actor_id, city_ref_id, revision_ref_id, action, before_data, after_data)
+        VALUES (:actor, :city, :revision, 'UPDATE_DRAFT', CAST(:before AS jsonb), CAST(:after AS jsonb))
+        """).param("actor", actorId).param("city", cityId).param("revision", revisionId)
         .param("before", json.writeValueAsString(before)).param("after", json.writeValueAsString(after)).update();
   }
 
