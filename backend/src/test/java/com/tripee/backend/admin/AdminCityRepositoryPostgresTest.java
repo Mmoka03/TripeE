@@ -47,12 +47,12 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void filtersAndPaginatesCitiesByVisibilityAndLiteralSearch() {
-    long first = cities.create(1, 1, "테스트 교토", "Test Kyoto", "여행", BigDecimal.valueOf(35), BigDecimal.valueOf(135)).cityId();
+    long first = cities.create(1, 1, "테스트 교토", "Test Kyoto Pagination", "여행", BigDecimal.valueOf(35), BigDecimal.valueOf(135)).cityId();
     long second = cities.create(1, 1, "테스트 오사카", "Test Osaka", "여행", BigDecimal.valueOf(34), BigDecimal.valueOf(135)).cityId();
     assertThat(cities.list(null, "HIDDEN", "테스트", 1)).extracting(City::id)
         .containsExactly(Long.toString(second), Long.toString(first));
     assertThat(cities.list(second, "HIDDEN", "테스트", 1)).extracting(City::id).containsExactly(Long.toString(first));
-    assertThat(cities.list(null, "HIDDEN", "kyoto", 10)).extracting(City::id).containsExactly(Long.toString(first));
+    assertThat(cities.list(null, "HIDDEN", "kyoto pagination", 10)).extracting(City::id).containsExactly(Long.toString(first));
     assertThat(cities.list(null, "PREPARING", "테스트", 10)).isEmpty();
     assertThat(cities.list(null, "HIDDEN", "%", 10)).isEmpty();
   }
@@ -65,9 +65,9 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void treatsSearchMetacharactersLiterallyAndIncludesCountriesWithNullNames() {
-    long literal = cities.create(1, 1, "퍼센트", "100%_\\ Kyoto", null, null, null).cityId();
+    long literal = cities.create(1, 1, "퍼센트", "100%_\\ Kyoto Literal", null, null, null).cityId();
     long blank = cities.create(1, 1, null, null, null, null, null).cityId();
-    for (String query : java.util.List.of("%", "_", "\\", "100%_\\", "kYoTo")) {
+    for (String query : java.util.List.of("%", "_", "\\", "100%_\\", "kYoTo LiTeRaL")) {
       assertThat(cities.list(null, "", query, 100)).extracting(City::id).containsExactly(Long.toString(literal));
     }
     assertThat(cities.list(null, "", "JAPAN", 100)).extracting(City::id)
