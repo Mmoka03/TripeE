@@ -1,0 +1,115 @@
+/* 지도와 같은 테마 색을 쓰고, 작은 아이콘의 실제 터치 영역은 44px로 유지함. */
+.app :is(.detail-navigation, .travel-card-cover) {
+  --nav-ink: var(--map-ink, #183c45);
+  --nav-muted: var(--map-muted, #526b70);
+  --nav-paper: var(--map-paper, #fcfaf5);
+  --nav-soft: var(--map-soft, #e9eeea);
+  --nav-line: var(--map-line, #b6c9c7);
+  --nav-focus: var(--map-accent, #a43e33);
+}
+
+.app .detail-navigation .return-to-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px 0 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nav-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 620;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.app .detail-navigation .group-count {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  color: var(--nav-muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.app .detail-navigation .close,
+.app .travel-card-cover .travel-card-close {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  isolation: isolate;
+  inline-size: 44px;
+  min-inline-size: 44px;
+  block-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--nav-ink);
+  cursor: pointer;
+}
+
+.app .detail-navigation .close {
+  position: relative;
+  margin-inline-start: auto;
+}
+
+.app .travel-card-cover .travel-card-close {
+  position: absolute;
+  inset: 6px 6px auto auto;
+  z-index: 2;
+}
+
+.app .detail-navigation .close::before,
+.app .travel-card-cover .travel-card-close::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  z-index: -1;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--nav-line) 66%, var(--nav-paper));
+  border-radius: 50%;
+  background: var(--nav-paper);
+}
+
+.app
+  :is(.detail-navigation, .travel-card-cover)
+  :is(.close, .travel-card-close, .return-to-group)
+  .icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+  .app .detail-navigation .return-to-group:hover,
+  .app .detail-navigation .close:hover::before,
+  .app .travel-card-cover .travel-card-close:hover::before {
+    background: var(--nav-soft);
+  }
+}
+
+.app
+  :is(.detail-navigation, .travel-card-cover)
+  :is(.close, .travel-card-close, .return-to-group):focus-visible {
+  outline: 2px solid var(--nav-focus);
+  outline-offset: -2px;
+}
+
+@media (max-height: 500px) {
+  .app .travel-card-cover .travel-card-close {
+    inset-block-start: 2px;
+  }
+}

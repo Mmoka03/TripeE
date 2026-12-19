@@ -1,15 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import MapView from './MapView';
 import Icon from './Icon';
+import { safetyPreviewConfig } from './cityGuide';
 import ClusterCard from './ClusterCard';
 import { mapThemes, getInitialTheme, themeVariables } from './mapThemes';
 import { cities as demoCities, countries, nearbyFixtures, worldCityFixtures } from './data';
 import CityDetail from './CityDetail';
-import { getJson, mapCity, mapSearchResult } from './publicApi';
+import { getJson, mapCity, mapSearchResult, onPublicMapReturn } from './publicApi';
 import './layout.css';
 import './travel-theme.css';
+import './panel-navigation.css';
 
 const demoMode = new URLSearchParams(window.location.search).get('demo') === '1';
+const safetyPreview = safetyPreviewConfig(
+  document.querySelector('meta[name="tripee-preview-kind"]')?.content,
+  document.querySelector('meta[name="tripee-safety-preview"]')?.content,
+);
 const RECENT_CITIES_KEY = demoMode ? 'tripee.recent-cities.v1' : 'tripee.recent-api-cities.v1';
 const EXPLORATION_KEY = demoMode ? 'tripee.exploration.v1' : 'tripee.api-exploration.v1';
 const demoKnownCities = [...demoCities, ...nearbyFixtures, ...worldCityFixtures];
@@ -23,6 +29,17 @@ function readRecentCities() {
   } catch {
     return [];
   }
+}
+
+function updateCityLink(id) {
+  if (demoMode) return;
+  const url = new URL(window.location.href);
+  const sameCity = id && url.searchParams.get('city') === id;
+  url.searchParams.delete('cityName');
+  if (id) url.searchParams.set('city', id);
+  else url.searchParams.delete('city');
+  if (!sameCity && url.hash === '#safety') url.hash = '';
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
 }
 
 function readExploration() {
@@ -40,6 +57,8 @@ export default function App() {
   const [apiCities, setApiCities] = useState([]);
   const [listState, setListState] = useState('loading');
   const [listRetry, setListRetry] = useState(0);
+  const listRequest = useRef(null);
+  const [detailRefresh, setDetailRefresh] = useState(0);
   const [notice, setNotice] = useState('');
   const [apiSearch, setApiSearch] = useState({ query: '', items: [], state: 'idle' });
   const cities = demoMode ? demoCities : apiCities;
@@ -78,52 +97,86 @@ export default function App() {
   const recentCities = recentIds
     .map((id) => shownCities.find((city) => city.id === id))
     .filter(Boolean);
-  const open = (city, fromGroup = false) => {
+  const open = (city, fromGroup = false, trigger = document.activeElement) => {
+    updateCityLink(city.id);
     setNotice('');
-    priorFocus.current = document.activeElement;
+    priorFocus.current = trigger;
     setSelected(city);
+    if (!demoMode) setDetailRefresh((version) => version + 1);
     setPhoto(0);
     if (!fromGroup) setGroup([]);
     setSearching(false);
     setSearchOpen(false);
     searchInput.current?.blur();
   };
+  function removeUnavailableCities(isUnavailable) {
+    setRecentIds((previous) =>
+      previous.some(isUnavailable) ? previous.filter((id) => !isUnavailable(id)) : previous,
+    );
+    setGroup((previous) =>
+      previous.some((city) => isUnavailable(city.id))
+        ? previous.filter((city) => !isUnavailable(city.id))
+        : previous,
+    );
+    if (selected && isUnavailable(selected.id)) {
+      setSelected(null);
+      updateCityLink(null);
+      setNotice('현재 공개된 도시 정보가 없어요. 다른 도시를 탐색해주세요.');
+      if (panel.current?.contains(document.activeElement))
+        searchToggle.current?.focus({ preventScroll: true });
+    }
+  }
+  function handleUnavailable(id) {
+    // 상세 404보다 먼저 시작된 목록 응답이 비공개 핀을 되살리지 않게 함.
+    listRequest.current?.abort();
+    setApiCities((previous) => previous.filter((city) => city.id !== id));
+    removeUnavailableCities((cityId) => cityId === id);
+    setListRetry((version) => version + 1);
+  }
+  const acceptList = useEffectEvent((loaded) => {
+    setApiCities(loaded);
+    setListState('ready');
+    const byId = new Map(loaded.map((city) => [city.id, city]));
+    removeUnavailableCities((id) => !byId.has(id));
+    if (selected && byId.has(selected.id)) {
+      setSelected(byId.get(selected.id));
+      setDetailRefresh((version) => version + 1);
+    }
+    if (restoredOnce.current) return;
+    restoredOnce.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const cityName = params.get('cityName');
+    const id = params.get('city') || restored.selected;
+    const city = cityName
+      ? loaded.find((c) => c.english === cityName || c.name === cityName)
+      : byId.get(id);
+    if (city) {
+      setSelected(city);
+      if (cityName || params.has('city'))
+        setNavigation({ ...city, type: 'city', serial: Date.now() });
+    } else if (cityName || params.has('city'))
+      setNotice('이 도시는 아직 공개된 정보가 없어요. 다른 도시를 탐색해주세요.');
+    if (!cityName && !params.has('city'))
+      setGroup(loaded.filter((c) => restored.group?.includes(c.id)));
+  });
   useEffect(() => {
     if (demoMode) return;
     const controller = new AbortController();
-    setListState('loading');
+    listRequest.current = controller;
+    if (!restoredOnce.current) setListState('loading');
     getJson('/cities', controller.signal)
       .then(({ items }) => {
-        if (controller.signal.aborted) return;
-        const loaded = items.map(mapCity);
-        setApiCities(loaded);
-        setListState('ready');
-        if (!restoredOnce.current) {
-          restoredOnce.current = true;
-          const params = new URLSearchParams(window.location.search);
-          const cityName = params.get('cityName');
-          const id = params.get('city') || restored.selected;
-          const city = cityName
-            ? loaded.find((c) => c.english === cityName || c.name === cityName)
-            : loaded.find((c) => c.id === id);
-          if (city) {
-            setSelected(city);
-            if (cityName || params.has('city'))
-              setNavigation({ ...city, type: 'city', serial: Date.now() });
-          } else if (cityName || params.has('city'))
-            setNotice('이 도시는 아직 공개된 정보가 없어요. 다른 도시를 탐색해주세요.');
-          if (!cityName && !params.has('city'))
-            setGroup(loaded.filter((c) => restored.group?.includes(c.id)));
-        }
+        if (!controller.signal.aborted) acceptList(items.map(mapCity));
       })
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          setApiCities([]);
-          setListState('error');
-        }
+      .catch(() => {
+        if (!controller.signal.aborted) setListState('error');
       });
     return () => controller.abort();
   }, [listRetry]);
+  useEffect(() => {
+    if (demoMode) return;
+    return onPublicMapReturn(() => setListRetry((version) => version + 1));
+  }, []);
   useEffect(() => {
     if (demoMode || !query.trim() || !searchOpen) return;
     const controller = new AbortController();
@@ -149,14 +202,10 @@ export default function App() {
     };
   }, [query, searchOpen, apiCities]);
   const close = () => {
+    updateCityLink(null);
+    setNotice('');
     const cityId = selected?.id;
     setSelected(null);
-    const target =
-      priorFocus.current?.isConnected && !priorFocus.current.closest('[inert]')
-        ? priorFocus.current
-        : searchOpen
-          ? searchInput.current
-          : searchToggle.current;
     if (group.length)
       requestAnimationFrame(() => {
         const row = [...(groupArea.current?.querySelectorAll('.cluster-option') || [])].find(
@@ -166,7 +215,21 @@ export default function App() {
           preventScroll: true,
         });
       });
-    else target?.focus?.({ preventScroll: true });
+    else
+      requestAnimationFrame(() => {
+        // 모바일 지도 조작은 상세를 닫아야 다시 노출되므로 DOM 갱신 후 포커스를 복원함.
+        const trigger = priorFocus.current;
+        const target =
+          trigger?.isConnected &&
+          trigger !== document.body &&
+          !trigger.closest('[inert]') &&
+          trigger.getClientRects().length
+            ? trigger
+            : searchOpen
+              ? searchInput.current
+              : searchToggle.current;
+        target?.focus?.({ preventScroll: true });
+      });
     setSearching(false);
   };
   const closeGroup = () => {
@@ -180,22 +243,28 @@ export default function App() {
     setSearching(false);
   };
   const openGroup = (items) => {
+    setNotice('');
     groupTrigger.current = document.activeElement;
     setSelected(null);
     setSearching(false);
     setSearchOpen(false);
+    updateCityLink(null);
     setGroup(items);
+    if (!demoMode) setListRetry((version) => version + 1);
   };
+  const selectedId = selected?.id;
+  function rememberCity(id) {
+    setRecentIds((previous) =>
+      previous[0] === id ? previous : [id, ...previous.filter((item) => item !== id)].slice(0, 3),
+    );
+  }
   useEffect(() => {
-    if (selected) {
-      // 검색·지도 핀·직접 링크 모두 상세를 연 시점에 최근 기록을 갱신함.
-      setRecentIds((previous) =>
-        [selected.id, ...previous.filter((id) => id !== selected.id)].slice(0, 3),
-      );
+    if (selectedId) {
+      if (demoMode) rememberCity(selectedId);
       closeButton.current?.focus();
       panel.current?.scrollTo(0, 0);
     }
-  }, [selected]);
+  }, [selectedId]);
   useEffect(() => {
     try {
       localStorage.setItem(RECENT_CITIES_KEY, JSON.stringify(recentIds));
@@ -279,15 +348,17 @@ export default function App() {
       )
     : [];
   const results = demoMode ? demoResults : apiSearch.query === query.trim() ? apiSearch.items : [];
-  const choose = (item) => {
+  const choose = (item, trigger = document.activeElement) => {
     setSearching(false);
     setSearchOpen(false);
     setQuery('');
     setGroup([]);
     setNavigation({ ...item, serial: Date.now() });
-    if (item.type === 'city') open(item);
+    if (item.type === 'city') open(item, false, trigger);
     else {
+      setNotice('');
       setSelected(null);
+      updateCityLink(null);
       searchToggle.current?.focus({ preventScroll: true });
     }
   };
@@ -307,6 +378,14 @@ export default function App() {
           {demoMode && <span className="preview-badge">디자인 시안</span>}
         </a>
         <span className="header-note">다음 여행, 도시에서 시작하세요.</span>
+        {safetyPreview.simulation && (!selected || demoMode) && (
+          <span className="guide-simulation-label">가상 시연</span>
+        )}
+        {safetyPreview.exampleUrl && !selected && (
+          <a className="guide-map-preview" href={safetyPreview.exampleUrl}>
+            가상 공지 예시 보기 <span aria-hidden="true">↗</span>
+          </a>
+        )}
         {demoMode && <span className="sample-label">샘플 콘텐츠</span>}
         <a className="journey-link" href="/design/index.html">
           소개 보기 ↗
@@ -478,7 +557,7 @@ export default function App() {
                       key={c.id}
                       title={c.name}
                       aria-pressed={selected?.id === c.id}
-                      onClick={() => choose({ ...c, type: 'city' })}
+                      onClick={(event) => choose({ ...c, type: 'city' }, event.currentTarget)}
                     >
                       <span>{c.name}</span>
                       <Icon name="arrow" />
@@ -515,7 +594,11 @@ export default function App() {
           )}
         </section>
         {selected && (
-          <aside className="detail" aria-label={`${selected.name} 도시 상세`} ref={panel}>
+          <aside
+            className={demoMode ? 'detail' : 'detail guide-panel'}
+            aria-label={`${selected.name} 도시 상세`}
+            ref={panel}
+          >
             <div className="detail-navigation">
               {group.length > 0 ? (
                 <button
@@ -526,7 +609,12 @@ export default function App() {
                   <Icon name="left" /> 도시 목록 <span className="group-count">{group.length}</span>
                 </button>
               ) : (
-                <span className="detail-navigation-label">도시 정보</span>
+                <span className="detail-navigation-label">
+                  {demoMode ? '도시 정보' : selected.country}
+                </span>
+              )}
+              {!demoMode && safetyPreview.simulation && (
+                <span className="guide-simulation-label">가상 공지 예시</span>
               )}
               <button
                 className="close icon-button"
@@ -537,20 +625,30 @@ export default function App() {
                 <Icon name="close" />
               </button>
             </div>
-            <div className="detail-heading">
-              <div>
-                <span className="eyebrow">
-                  {selected.country}
-                  {selected.testOnly ? ' · 배치 검수용 도시' : ''}
-                </span>
-                <h2>
-                  {selected.name}
-                  <span>{selected.english}</span>
-                </h2>
+            {demoMode && (
+              <div className="detail-heading">
+                <div>
+                  <span className="eyebrow">
+                    {selected.country}
+                    {selected.testOnly ? ' · 배치 검수용 도시' : ''}
+                  </span>
+                  <h2>
+                    {selected.name}
+                    <span>{selected.english}</span>
+                  </h2>
+                </div>
               </div>
-            </div>
+            )}
             {!demoMode ? (
-              <CityDetail key={selected.id} cityId={selected.id} />
+              <CityDetail
+                key={selected.id}
+                cityId={selected.id}
+                showCountry={group.length > 0}
+                preview={safetyPreview}
+                refresh={detailRefresh}
+                onAvailable={rememberCity}
+                onUnavailable={handleUnavailable}
+              />
             ) : mode === 'loading' ? (
               <div className="state-view" role="status">
                 <span className="plane">
