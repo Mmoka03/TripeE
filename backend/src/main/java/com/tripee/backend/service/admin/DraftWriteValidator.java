@@ -1,158 +1,227 @@
 package com.tripee.backend.service.admin;
 
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.model.admin.SafetyEvidence;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
-import org.springframework.http.HttpStatus;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 @Component
 public class DraftWriteValidator {
+  private static final Pattern EXCESS_PRECISION = Pattern.compile("[.][0-9]{7}");
   private static final Set<String> DRAFT_FIELDS =
       Set.of("nameKo", "nameEn", "coordinates", "tagline", "tagIds", "photos", "contentItems", "safetyDraft");
   private static final Set<String> CONTENT_KINDS =
       Set.of("EXPERIENCE", "CONSIDERATION", "VISIT_PERIOD", "ARRIVAL", "LOCAL_TRANSPORT");
 
   public void validate(JsonNode draft) {
-    objectFields(draft, DRAFT_FIELDS);
-    nullableText(draft.get("nameKo"), 150);
-    nullableText(draft.get("nameEn"), 150);
-    nullableText(draft.get("tagline"), 200);
+    objectFields(draft, DRAFT_FIELDS, "");
+    validateBasicInfo(draft);
+    validateTags(draft);
+    validatePhotos(draft);
+    validateContentItems(draft);
+    JsonNode safety = draft.get("safetyDraft");
+    if (!safety.isNull()) validateSafety(safety, "/safetyDraft");
+  }
+
+  private static void validateBasicInfo(JsonNode draft) {
+    nullableText(draft.get("nameKo"), 150, "/nameKo");
+    nullableText(draft.get("nameEn"), 150, "/nameEn");
+    nullableText(draft.get("tagline"), 200, "/tagline");
     coordinates(draft.get("coordinates"));
-    JsonNode tags = array(draft.get("tagIds"));
+  }
+
+  private static void validateTags(JsonNode draft) {
+    JsonNode tags = array(draft.get("tagIds"), "/tagIds");
     Set<Long> tagIds = new HashSet<>();
-    for (JsonNode tag : tags) {
-      if (!tagIds.add(id(tag))) invalid();
+    for (int i = 0; i < tags.size(); i++) {
+      if (!tagIds.add(id(tags.get(i), "/tagIds/" + i))) invalid("/tagIds/" + i, "태그가 중복됩니다.");
     }
-    JsonNode photos = array(draft.get("photos"));
+  }
+
+  private static void validatePhotos(JsonNode draft) {
+    JsonNode photos = array(draft.get("photos"), "/photos");
     Set<Long> assets = new HashSet<>();
     Set<Integer> photoOrder = new HashSet<>();
-    for (JsonNode photo : photos) {
-      objectFields(photo, Set.of("photoAssetId", "displayOrder", "altText", "caption"));
-      if (!assets.add(id(photo.get("photoAssetId"))) || !photoOrder.add(positiveInt(photo.get("displayOrder")))) invalid();
-      nullableText(photo.get("altText"), 500);
-      nullableText(photo.get("caption"), 1000);
+    for (int i = 0; i < photos.size(); i++) {
+      JsonNode photo = photos.get(i);
+      String path = "/photos/" + i;
+      objectFields(photo, Set.of("photoAssetId", "displayOrder", "altText", "caption"), path);
+      if (!assets.add(id(photo.get("photoAssetId"), path + "/photoAssetId")))
+        invalid(path + "/photoAssetId", "사진이 중복됩니다.");
+      if (!photoOrder.add(positiveInt(photo.get("displayOrder"), path + "/displayOrder")))
+        invalid(path + "/displayOrder", "표시 순서가 중복됩니다.");
+      nullableText(photo.get("altText"), 500, path + "/altText");
+      nullableText(photo.get("caption"), 1000, path + "/caption");
     }
-    JsonNode items = array(draft.get("contentItems"));
+  }
+
+  private static void validateContentItems(JsonNode draft) {
+    JsonNode items = array(draft.get("contentItems"), "/contentItems");
     Set<Long> itemIds = new HashSet<>();
     Set<String> itemOrder = new HashSet<>();
-    for (JsonNode item : items) {
-      objectFields(item, Set.of("id", "kind", "title", "body", "displayOrder", "isSelected", "sources"));
-      if (!item.get("id").isNull() && !itemIds.add(id(item.get("id")))) invalid();
-      String kind = text(item.get("kind"));
-      if (!CONTENT_KINDS.contains(kind) || !item.get("isSelected").isBoolean()) invalid();
-      if (!itemOrder.add(kind + ":" + positiveInt(item.get("displayOrder")))) invalid();
-      nullableText(item.get("title"), 200);
-      nullableText(item.get("body"), 3000);
-      sources(item.get("sources"));
+    for (int i = 0; i < items.size(); i++) {
+      JsonNode item = items.get(i);
+      String path = "/contentItems/" + i;
+      objectFields(item, Set.of("id", "kind", "title", "body", "displayOrder", "isSelected", "sources"), path);
+      if (!item.get("id").isNull() && !itemIds.add(id(item.get("id"), path + "/id")))
+        invalid(path + "/id", "콘텐츠 ID가 중복됩니다.");
+      String kind = text(item.get("kind"), path + "/kind");
+      if (!CONTENT_KINDS.contains(kind)) invalid(path + "/kind", "콘텐츠 종류를 확인해 주세요.");
+      if (!item.get("isSelected").isBoolean()) invalid(path + "/isSelected", "선정 여부를 확인해 주세요.");
+      if (!itemOrder.add(kind + ":" + positiveInt(item.get("displayOrder"), path + "/displayOrder")))
+        invalid(path + "/displayOrder", "같은 종류의 표시 순서가 중복됩니다.");
+      nullableText(item.get("title"), 200, path + "/title");
+      nullableText(item.get("body"), 3000, path + "/body");
+      sources(item.get("sources"), path + "/sources");
     }
-    JsonNode safety = draft.get("safetyDraft");
-    if (!safety.isNull()) validateSafety(safety);
   }
 
-  // 일반 초안 저장과 안전정보 독립 게시에서 같은 입력 규칙을 사용함.
+  // 일반 초안, 독립 게시, 재검토에서 요청 본문의 위치만 달리하고 같은 입력 규칙을 사용함.
   public void validateSafety(JsonNode safety) {
-    objectFields(safety, Set.of("reviewState", "items"));
-    if (!Set.of("UNVERIFIED", "PARTIAL", "CHECKED").contains(text(safety.get("reviewState")))) invalid();
+    validateSafety(safety, "");
+  }
+
+  public void validateSafety(JsonNode safety, String prefix) {
+    objectFields(safety, Set.of("reviewState", "items"), prefix);
+    if (!Set.of("UNVERIFIED", "PARTIAL", "CHECKED").contains(text(safety.get("reviewState"), prefix + "/reviewState")))
+      invalid(prefix + "/reviewState", "자료 검토 상태를 확인해 주세요.");
+    Set<SafetyEvidence> evidence = new HashSet<>();
     Set<Integer> safetyOrder = new HashSet<>();
-    for (JsonNode item : array(safety.get("items"))) {
+    JsonNode items = array(safety.get("items"), prefix + "/items");
+    for (int i = 0; i < items.size(); i++) {
+      JsonNode item = items.get(i);
+      String path = prefix + "/items/" + i;
       objectFields(item, Set.of("kind", "assessment", "officialLevel", "scopeType", "originalScopeText",
-          "cityCoverage", "cityScopeNote", "title", "body", "displayOrder", "effectiveFrom", "effectiveUntil", "sources"));
-      String kind = text(item.get("kind"));
-      String assessment = text(item.get("assessment"));
-      String level = item.get("officialLevel").isNull() ? null : text(item.get("officialLevel"));
-      if (!safetyOrder.add(positiveInt(item.get("displayOrder")))) invalid();
-      if (!(kind.equals("OFFICIAL_ADVISORY") && assessment.equals("ISSUED")
-                && level != null && Set.of("LEVEL_1", "LEVEL_2", "LEVEL_3", "LEVEL_4", "SPECIAL").contains(level))
-          && !(kind.equals("OFFICIAL_ADVISORY") && assessment.equals("NOT_ISSUED") && level == null)
-          && !(kind.equals("LOCAL_CAUTION") && assessment.equals("CAUTION") && level == null)) invalid();
-      nullableEnum(item.get("scopeType"), Set.of("COUNTRY_WIDE", "REGION", "CITY", "SPECIFIC_PLACE"));
-      nullableEnum(item.get("cityCoverage"), Set.of("WHOLE_CITY", "PART_OF_CITY"));
-      nullableText(item.get("originalScopeText"), 4000);
-      nullableText(item.get("cityScopeNote"), 4000);
-      nullableText(item.get("title"), 200);
-      nullableText(item.get("body"), 3000);
-      var from = instant(item.get("effectiveFrom"));
-      var until = instant(item.get("effectiveUntil"));
-      if (from != null && until != null && !until.isAfter(from)) invalid();
-      sources(item.get("sources"));
+          "cityCoverage", "cityScopeNote", "title", "body", "displayOrder", "effectiveFrom", "effectiveUntil", "sources"), path);
+      String kind = text(item.get("kind"), path + "/kind");
+      String assessment = text(item.get("assessment"), path + "/assessment");
+      String level = item.get("officialLevel").isNull() ? null : text(item.get("officialLevel"), path + "/officialLevel");
+      if (!safetyOrder.add(positiveInt(item.get("displayOrder"), path + "/displayOrder")))
+        invalid(path + "/displayOrder", "표시 순서가 중복됩니다.");
+      if (!Set.of("OFFICIAL_ADVISORY", "LOCAL_CAUTION").contains(kind)) invalid(path + "/kind", "항목 종류를 확인해 주세요.");
+      if (!(kind.equals("OFFICIAL_ADVISORY") && Set.of("ISSUED", "NOT_ISSUED").contains(assessment))
+          && !(kind.equals("LOCAL_CAUTION") && assessment.equals("CAUTION")))
+        invalid(path + "/assessment", "항목 종류에 맞는 발령 여부를 선택해 주세요.");
+      if (assessment.equals("ISSUED")
+          ? level == null || !Set.of("LEVEL_1", "LEVEL_2", "LEVEL_3", "LEVEL_4", "SPECIAL").contains(level)
+          : level != null) invalid(path + "/officialLevel", "발령 여부에 맞는 경보 단계를 확인해 주세요.");
+      nullableEnum(item.get("scopeType"), Set.of("COUNTRY_WIDE", "REGION", "CITY", "SPECIFIC_PLACE"), path + "/scopeType");
+      nullableEnum(item.get("cityCoverage"), Set.of("WHOLE_CITY", "PART_OF_CITY"), path + "/cityCoverage");
+      nullableText(item.get("originalScopeText"), 4000, path + "/originalScopeText");
+      nullableText(item.get("cityScopeNote"), 4000, path + "/cityScopeNote");
+      nullableText(item.get("title"), 200, path + "/title");
+      nullableText(item.get("body"), 3000, path + "/body");
+      var from = instant(item.get("effectiveFrom"), path + "/effectiveFrom");
+      var until = instant(item.get("effectiveUntil"), path + "/effectiveUntil");
+      if (from != null && until != null && !until.isAfter(from)) invalid(path + "/effectiveUntil", "종료 시각은 시작 시각보다 늦어야 합니다.");
+      var links = item.get("sources");
+      sources(links, path + "/sources");
+      for (int j = 0; j < links.size(); j++) {
+        JsonNode link = links.get(j);
+        if (!evidence.add(SafetyEvidence.from(item, link))) {
+          invalid(path + "/sources/" + j + "/sourceDocumentId", "같은 안전정보의 근거가 중복됩니다.");
+        }
+      }
     }
   }
 
-  private static void sources(JsonNode sourceList) {
+  private static void sources(JsonNode sourceList, String path) {
     Set<Long> ids = new HashSet<>();
-    for (JsonNode source : array(sourceList)) {
-      objectFields(source, Set.of("sourceDocumentId", "evidenceNote", "reviewAction"));
-      if (!ids.add(id(source.get("sourceDocumentId")))) invalid();
-      nullableText(source.get("evidenceNote"), 4000);
-      String action = text(source.get("reviewAction"));
-      if (!Set.of("KEEP", "CONFIRM").contains(action)
-          || (action.equals("CONFIRM") && source.get("evidenceNote").isNull())) invalid();
+    JsonNode sources = array(sourceList, path);
+    for (int i = 0; i < sources.size(); i++) {
+      JsonNode source = sources.get(i);
+      String entry = path + "/" + i;
+      objectFields(source, Set.of("sourceDocumentId", "evidenceNote", "reviewAction"), entry);
+      if (!ids.add(id(source.get("sourceDocumentId"), entry + "/sourceDocumentId")))
+        invalid(entry + "/sourceDocumentId", "출처가 중복됩니다.");
+      nullableText(source.get("evidenceNote"), 4000, entry + "/evidenceNote");
+      String action = text(source.get("reviewAction"), entry + "/reviewAction");
+      if (!Set.of("KEEP", "CONFIRM").contains(action)) invalid(entry + "/reviewAction", "검토 동작을 확인해 주세요.");
+      if (action.equals("CONFIRM") && source.get("evidenceNote").isNull()) invalid(entry + "/evidenceNote", "확인할 근거 메모가 필요합니다.");
     }
   }
 
   private static void coordinates(JsonNode coordinates) {
     if (coordinates.isNull()) return;
-    objectFields(coordinates, Set.of("latitude", "longitude"));
-    if (!coordinates.get("latitude").isNumber() || !coordinates.get("longitude").isNumber()) invalid();
-    var lat = coordinates.get("latitude").decimalValue();
-    var lon = coordinates.get("longitude").decimalValue();
-    if (lat.compareTo(java.math.BigDecimal.valueOf(-90)) < 0 || lat.compareTo(java.math.BigDecimal.valueOf(90)) > 0
-        || lon.compareTo(java.math.BigDecimal.valueOf(-180)) < 0 || lon.compareTo(java.math.BigDecimal.valueOf(180)) > 0) invalid();
+    objectFields(coordinates, Set.of("latitude", "longitude"), "/coordinates");
+    for (String field : List.of("latitude", "longitude")) {
+      JsonNode value = coordinates.get(field);
+      String path = "/coordinates/" + field;
+      if (!value.isNumber()) invalid(path, "좌표 숫자를 입력해 주세요.");
+      int max = field.equals("latitude") ? 90 : 180;
+      if (value.decimalValue().abs().compareTo(BigDecimal.valueOf(max)) > 0)
+        invalid(path, "좌표 범위를 확인해 주세요.");
+    }
   }
 
-  private static JsonNode array(JsonNode value) {
-    if (!value.isArray()) invalid();
+  private static JsonNode array(JsonNode value, String path) {
+    if (value == null || !value.isArray()) invalid(path, "배열을 입력해 주세요.");
     return value;
   }
 
-  private static void objectFields(JsonNode value, Set<String> fields) {
-    if (value == null || !value.isObject() || value.size() != fields.size() || fields.stream().anyMatch(field -> !value.has(field))) invalid();
+  private static void objectFields(JsonNode value, Set<String> fields, String path) {
+    if (value == null || !value.isObject()) invalid(path, "입력 항목을 확인해 주세요.");
+    for (String field : fields.stream().sorted().toList()) {
+      if (!value.has(field)) invalid(path + "/" + field, "필수 요청 항목이 누락되었습니다.");
+    }
+    for (String field : value.propertyNames().stream().sorted().toList()) {
+      if (!fields.contains(field)) invalid(path + "/" + field.replace("~", "~0").replace("/", "~1"), "지원하지 않는 입력 항목입니다.");
+    }
   }
 
-  private static long id(JsonNode value) {
-    String raw = text(value);
+  static long id(JsonNode value, String path) {
+    String raw = text(value, path);
     try {
-      if (!raw.matches("[1-9][0-9]{0,18}")) invalid();
+      if (!raw.matches("[1-9][0-9]{0,18}")) invalid(path, "ID 형식을 확인해 주세요.");
       return Long.parseLong(raw);
     } catch (NumberFormatException invalidId) {
-      invalid();
+      invalid(path, "ID 범위를 확인해 주세요.");
       return 0;
     }
   }
 
-  private static int positiveInt(JsonNode value) {
-    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.asInt() < 1) invalid();
+  private static int positiveInt(JsonNode value, String path) {
+    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.asInt() < 1) invalid(path, "1 이상의 정수 순서를 입력해 주세요.");
     return value.asInt();
   }
 
-  private static String text(JsonNode value) {
-    if (!value.isString()) invalid();
+  private static String text(JsonNode value, String path) {
+    if (!value.isString()) invalid(path, "문자열을 입력해 주세요.");
     return value.asString();
   }
 
-  private static void nullableText(JsonNode value, int max) {
+  private static void nullableText(JsonNode value, int max, String path) {
     if (value.isNull()) return;
-    String text = text(value);
-    if (text.isBlank() || text.codePointCount(0, text.length()) > max) invalid();
+    String text = text(value, path);
+    if (text.isBlank() || text.codePointCount(0, text.length()) > max) invalid(path, "공백이 아닌 " + max + "자 이하 문구를 입력해 주세요.");
   }
 
-  private static void nullableEnum(JsonNode value, Set<String> allowed) {
-    if (!value.isNull() && !allowed.contains(text(value))) invalid();
+  private static void nullableEnum(JsonNode value, Set<String> allowed, String path) {
+    if (!value.isNull() && !allowed.contains(text(value, path))) invalid(path, "허용된 항목을 선택해 주세요.");
   }
 
-  private static java.time.Instant instant(JsonNode value) {
+  private static Instant instant(JsonNode value, String path) {
     if (value.isNull()) return null;
+    String raw = text(value, path);
+    // DB에서 두 시각이 같은 마이크로초로 반올림되기 전에 원문의 자릿수를 확인한다.
+    if (EXCESS_PRECISION.matcher(raw).find()) invalid(path, "소수 초는 6자리까지 입력해 주세요.");
     try {
-      return java.time.OffsetDateTime.parse(text(value)).toInstant();
-    } catch (java.time.format.DateTimeParseException invalidTime) {
-      invalid();
+      return OffsetDateTime.parse(raw).toInstant();
+    } catch (DateTimeParseException invalidTime) {
+      invalid(path, "시간대가 포함된 시각을 입력해 주세요.");
       return null;
     }
   }
 
-  private static void invalid() {
-    throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "초안 입력을 확인해 주세요.");
+  private static void invalid(String path, String message) {
+    throw ApiException.validation(path, message);
   }
 }
