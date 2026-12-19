@@ -2,6 +2,7 @@ package com.tripee.backend;
 
 import java.nio.file.Path;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -28,15 +29,20 @@ public abstract class PostgresIntegrationTestBase {
         .withDatabaseName("tripee").withUsername("postgres").withPassword(UUID.randomUUID().toString());
     try {
       container.start();
-      container.copyFileToContainer(MountableFile.forHostPath(Path.of("db/schema.sql").toAbsolutePath()), "/tmp/schema.sql");
-      container.copyFileToContainer(MountableFile.forHostPath(Path.of("../infra/provision-backend.sql").toAbsolutePath()), "/tmp/provision.sql");
-      run(container, "psql", "-X", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/schema.sql");
-      try (var migrations = java.nio.file.Files.list(Path.of("db/migrations"))) {
-        for (var migration : migrations.filter(p -> p.toString().endsWith(".sql")).sorted().toList()) {
-          container.copyFileToContainer(MountableFile.forHostPath(migration.toAbsolutePath()), "/tmp/migration.sql");
-          run(container, "psql", "-X", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/migration.sql");
-        }
+      var flyway = Flyway.configure()
+          .dataSource(container.getJdbcUrl(), container.getUsername(), container.getPassword())
+          .schemas("tripee")
+          .locations("filesystem:" + Path.of("db/migrations").toAbsolutePath())
+          .validateMigrationNaming(true)
+          .placeholderReplacement(false)
+          .cleanDisabled(true)
+          .load();
+      flyway.migrate();
+      flyway.validate();
+      if (flyway.migrate().migrationsExecuted != 0) {
+        throw new IllegalStateException("Unexpected migrations on second run");
       }
+      container.copyFileToContainer(MountableFile.forHostPath(Path.of("../infra/provision-backend.sql").toAbsolutePath()), "/tmp/provision.sql");
       run(container, "env", "TRIPEE_DB_PASSWORD=" + APP_PASSWORD, "psql", "-X", "-U", "postgres", "-d", "tripee",
           "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "/tmp/provision.sql");
       run(container, "psql", "-X", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-c", """
