@@ -1,11 +1,7 @@
 package com.tripee.backend.controller.city;
 
-import com.tripee.backend.controller.city.*;
-import com.tripee.backend.service.city.*;
-import com.tripee.backend.repository.city.*;
-
-
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.service.city.CityDetailService;
 import java.util.regex.Pattern;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;

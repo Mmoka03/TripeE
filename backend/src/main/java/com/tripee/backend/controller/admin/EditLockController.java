@@ -1,7 +1,8 @@
 package com.tripee.backend.controller.admin;
 
-import com.tripee.backend.service.admin.EditLockService;
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.model.admin.CityId;
+import com.tripee.backend.service.admin.EditLockService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.UUID;
@@ -22,13 +23,13 @@ public class EditLockController {
 
   @GetMapping("/api/v1/admin/cities/{cityId}/edit-lock")
   public EditLockService.View view(@PathVariable String cityId) {
-    return locks.view(id(cityId));
+    return locks.view(CityId.parse(cityId));
   }
 
   @PostMapping("/api/v1/admin/cities/{cityId}/edit-lock")
   public ResponseEntity<EditLockService.Lease> acquire(@PathVariable String cityId, @RequestBody Acquire input,
                                                        Authentication auth, HttpServletRequest request) {
-    long city = id(cityId);
+    long city = CityId.parse(cityId);
     if (input.editorInstanceId() == null) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "편집 창 ID를 확인해 주세요.");
     }
@@ -39,23 +40,14 @@ public class EditLockController {
   @PostMapping("/api/v1/admin/cities/{cityId}/edit-lock/heartbeats")
   public EditLockService.Heartbeat heartbeat(@PathVariable String cityId,
       @RequestHeader("X-Edit-Lock-Token") String token, Authentication auth, HttpServletRequest request) {
-    return locks.heartbeat(id(cityId), Long.parseLong(auth.getName()), token, request.getSession(false));
+    return locks.heartbeat(CityId.parse(cityId), Long.parseLong(auth.getName()), token, request.getSession(false));
   }
 
   @DeleteMapping("/api/v1/admin/cities/{cityId}/edit-lock")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void release(@PathVariable String cityId, @RequestHeader("X-Edit-Lock-Token") String token,
                       Authentication auth, HttpServletRequest request) {
-    locks.release(id(cityId), Long.parseLong(auth.getName()), token, request.getSession(false));
-  }
-
-  private static long id(String value) {
-    try {
-      if (!value.matches("[1-9][0-9]{0,18}")) throw new NumberFormatException();
-      return Long.parseLong(value);
-    } catch (NumberFormatException invalid) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "도시 ID를 확인해 주세요.");
-    }
+    locks.release(CityId.parse(cityId), Long.parseLong(auth.getName()), token, request.getSession(false));
   }
 
   public record Acquire(UUID editorInstanceId) {}

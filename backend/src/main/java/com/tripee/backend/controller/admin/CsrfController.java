@@ -1,11 +1,5 @@
 package com.tripee.backend.controller.admin;
 
-import com.tripee.backend.controller.admin.*;
-import com.tripee.backend.service.admin.*;
-import com.tripee.backend.repository.admin.*;
-import com.tripee.backend.config.admin.*;
-
-
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;

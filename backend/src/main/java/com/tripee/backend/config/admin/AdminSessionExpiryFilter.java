@@ -1,11 +1,6 @@
 package com.tripee.backend.config.admin;
 
-import com.tripee.backend.controller.admin.*;
-import com.tripee.backend.service.admin.*;
-import com.tripee.backend.repository.admin.*;
-import com.tripee.backend.config.admin.*;
-
-
+import com.tripee.backend.service.admin.AdminSession;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

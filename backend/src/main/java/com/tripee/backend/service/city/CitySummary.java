@@ -1,9 +1,5 @@
 package com.tripee.backend.service.city;
 
-import com.tripee.backend.service.city.*;
-import com.tripee.backend.repository.city.*;
-
-
 import java.math.BigDecimal;
 
 public record CitySummary(String id, Country country, String nameKo, String nameEn,
