@@ -2,7 +2,6 @@ package com.tripee.backend.service.admin;
 
 import com.tripee.backend.repository.admin.AuditRepository;
 import com.tripee.backend.common.exception.ApiException;
-import java.util.Base64;
 import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -14,11 +13,11 @@ import tools.jackson.databind.ObjectMapper;
 @Profile("postgres")
 public class AuditService {
   private final AuditRepository audit;
-  private final ObjectMapper json;
+  private final CursorCodec cursors;
 
   public AuditService(AuditRepository audit, ObjectMapper json) {
     this.audit = audit;
-    this.json = json;
+    this.cursors = new CursorCodec(json);
   }
 
   public JsonNode find(String id) {
@@ -37,18 +36,19 @@ public class AuditService {
     Long before = null;
     if (cursor != null) {
       try {
-        Cursor c = json.readValue(Base64.getUrlDecoder().decode(cursor), Cursor.class);
-        if (!java.util.Objects.equals(c.cityRefId(), city) || c.before() <= 0) throw new IllegalArgumentException();
-        before = c.before();
+        Cursor decoded = cursors.decode(cursor, Cursor.class);
+        if (!java.util.Objects.equals(decoded.cityRefId(), city) || decoded.before() <= 0) throw new IllegalArgumentException();
+        before = decoded.before();
       } catch (RuntimeException invalid) {
         throw invalid();
       }
     }
     var results = audit.list(city, before, limit + 1);
-    boolean more = results.size() > limit;
-    var items = more ? results.subList(0, limit) : results;
-    String next = more ? Base64.getUrlEncoder().withoutPadding().encodeToString(
-        json.writeValueAsBytes(new Cursor(Long.parseLong(items.getLast().get("id").asString()), city))) : null;
+    boolean hasNext = results.size() > limit;
+    var items = hasNext ? results.subList(0, limit) : results;
+    String next = hasNext
+        ? cursors.encode(new Cursor(Long.parseLong(items.getLast().get("id").asString()), city))
+        : null;
     return new Page(items, next);
   }
 

@@ -1,20 +1,20 @@
 package com.tripee.backend.admin;
 
+import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.repository.admin.SourceRepository;
 import com.tripee.backend.service.admin.SourceService;
 import com.tripee.backend.service.admin.SourceServiceImpl;
-import com.tripee.backend.common.exception.ApiException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
 import tools.jackson.databind.json.JsonMapper;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 @Tag("service")
@@ -27,6 +27,16 @@ class SourceServiceTest {
   @ValueSource(strings = {"0", "01", "-1", "9223372036854775808"})
   void rejectsMalformedAndOverflowingIds(String id) {
     assertThatThrownBy(() -> service.find(id)).isInstanceOf(ApiException.class);
+    verifyNoInteractions(repository);
+  }
+
+  @Test
+  void reportsSchemeRelativeUrlAlongsideInvalidTitleAndPublisher() {
+    var input = json.createObjectNode().put("url", "//example.org/a").put("title", " ").put("publisher", " ");
+    assertThatThrownBy(() -> service.create(input)).isInstanceOfSatisfying(ApiException.class, error -> {
+      assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
+      assertThat(error.violations()).extracting(v -> v.path()).containsExactly("/url", "/title", "/publisher");
+    });
     verifyNoInteractions(repository);
   }
 
@@ -68,7 +78,11 @@ class SourceServiceTest {
     when(repository.list(3L, "자료", 2)).thenReturn(List.of(b));
     var first = service.list(null, 1, " 자료 ");
     assertThat(first.items()).containsExactly(a);
-    assertThat(service.list(first.nextCursor(), 1, "자료").items()).containsExactly(b);
+    // 이전에 발급한 커서와 호환되어야 함. {"before":3,"query":"자료"}
+    assertThat(first.nextCursor()).isEqualTo("eyJiZWZvcmUiOjMsInF1ZXJ5Ijoi7J6Q66OMIn0");
+    var last = service.list(first.nextCursor(), 1, "자료");
+    assertThat(last.items()).containsExactly(b);
+    assertThat(last.nextCursor()).isNull();
     assertThatThrownBy(() -> service.list(first.nextCursor(), 1, "다른 검색" )).isInstanceOf(ApiException.class);
     assertThatThrownBy(() -> service.list("invalid", 1, "자료")).isInstanceOf(ApiException.class);
     assertThatThrownBy(() -> service.list(null, 1, "가".repeat(101))).isInstanceOf(ApiException.class);
