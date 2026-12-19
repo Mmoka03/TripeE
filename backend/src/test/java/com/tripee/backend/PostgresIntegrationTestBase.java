@@ -21,7 +21,7 @@ public abstract class PostgresIntegrationTestBase {
     properties.add("spring.datasource.password", () -> APP_PASSWORD);
   }
 
-  private static synchronized PostgreSQLContainer database() {
+  static synchronized PostgreSQLContainer database() {
     if (database != null) return database;
     var container = new PostgreSQLContainer("postgres:18.6-trixie")
         .withDatabaseName("tripee").withUsername("postgres").withPassword(UUID.randomUUID().toString());

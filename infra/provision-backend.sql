@@ -20,13 +20,23 @@ SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tripee_backend') AS cre
     COMMENT ON ROLE tripee_backend IS 'TripeE local backend login';
 \endif
 
--- 공개 조회에 필요한 열을 허용함. 저장 키와 내부 근거 메모는 DB 권한에서도 제외함.
+-- 공개 조회와 관리자 작업에서 같은 앱 역할을 사용함.
+-- 저장 키와 근거 메모는 백엔드가 읽을 수 있으며 공개 응답을 구성할 때 제외함.
 GRANT USAGE ON SCHEMA tripee TO tripee_backend;
+
+-- 기존 개발 DB에도 사진 정리 대기열과 재시도 열을 추가함.
 CREATE TABLE IF NOT EXISTS tripee.photo_cleanup_job (
     storage_key varchar(512) PRIMARY KEY,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- 기존 대기 행을 보존하고 즉시 처리 가능하게 한다. NULL은 수동 점검 대상이다.
+ALTER TABLE tripee.photo_cleanup_job
+    ADD COLUMN IF NOT EXISTS failure_count integer NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
+    ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz DEFAULT CURRENT_TIMESTAMP;
 GRANT SELECT, INSERT, DELETE ON tripee.photo_cleanup_job TO tripee_backend;
+GRANT UPDATE (failure_count, next_attempt_at) ON tripee.photo_cleanup_job TO tripee_backend;
+
+-- 관리자 인증 및 편집 작업에 필요한 권한임.
 GRANT SELECT (id, login_id, display_name, password_hash, is_active)
     ON tripee.admin_account TO tripee_backend;
 GRANT SELECT ON tripee.city_revision, tripee.content_source, tripee.source_document,
@@ -35,7 +45,7 @@ GRANT SELECT (city_id, usage_note) ON tripee.photo_asset TO tripee_backend;
 GRANT SELECT (storage_key) ON tripee.photo_asset TO tripee_backend;
 GRANT INSERT ON tripee.photo_asset TO tripee_backend;
 -- 사진 소속 검증 트리거가 FOR KEY SHARE로 행을 잠글 수 있도록 함.
--- city_id 변경은 ck_stable_ownership 트리거에서 거부함.
+-- photo_stable_identity 트리거가 city_id 변경을 거부하고 ck_stable_ownership 이름으로 오류를 반환함.
 GRANT UPDATE (city_id) ON tripee.photo_asset TO tripee_backend;
 GRANT USAGE ON SEQUENCE tripee.photo_asset_id_seq TO tripee_backend;
 GRANT INSERT, UPDATE ON tripee.city, tripee.city_revision TO tripee_backend;
@@ -54,6 +64,8 @@ GRANT USAGE ON SEQUENCE tripee.revision_photo_id_seq, tripee.content_item_id_seq
 GRANT USAGE ON SEQUENCE tripee.city_id_seq, tripee.city_revision_id_seq, tripee.audit_event_id_seq TO tripee_backend;
 GRANT SELECT ON tripee.city, tripee.country, tripee.tag TO tripee_backend;
 GRANT SELECT, INSERT, UPDATE, DELETE ON tripee.city_edit_lock TO tripee_backend;
+
+-- 공개 조회용 열 목록임. 앞에서 부여한 테이블 단위 권한은 그대로 유지됨.
 GRANT SELECT (id, city_id, name_ko, name_en, latitude, longitude, tagline, published_at, edit_version)
     ON tripee.city_revision TO tripee_backend;
 GRANT SELECT ON tripee.revision_tag, tripee.content_item, tripee.safety_item TO tripee_backend;

@@ -6,7 +6,10 @@ SET LOCAL search_path = tripee, public;
 
 CREATE TABLE photo_cleanup_job (
     storage_key varchar(512) PRIMARY KEY,
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    failure_count integer NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
+    -- next_attempt_at이 NULL인 작업은 자동 재시도를 중지하고 수동 점검 대상으로 보존함.
+    next_attempt_at timestamptz DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE admin_account (

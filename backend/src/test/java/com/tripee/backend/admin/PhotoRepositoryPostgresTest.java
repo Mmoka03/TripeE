@@ -2,18 +2,23 @@ package com.tripee.backend.admin;
 
 import com.tripee.backend.PostgresIntegrationTestBase;
 import com.tripee.backend.repository.admin.AdminCityRepository;
-import com.tripee.backend.repository.admin.PhotoRepository;
 import com.tripee.backend.repository.admin.PhotoCleanupRepository;
+import com.tripee.backend.repository.admin.PhotoRepository;
+import com.tripee.backend.service.admin.PhotoCleanupService;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -94,5 +99,50 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(cleanup.pending()).hasSize(100).startsWith("pending-2.png").endsWith("pending-101.png");
     assertThat(jdbc.sql("select count(*) from photo_cleanup_job where storage_key='referenced.png'")
         .query(Integer.class).single()).isEqualTo(1);
+  }
+
+  @Test
+  void hundredFailuresDoNotBlockLaterFileAndRetriesAreDeferred(
+      @TempDir Path root) throws Exception {
+    jdbc.sql("""
+        INSERT INTO photo_cleanup_job(storage_key, created_at)
+        SELECT 'job' || n, current_timestamp + n * interval '1 second' FROM generate_series(1,101) n
+        """).update();
+    for (int n = 1; n <= 100; n++) {
+      var folder = Files.createDirectory(root.resolve("job" + n));
+      Files.createFile(folder.resolve("child"));
+    }
+    var last = Files.createFile(root.resolve("job101"));
+    var worker = new PhotoCleanupService(cleanup, root.toString());
+    worker.cleanup();
+    assertThat(last).exists();
+    assertThat(cleanup.pending()).containsExactly("job101");
+    worker.cleanup();
+    assertThat(last).doesNotExist();
+    assertThat(cleanup.pending()).isEmpty();
+    assertThat(jdbc.sql("""
+        SELECT count(*) FROM photo_cleanup_job WHERE failure_count=1 AND next_attempt_at > current_timestamp
+        """).query(Integer.class).single()).isEqualTo(100);
+    jdbc.sql("UPDATE photo_cleanup_job SET next_attempt_at=current_timestamp WHERE storage_key='job1'").update();
+    assertThat(cleanup.pending()).containsExactly("job1");
+    jdbc.sql("UPDATE photo_cleanup_job SET failure_count=7, next_attempt_at=current_timestamp WHERE storage_key='job2'").update();
+    worker.cleanup();
+    assertThat(jdbc.sql("""
+        SELECT failure_count=2 AND next_attempt_at >= current_timestamp + interval '2 minutes'
+        FROM photo_cleanup_job WHERE storage_key='job1'
+        """).query(Boolean.class).single()).isTrue();
+    assertThat(jdbc.sql("""
+        SELECT failure_count=8 AND next_attempt_at IS NULL FROM photo_cleanup_job WHERE storage_key='job2'
+        """).query(Boolean.class).single()).isTrue();
+  }
+
+  @Test
+  void unsafeKeysAreKeptForInspectionOutsideOfPendingBatch(
+      @TempDir Path root) {
+    jdbc.sql("INSERT INTO photo_cleanup_job(storage_key) VALUES ('../outside.png')").update();
+    new PhotoCleanupService(cleanup, root.toString()).cleanup();
+    assertThat(cleanup.pending()).isEmpty();
+    assertThat(jdbc.sql("SELECT next_attempt_at IS NULL FROM photo_cleanup_job WHERE storage_key='../outside.png'")
+        .query(Boolean.class).single()).isTrue();
   }
 }
