@@ -22,8 +22,8 @@ public class JpaPhotoRepository implements PhotoRepository {
   }
 
   @Override
-  public Optional<String> storageKey(long id, boolean administrator) {
-    return assets.accessibleStorageKey(id, administrator);
+  public Optional<String> storageKey(long id, boolean administrator, boolean large) {
+    return assets.accessibleStorageKey(id, administrator, large);
   }
 
   @Override @Transactional

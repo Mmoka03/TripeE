@@ -59,8 +59,10 @@ class DraftSafetyStore {
         boolean exists = jdbc.sql("SELECT EXISTS(SELECT 1 FROM source_document WHERE id=:id)")
             .param("id", sourceId).query(Boolean.class).single();
         if (!exists) throw invalid("안전정보 출처를 확인해 주세요.");
-        SafetySource previous = previousSafetySource(previousRevision, item, sourceId, source.get("evidenceNote"));
-        sources.add(new SafetySource(sourceId, nullable(source.get("evidenceNote")),
+        String note = nullable(source.get("evidenceNote"));
+        String excerpt = nullable(source.get("evidenceExcerpt"));
+        SafetyCheck previous = previousSafetyCheck(previousRevision, item, sourceId, note, excerpt);
+        sources.add(new SafetySource(sourceId, note, excerpt,
             source.get("reviewAction").asString().equals("CONFIRM"), previous.checkedAt(), previous.checkedBy()));
       }
       items.add(new SafetyInput(item, sources));
@@ -69,15 +71,25 @@ class DraftSafetyStore {
   }
 
   long createPublishedSafety(long cityId, long actorId, Long previousRevision, JsonNode input) {
-    var items = prepareSafety(previousRevision, input);
-    long safetyId = jdbc.sql("""
-        INSERT INTO safety_revision(city_id,base_revision_id,review_state,created_by,published_by,published_at)
-        VALUES (:city,:base,:state,:actor,:actor,CURRENT_TIMESTAMP) RETURNING id
-        """).param("city", cityId).param("base", previousRevision, java.sql.Types.BIGINT)
-        .param("state", input.get("reviewState").asString()).param("actor", actorId).query(Long.class).single();
-    insertSafetyItems(safetyId, actorId, items);
+    long safetyId = insertPublishedRevision(cityId, null, actorId, previousRevision, input);
     jdbc.sql("UPDATE city SET published_safety_revision_id=:safety WHERE id=:city")
         .param("safety", safetyId).param("city", cityId).update();
+    return safetyId;
+  }
+
+  long createPublishedCountrySafety(long countryId, long actorId, Long previousRevision, JsonNode input) {
+    return insertPublishedRevision(null, countryId, actorId, previousRevision, input);
+  }
+
+  private long insertPublishedRevision(Long cityId, Long countryId, long actorId, Long previousRevision, JsonNode input) {
+    var items = prepareSafety(previousRevision, input);
+    long safetyId = jdbc.sql("""
+        INSERT INTO safety_revision(city_id,country_id,base_revision_id,review_state,created_by,published_by,published_at)
+        VALUES (:city,:country,:base,:state,:actor,:actor,CURRENT_TIMESTAMP) RETURNING id
+        """).param("city", cityId, java.sql.Types.BIGINT).param("country", countryId, java.sql.Types.BIGINT)
+        .param("base", previousRevision, java.sql.Types.BIGINT)
+        .param("state", input.get("reviewState").asString()).param("actor", actorId).query(Long.class).single();
+    insertSafetyItems(safetyId, actorId, items);
     return safetyId;
   }
 
@@ -94,9 +106,10 @@ class DraftSafetyStore {
       JsonNode item = entry.item();
       long id = jdbc.sql("""
           INSERT INTO safety_item(safety_revision_id,kind,assessment,official_level,scope_type,original_scope_text,
-            city_coverage,city_scope_note,title,body,display_order,effective_from,effective_until)
+            city_coverage,city_scope_note,title,body,display_order,effective_from,effective_until,
+            reliability_status,conflict_summary,exception_reason)
           VALUES (:revision,:kind,:assessment,:level,:scope,:original,:coverage,:scopeNote,:title,:body,:position,
-            CAST(:effectiveFrom AS timestamptz),CAST(:effectiveUntil AS timestamptz)) RETURNING id
+            CAST(:effectiveFrom AS timestamptz),CAST(:effectiveUntil AS timestamptz),:status,:conflict,:reason) RETURNING id
           """).param("revision", safetyId).param("kind", item.get("kind").asString())
           .param("assessment", item.get("assessment").asString())
           .param("level", nullable(item.get("officialLevel")), java.sql.Types.VARCHAR)
@@ -109,25 +122,33 @@ class DraftSafetyStore {
           .param("position", item.get("displayOrder").asInt())
           .param("effectiveFrom", nullable(item.get("effectiveFrom")), java.sql.Types.VARCHAR)
           .param("effectiveUntil", nullable(item.get("effectiveUntil")), java.sql.Types.VARCHAR)
+          .param("status", status(item)).param("conflict", nullable(item.get("conflictSummary")), java.sql.Types.VARCHAR)
+          .param("reason", nullable(item.get("exceptionReason")), java.sql.Types.VARCHAR)
           .query(Long.class).single();
       for (SafetySource source : entry.sources()) {
         jdbc.sql("""
-            INSERT INTO safety_source(safety_item_id,source_document_id,evidence_note,checked_at,checked_by)
-            VALUES (:item,:source,:note,CASE WHEN :confirm THEN CURRENT_TIMESTAMP ELSE CAST(:checkedAt AS timestamptz) END,
+            INSERT INTO safety_source(safety_item_id,source_document_id,evidence_note,evidence_excerpt,checked_at,checked_by)
+            VALUES (:item,:source,:note,:excerpt,CASE WHEN :confirm THEN CURRENT_TIMESTAMP ELSE CAST(:checkedAt AS timestamptz) END,
               CASE WHEN :confirm THEN :actor ELSE :checkedBy END)
             """).param("item", id).param("source", source.id())
             .param("note", source.note(), java.sql.Types.VARCHAR).param("confirm", source.confirm())
+            .param("excerpt", source.excerpt(), java.sql.Types.VARCHAR)
             .param("checkedAt", source.checkedAt(), java.sql.Types.VARCHAR).param("actor", actorId)
             .param("checkedBy", source.checkedBy(), java.sql.Types.BIGINT).update();
       }
-    }  }
+    }
+  }
 
-  private SafetySource previousSafetySource(Long revision, JsonNode item, long sourceId, JsonNode note) {
-    if (revision == null) return new SafetySource(sourceId, null, false, null, null);
+  private SafetyCheck previousSafetyCheck(Long revision, JsonNode item, long sourceId, String note, String excerpt) {
+    if (revision == null) return SafetyCheck.EMPTY;
     var matches = jdbc.sql("""
         SELECT s.checked_at, s.checked_by FROM safety_item i JOIN safety_source s ON s.safety_item_id=i.id
         WHERE i.safety_revision_id=:revision AND s.source_document_id=:source
           AND s.evidence_note IS NOT DISTINCT FROM :note AND s.checked_at IS NOT NULL
+          AND s.evidence_excerpt IS NOT DISTINCT FROM :excerpt
+          AND i.exception_reason IS NOT DISTINCT FROM :reason
+          AND (i.conflict_summary IS NOT DISTINCT FROM :conflict AND
+               (i.reliability_status=:status OR (i.reliability_status='ACTIVE' AND :status='RECHECKING')))
           AND i.kind=:kind AND i.assessment=:assessment AND i.official_level IS NOT DISTINCT FROM :level
           AND i.scope_type IS NOT DISTINCT FROM :scope AND i.original_scope_text IS NOT DISTINCT FROM :original
           AND i.city_coverage IS NOT DISTINCT FROM :coverage AND i.city_scope_note IS NOT DISTINCT FROM :scopeNote
@@ -136,7 +157,9 @@ class DraftSafetyStore {
           AND i.effective_until IS NOT DISTINCT FROM CAST(:effectiveUntil AS timestamptz)
         LIMIT 2
         """).param("revision", revision).param("source", sourceId)
-        .param("note", nullable(note), java.sql.Types.VARCHAR)
+        .param("note", note, java.sql.Types.VARCHAR).param("excerpt", excerpt, java.sql.Types.VARCHAR)
+        .param("reason", nullable(item.get("exceptionReason")), java.sql.Types.VARCHAR)
+        .param("status", status(item)).param("conflict", nullable(item.get("conflictSummary")), java.sql.Types.VARCHAR)
         .param("kind", item.get("kind").asString()).param("assessment", item.get("assessment").asString())
         .param("level", nullable(item.get("officialLevel")), java.sql.Types.VARCHAR)
         .param("scope", nullable(item.get("scopeType")), java.sql.Types.VARCHAR)
@@ -147,17 +170,21 @@ class DraftSafetyStore {
         .param("body", nullable(item.get("body")), java.sql.Types.VARCHAR)
         .param("effectiveFrom", nullable(item.get("effectiveFrom")), java.sql.Types.VARCHAR)
         .param("effectiveUntil", nullable(item.get("effectiveUntil")), java.sql.Types.VARCHAR)
-        .query((row, n) -> new SafetySource(sourceId, nullable(note), false,
+        .query((row, n) -> new SafetyCheck(
             row.getObject("checked_at", java.time.OffsetDateTime.class).toString(),
             row.getObject("checked_by", Long.class))).list();
-    return matches.size() == 1 ? matches.getFirst() : new SafetySource(sourceId, nullable(note), false, null, null);
+    return matches.size() == 1 ? matches.getFirst() : SafetyCheck.EMPTY;
   }
 
   private record SafetyPointers(Long published, Long base, Long draft) {}
   private record SafetyInput(JsonNode item, java.util.List<SafetySource> sources) {}
-  private record SafetySource(long id, String note, boolean confirm, String checkedAt, Long checkedBy) {}
+  private record SafetySource(long id, String note, String excerpt, boolean confirm, String checkedAt, Long checkedBy) {}
+  private record SafetyCheck(String checkedAt, Long checkedBy) {
+    private static final SafetyCheck EMPTY = new SafetyCheck(null, null);
+  }
 
-  private static String nullable(JsonNode value) { return value.isNull() ? null : value.asString(); }
+  private static String status(JsonNode item) { return item.path("reliabilityStatus").asString("ACTIVE"); }
+  private static String nullable(JsonNode value) { return value == null || value.isNull() ? null : value.asString(); }
   private static ApiException invalid(String message) {
     return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", message);
   }

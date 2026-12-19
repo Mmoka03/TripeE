@@ -10,16 +10,29 @@ public class SourceDocumentEntity {
   private String url;
   private String title;
   private String publisher;
+  @Column(name = "publisher_type") private String publisherType;
+  private String channel;
+  @Column(name = "source_published_at") private Instant sourcePublishedAt;
   @Column(name = "created_at", insertable = false, updatable = false) private Instant createdAt;
   protected SourceDocumentEntity() {}
   public SourceDocumentEntity(String url, String title, String publisher) {
+    this(url, title, publisher, "UNKNOWN", "UNKNOWN", null);
+  }
+  public SourceDocumentEntity(String url, String title, String publisher, String publisherType,
+                              String channel, Instant sourcePublishedAt) {
     this.url = url;
     this.title = title;
     this.publisher = publisher;
+    this.publisherType = publisherType;
+    this.channel = channel;
+    this.sourcePublishedAt = sourcePublishedAt;
   }
   public Long id() { return id; }
   public String url() { return url; }
   public String title() { return title; }
   public String publisher() { return publisher; }
   public Instant createdAt() { return createdAt; }
+  public String publisherType() { return publisherType; }
+  public String channel() { return channel; }
+  public Instant sourcePublishedAt() { return sourcePublishedAt; }
 }

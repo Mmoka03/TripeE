@@ -35,9 +35,14 @@ for (const response of responses) {
     assert.ok(operation, '명세에 없는 메서드');
     const contract = operation.responses[response.status];
     assert.ok(contract, '명세에 없는 상태 코드');
-    assert.equal(response.headers['cache-control'], 'no-store', 'Cache-Control');
-    for (const header of Object.keys(contract.headers ?? {})) {
-      assert.ok(response.headers[header.toLowerCase()], `${header} 누락`);
+    if (!contract.headers?.['Cache-Control']) {
+      assert.equal(response.headers['cache-control'], 'no-store', 'Cache-Control');
+    }
+    for (const [header, definition] of Object.entries(contract.headers ?? {})) {
+      const value = response.headers[header.toLowerCase()];
+      assert.ok(value, `${header} 누락`);
+      const validateHeader = ajv.compile(definition.schema);
+      assert.ok(validateHeader(value), `${header}: ${ajv.errorsText(validateHeader.errors)}`);
     }
     const mime = response.contentType?.split(';')[0];
     if (contract.content) {
@@ -59,10 +64,33 @@ for (const required of [
   'get /search 200',
   'get /cities 400',
   'get /admin/session 401',
+  'get /admin/countries/JP/safety 401',
+  'put /admin/countries/JP/safety 200',
+  'put /admin/countries/JP/safety 412',
+  'put /admin/countries/JP/safety 422',
+  'get /admin/countries/JP/safety/revisions/{revisionId} 200',
   'post /admin/cities 201',
   'post /admin/cities 415',
   'post /admin/cities/{cityId}/photo-assets 400',
   'post /admin/cities/{cityId}/photo-assets 201',
+  'get /admin/cities/{cityId}/photo-assets/rights 200',
+  'post /admin/cities/{cityId}/photo-assets/{photoId}/correct 200',
+  'post /admin/cities/{cityId}/photo-assets/{photoId}/block 200',
+  'post /admin/cities/{cityId}/photo-assets/{photoId}/review 200',
+  'post /admin/cities/{cityId}/photo-assets/{photoId}/release 409',
+  'post /admin/cities/{cityId}/photo-assets/{photoId}/release 412',
+  'post /admin/cities/{cityId}/photo-assets/{photoId}/release 200',
+  'get /admin/cities/{cityId}/photo-assets/{photoId}/original 200',
+  'get /admin/cities/{cityId}/photo-assets/{photoId}/original 401',
+  'get /admin/cities/{cityId}/photo-assets/{photoId}/original 404',
+  'get /admin/cities/{cityId}/photo-assets/{photoId}/evidence 200',
+  'put /admin/cities/{cityId}/photo-assets/{photoId}/evidence/hold 200',
+  'get /admin/cities/{cityId}/photo-assets/{photoId}/evidence/{evidenceId}/file 200',
+  'get /admin/cities/{cityId}/photo-assets/{photoId}/evidence/{evidenceId}/file 401',
+  'get /media/photo-assets/{assetId} 200',
+  'get /media/photo-assets/{assetId} 404',
+  'get /media/photo-assets/{assetId}/large 200',
+  'get /media/photo-assets/{assetId}/large 404',
   'put /admin/cities/{cityId}/draft 200',
   'put /admin/cities/{cityId}/draft 412',
   'post /admin/cities/{cityId}/draft/publications 422',

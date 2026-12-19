@@ -20,8 +20,10 @@ SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tripee_backend') AS cre
     COMMENT ON ROLE tripee_backend IS 'TripeE local backend login';
 \endif
 
--- 공개 조회에 필요한 열을 허용함. 저장 키와 내부 근거 메모는 DB 권한에서도 제외함.
+-- 공개 조회와 관리자 작업을 함께 처리하는 백엔드 전용 계정이다.
 GRANT USAGE ON SCHEMA tripee TO tripee_backend;
+GRANT SELECT ON tripee.safety_current_source TO tripee_backend;
+GRANT SELECT, INSERT, UPDATE ON tripee.safety_source_check TO tripee_backend;
 CREATE TABLE IF NOT EXISTS tripee.photo_cleanup_job (
     storage_key varchar(512) PRIMARY KEY,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -31,13 +33,24 @@ GRANT SELECT (id, login_id, display_name, password_hash, is_active)
     ON tripee.admin_account TO tripee_backend;
 GRANT SELECT ON tripee.city_revision, tripee.content_source, tripee.source_document,
     tripee.safety_revision, tripee.safety_source TO tripee_backend;
-GRANT SELECT (city_id, usage_note) ON tripee.photo_asset TO tripee_backend;
-GRANT SELECT (storage_key) ON tripee.photo_asset TO tripee_backend;
-GRANT INSERT ON tripee.photo_asset TO tripee_backend;
--- 사진 소속 검증 트리거가 FOR KEY SHARE로 행을 잠글 수 있도록 함.
--- city_id 변경은 ck_stable_ownership 트리거에서 거부함.
-GRANT UPDATE (city_id) ON tripee.photo_asset TO tripee_backend;
+GRANT SELECT (id, city_id, storage_key, original_key, large_key, original_sha256,
+    uploaded_at, first_linked_at, source_kind, work_title, source_url, creator_name,
+    license_name, license_url, usage_note, rights_checked_at, blocked_at, rights_version)
+    ON tripee.photo_asset TO tripee_backend;
+-- 기존 볼륨의 테이블 단위 INSERT도 회수한다. 등록·최초 연결 시각은 DB가 기록한다.
+REVOKE INSERT, UPDATE (city_id) ON tripee.photo_asset FROM tripee_backend;
+GRANT INSERT (city_id, storage_key, original_key, large_key, original_sha256,
+    source_kind, work_title, source_url, creator_name, license_name, license_url, usage_note,
+    rights_checked_at, blocked_at, rights_version)
+    ON tripee.photo_asset TO tripee_backend;
+GRANT UPDATE (storage_key, original_key, large_key, original_sha256, source_kind, work_title,
+    source_url, creator_name, license_name, license_url, usage_note, rights_checked_at,
+    blocked_at, rights_version) ON tripee.photo_asset TO tripee_backend;
 GRANT USAGE ON SEQUENCE tripee.photo_asset_id_seq TO tripee_backend;
+-- 보존 기한이 지난 증빙은 서버의 보류·노출 재검사 후 파일 정리 등록과 함께 삭제한다.
+GRANT SELECT, INSERT, DELETE ON tripee.photo_rights_evidence TO tripee_backend;
+GRANT UPDATE (last_public_end_at, retention_hold) ON tripee.photo_rights_evidence TO tripee_backend;
+GRANT USAGE ON SEQUENCE tripee.photo_rights_evidence_id_seq TO tripee_backend;
 GRANT INSERT, UPDATE ON tripee.city, tripee.city_revision TO tripee_backend;
 GRANT INSERT ON tripee.audit_event TO tripee_backend;
 GRANT SELECT ON tripee.audit_event TO tripee_backend;
@@ -53,13 +66,13 @@ GRANT DELETE ON tripee.city_revision, tripee.safety_revision, tripee.city, tripe
 GRANT USAGE ON SEQUENCE tripee.revision_photo_id_seq, tripee.content_item_id_seq TO tripee_backend;
 GRANT USAGE ON SEQUENCE tripee.city_id_seq, tripee.city_revision_id_seq, tripee.audit_event_id_seq TO tripee_backend;
 GRANT SELECT ON tripee.city, tripee.country, tripee.tag TO tripee_backend;
+-- 국가 공지 게시 중 같은 국가 행의 경합을 직렬화함.
+GRANT UPDATE (id) ON tripee.country TO tripee_backend;
 GRANT SELECT, INSERT, UPDATE, DELETE ON tripee.city_edit_lock TO tripee_backend;
 GRANT SELECT (id, city_id, name_ko, name_en, latitude, longitude, tagline, published_at, edit_version)
     ON tripee.city_revision TO tripee_backend;
 GRANT SELECT ON tripee.revision_tag, tripee.content_item, tripee.safety_item TO tripee_backend;
-GRANT SELECT (id, source_url, creator_name, license_name, license_url, rights_checked_at)
-    ON tripee.photo_asset TO tripee_backend;
-GRANT SELECT (id, revision_id, photo_asset_id, display_order, alt_text, caption)
+GRANT SELECT (id, revision_id, photo_asset_id, display_order, alt_text, caption, focus_x, focus_y)
     ON tripee.revision_photo TO tripee_backend;
 GRANT SELECT (content_item_id, source_document_id, checked_at)
     ON tripee.content_source TO tripee_backend;

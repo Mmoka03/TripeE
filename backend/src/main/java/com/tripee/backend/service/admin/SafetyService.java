@@ -50,13 +50,7 @@ public class SafetyService {
         cityLocks.lockCity(cityId);
         AdminSession.requireActive(session, clock.instant());
         var beforeResponse = current(cityId);
-        if (ifMatch == null) throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "PRECONDITION_REQUIRED", "If-Match가 필요합니다.");
-        if (!ifMatch.matches("\"[^\"\\r\\n]+\"")) {
-          throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "If-Match 형식을 확인해 주세요.");
-        }
-        if (!ifMatch.equals(beforeResponse.version())) {
-          throw new ApiException(HttpStatus.PRECONDITION_FAILED, "SAFETY_VERSION_MISMATCH", "안전정보가 변경되었습니다.");
-        }
+        requireVersion(ifMatch, beforeResponse.version());
         if (input == null || input.isNull()) {
           throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "안전정보를 입력해 주세요.");
         }
@@ -66,12 +60,23 @@ public class SafetyService {
         long newId = drafts.createPublishedSafety(cityId, actorId, previous, input);
         var afterResponse = current(cityId);
         JsonNode after = afterResponse.value();
-        if (!publication.validateSafety(after).isEmpty()) {
-          throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "안전정보 게시 조건을 확인해 주세요.");
+        var violations = publication.validateSafety(after, before);
+        if (!violations.isEmpty()) {
+          throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", violations.getFirst().message());
         }
         drafts.auditSafety(cityId, actorId, newId, before, after);
         return afterResponse;
       });
+    }
+  }
+
+  static void requireVersion(String ifMatch, String current) {
+    if (ifMatch == null) throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "PRECONDITION_REQUIRED", "If-Match가 필요합니다.");
+    if (!ifMatch.matches("\"[^\"\\r\\n]+\"")) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "If-Match 형식을 확인해 주세요.");
+    }
+    if (!ifMatch.equals(current)) {
+      throw new ApiException(HttpStatus.PRECONDITION_FAILED, "SAFETY_VERSION_MISMATCH", "최신 안전정보를 다시 확인해 주세요.");
     }
   }
 }

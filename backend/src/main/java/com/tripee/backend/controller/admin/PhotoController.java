@@ -1,23 +1,33 @@
 package com.tripee.backend.controller.admin;
 
-import com.tripee.backend.service.admin.PhotoService;
 import com.tripee.backend.common.exception.ApiException;
-import jakarta.servlet.http.HttpServletRequest;
+import com.tripee.backend.repository.admin.jdbc.PhotoRightsRepository.Asset;
+import com.tripee.backend.repository.admin.jdbc.PhotoRightsRepository.Evidence;
+import com.tripee.backend.service.admin.PhotoService;
+import com.tripee.backend.service.admin.PhotoService.Items;
+import jakarta.servlet.http.HttpSession;
+import java.net.URI;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.http.ResponseEntity;
 import tools.jackson.databind.JsonNode;
 
 @RestController
 @Profile("postgres")
+@RequestMapping("/api/v1/admin/cities/{cityId}/photo-assets")
 public class PhotoController {
   private final PhotoService photos;
 
@@ -25,31 +35,87 @@ public class PhotoController {
     this.photos = photos;
   }
 
-  @GetMapping("/api/v1/admin/cities/{cityId}/photo-assets")
-  public PhotoService.Items list(@PathVariable String cityId, @RequestHeader("X-Edit-Lock-Token") String token,
-                                 Authentication authentication, HttpServletRequest request) {
-    try {
-      if (!cityId.matches("[1-9][0-9]{0,18}")) throw new NumberFormatException();
-      return photos.list(Long.parseLong(cityId), Long.parseLong(authentication.getName()),
-          token, request.getSession(false));
-    } catch (NumberFormatException invalid) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "도시 ID를 확인해 주세요.");
-    }
+  @GetMapping
+  public Items<Asset> list(@PathVariable String cityId, @RequestHeader("X-Edit-Lock-Token") String token,
+                           Authentication authentication, HttpSession session) {
+    return photos.list(id(cityId), id(authentication.getName()), token, session);
   }
 
-  @PostMapping(value = "/api/v1/admin/cities/{cityId}/photo-assets", consumes = "multipart/form-data")
-  public ResponseEntity<com.tripee.backend.repository.admin.PhotoRepository.PhotoAsset> upload(
-      @PathVariable String cityId, @RequestHeader("X-Edit-Lock-Token") String token,
+  @GetMapping("/rights")
+  public Items<Asset> rights(@PathVariable String cityId) {
+    return photos.rights(id(cityId));
+  }
+
+  @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<Asset> upload(@PathVariable String cityId, @RequestHeader("X-Edit-Lock-Token") String token,
       @RequestPart("file") MultipartFile file, @RequestPart("metadata") JsonNode metadata,
-      Authentication authentication, HttpServletRequest request) {
-    long id;
+      @RequestPart(value = "evidence", required = false) MultipartFile evidence,
+      Authentication authentication, HttpSession session) {
+    Asset asset = photos.upload(id(cityId), id(authentication.getName()), token, session, file, metadata, evidence);
+    return ResponseEntity.created(URI.create(asset.imageUrl())).body(asset);
+  }
+
+  @PostMapping("/{photoId}/block")
+  public Asset block(@PathVariable String cityId, @PathVariable String photoId,
+                     Authentication authentication, HttpSession session) {
+    return photos.block(id(cityId), id(photoId), id(authentication.getName()), session);
+  }
+
+  @PostMapping("/{photoId}/correct")
+  public Asset correct(@PathVariable String cityId, @PathVariable String photoId,
+      @RequestHeader(value = "If-Match", required = false) String version, @RequestBody JsonNode body,
+      Authentication authentication, HttpSession session) {
+    return photos.correct(id(cityId), id(photoId), id(authentication.getName()), session, version, body);
+  }
+
+  @PostMapping(value = "/{photoId}/review", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public Asset review(@PathVariable String cityId, @PathVariable String photoId,
+      @RequestHeader(value = "If-Match", required = false) String version, @RequestPart("metadata") JsonNode metadata,
+      @RequestPart(value = "evidence", required = false) MultipartFile evidence,
+      Authentication authentication, HttpSession session) {
+    return photos.review(id(cityId), id(photoId), id(authentication.getName()), session, version, metadata, evidence);
+  }
+
+  @PostMapping("/{photoId}/release")
+  public Asset release(@PathVariable String cityId, @PathVariable String photoId,
+      @RequestHeader(value = "If-Match", required = false) String version,
+      Authentication authentication, HttpSession session) {
+    return photos.release(id(cityId), id(photoId), id(authentication.getName()), session, version);
+  }
+
+  @GetMapping("/{photoId}/evidence")
+  public Items<Evidence> evidence(@PathVariable String cityId, @PathVariable String photoId) {
+    return photos.evidence(id(cityId), id(photoId));
+  }
+
+  @PutMapping("/{photoId}/evidence/hold")
+  public Items<Evidence> hold(@PathVariable String cityId, @PathVariable String photoId,
+                              @RequestBody JsonNode body, HttpSession session) {
+    return photos.hold(id(cityId), id(photoId), session, body);
+  }
+
+  @GetMapping("/{photoId}/original")
+  public ResponseEntity<byte[]> original(@PathVariable String cityId, @PathVariable String photoId) {
+    return download(photos.original(id(cityId), id(photoId)));
+  }
+
+  @GetMapping("/{photoId}/evidence/{evidenceId}/file")
+  public ResponseEntity<byte[]> evidenceFile(@PathVariable String cityId, @PathVariable String photoId,
+                                              @PathVariable String evidenceId) {
+    return download(photos.evidenceFile(id(cityId), id(photoId), id(evidenceId)));
+  }
+
+  private static ResponseEntity<byte[]> download(byte[] bytes) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM)
+        .header("Content-Disposition", "attachment").header("X-Content-Type-Options", "nosniff").body(bytes);
+  }
+
+  private static long id(String raw) {
     try {
-      if (!cityId.matches("[1-9][0-9]{0,18}")) throw new NumberFormatException();
-      id = Long.parseLong(cityId);
+      if (!raw.matches("[1-9][0-9]{0,18}")) throw new NumberFormatException();
+      return Long.parseLong(raw);
     } catch (NumberFormatException invalid) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "도시 ID를 확인해 주세요.");
+      throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "식별자를 확인해 주세요.");
     }
-    var asset = photos.upload(id, Long.parseLong(authentication.getName()), token, request.getSession(false), file, metadata);
-    return ResponseEntity.created(java.net.URI.create("/api/v1/media/photo-assets/" + asset.id())).body(asset);
   }
 }

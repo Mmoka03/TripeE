@@ -5,9 +5,9 @@
 - 논리 모델: [ERD v2](erd-v2.md)
 - 실행 가능한 초기 DDL: [backend/db/schema.sql](../../backend/db/schema.sql)
 - 검증 코드: [validate.mjs](../../tools/db-validation/validate.mjs)
-- 대상: PostgreSQL 18 계열. 실제 배포 마이너 버전은 구현 시작 시 지원 중인 패치 버전으로 고정한다.
-- 검증: PGlite 0.5.8 / PostgreSQL 18.3 WASM 엔진에서 DDL 생성 및 72개 동작 사례 통과. 네이티브 PostgreSQL/Docker 및 다중 연결 동시성 검증은 아직 하지 않았다.
-- 서비스 구현은 아직 없다. 아래의 '서비스' 규칙은 정의이며 DDL만으로 시행되지 않는다.
+- PostgreSQL 18의 초기 DDL에 [변경 SQL](../../backend/db/migrations/)을 순서대로 적용한다. 기존 볼륨의 갱신 절차는 [Docker 개발 DB](docker-development.md)를 따른다.
+- `pnpm test:db`는 PGlite에서 기존 자료 보존, 재실행과 제약조건을 검사한다. 다중 연결과 앱 권한은 [백엔드 통합 테스트](../../backend/README.md)에서 확인한다.
+- 아래 서비스 규칙은 Spring Boot의 처리와 통합 테스트를 함께 확인한다.
 
 ## 1. 사용자 검수 완료 정책
 
@@ -115,6 +115,8 @@ DDL이 자료형과 기본값의 최종 명세다. 별도 ID는 bigint GENERATED
 - 사진 연결은 버전/자산 조합과 버전/순서가 각각 유일하다.
 - 사진 소속 도시는 트리거로 검사한다. 같은 소속을 보장하려고 revision_photo에 city_id를 반복 저장하지 않았다.
 - CONTENT_ITEM 종류: EXPERIENCE / CONSIDERATION / VISIT_PERIOD / ARRIVAL / LOCAL_TRANSPORT.
+- `content_item.illustration_code`는 대표 경험(EXPERIENCE)의 선택 항목이다. 첫 글자는 영문 대문자이며 이후 영문 대문자·숫자·밑줄을 허용한다. 전체 길이는 1~30자다. 삽화가 없거나 다른 콘텐츠 종류라면 NULL로 둔다. 같은 코드를 여러 경험에서 재사용할 수 있다.
+- SVG 파일 대신 식별 코드만 저장한다. 표시할 때는 등록된 공통 삽화 목록에서만 찾고, 모르는 코드는 그림 없이 표시한다.
 - 콘텐츠 순서는 (버전, 종류) 안에서, 안전 항목 순서는 안전 버전 안에서 유일하다.
 - 순서 UNIQUE는 DEFERRABLE INITIALLY IMMEDIATE. 일반 저장에서는 즉시 검사하고 순서 바꾸기 작업만 해당 제약을 DEFERRED로 바꾼다. 커밋 시 중복은 반드시 없어야 한다.
 - 사진/경험 저장 개수 제한은 없다. 공개 쿼리에서 선정된 경험을 순서대로 LIMIT 3 한다.
@@ -268,6 +270,8 @@ WHERE id = :revision_id AND edit_version = :expected_version
 ```sh
 # 네이티브 PostgreSQL을 별도로 준비한 경우, 새 전용 DB에 실행
 psql -v ON_ERROR_STOP=1 -d tripee -f backend/db/schema.sql
+psql -v ON_ERROR_STOP=1 -d tripee -f backend/db/migrations/002-safety-reliability.sql
+psql -v ON_ERROR_STOP=1 -d tripee -f backend/db/migrations/003-content-illustration.sql
 
 # Node.js와 pnpm이 있는 환경에서 메모리 내 검증
 cd tools/db-validation

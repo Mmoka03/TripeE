@@ -27,7 +27,8 @@ public class CityDetailService {
       return detail;
     }
     // DDL만으로는 게시 필수 항목과 출처의 완전성을 보장할 수 없음.
-    for (String section : List.of("photos", "experiences", "visitPeriods", "arrival", "localTransport")) {
+    // 게시 후 권리 문제로 모든 사진을 차단해도 본문과 안전정보를 유지함.
+    for (String section : List.of("experiences", "visitPeriods", "arrival", "localTransport")) {
       require(!detail.get(section).isEmpty());
     }
     for (JsonNode photo : detail.get("photos")) {
@@ -38,15 +39,20 @@ public class CityDetailService {
         verifyContent(item);
       }
     }
-    var safety = detail.get("safety");
-    require(safety.isObject() && safety.get("publishedAt").isString());
+    verifySafety(detail.path("safety"));
+    var country = detail.path("countrySafety");
+    if (country.isObject()) verifySafety(country);
+    return detail;
+  }
+
+  private static void verifySafety(JsonNode safety) {
+    require(safety.isObject() && safety.path("publishedAt").isString());
     for (JsonNode item : safety.get("items")) {
       verifyContent(item);
       for (String field : List.of("scopeType", "originalScopeText", "cityCoverage", "cityScopeNote")) {
         require(item.get(field).isString());
       }
     }
-    return detail;
   }
 
   private static void verifyContent(JsonNode item) {

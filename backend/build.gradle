@@ -38,6 +38,12 @@ dependencies {
   testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+tasks.named('processResources') {
+  from('../frontend/public/illustrations/catalog.json') {
+    into 'illustrations'
+  }
+}
+
 tasks.named('test') {
   useJUnitPlatform {
     excludeTags 'postgres'

@@ -1,0 +1,62 @@
+package com.tripee.backend.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.service.admin.PhotoImageStore;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HexFormat;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.mock.web.MockMultipartFile;
+
+class PhotoImageStoreTest {
+  @TempDir Path root;
+
+  @Test
+  void retainsOriginalButAppliesOrientationAndRemovesExifFromBothJpegs() throws IOException {
+    var bytes = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(2400, 1200, BufferedImage.TYPE_INT_RGB), "jpeg", bytes);
+    // 카메라의 EXIF 회전 값 6(시계 방향 90도)을 APP1에 기록함.
+    var rotated = new ByteArrayOutputStream();
+    rotated.write(HexFormat.of().parseHex(
+        "ffd8ffe1002245786966000049492a0008000000010012010300010000000600000000000000"));
+    rotated.write(bytes.toByteArray(), 2, bytes.size() - 2);
+    var store = new PhotoImageStore(root);
+    var asset = store.save(new MockMultipartFile("file", "test.jpg", "image/jpeg", rotated.toByteArray()));
+    assertThat(Files.readAllBytes(root.resolve(asset.originalKey()))).isEqualTo(rotated.toByteArray());
+    checkJpeg(asset.panelKey(), 480, 960);
+    checkJpeg(asset.largeKey(), 960, 1920);
+    store.discard(asset);
+    for (String key : new String[]{asset.panelKey(), asset.largeKey(), asset.originalKey()}) {
+      assertThat(root.resolve(key)).doesNotExist();
+    }
+  }
+
+  @Test
+  void rejectsWrongMediaTypeAndNeverUpscalesSmallTransparentImages() throws IOException {
+    var bytes = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(19, 35, BufferedImage.TYPE_INT_ARGB), "png", bytes);
+    var store = new PhotoImageStore(root);
+    assertThatThrownBy(() -> store.save(new MockMultipartFile("file", "test.jpg", "image/jpeg", bytes.toByteArray())))
+        .isInstanceOf(ApiException.class);
+    assertThat(root).isEmptyDirectory();
+    var asset = store.save(new MockMultipartFile("file", "test.png", "image/png", bytes.toByteArray()));
+    checkJpeg(asset.panelKey(), 19, 35);
+    checkJpeg(asset.largeKey(), 19, 35);
+  }
+
+  private void checkJpeg(String key, int width, int height) throws IOException {
+    var file = root.resolve(key);
+    assertThat(HexFormat.of().formatHex(Files.readAllBytes(file))).startsWith("ffd8").doesNotContain("457869660000");
+    var decoded = ImageIO.read(file.toFile());
+    assertThat(decoded.getWidth()).isEqualTo(width);
+    assertThat(decoded.getHeight()).isEqualTo(height);
+  }
+}
