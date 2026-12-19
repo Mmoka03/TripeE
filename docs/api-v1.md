@@ -33,7 +33,7 @@
 - 성공은 리소스 객체를 직접 반환한다. 목록은 `{ "items": [...] }`, 관리자 페이지 목록은 `nextCursor`를 추가한다.
 - 오류는 HTTP 상태와 `application/problem+json`을 사용한다. 오류를 200으로 감싸지 않는다.
 - DB bigint ID와 editVersion은 JSON **문자열**로 전달한다. 예: `"101"`. 브라우저 Number 정밀도 문제를 피한다. 서버는 PostgreSQL bigint 범위도 검사한다.
-- 시각은 ISO 8601 UTC, 예: `2026-09-28T03:00:00Z`. 클라이언트가 checkedAt/publishedAt/updatedBy 같은 신뢰 필드를 쓰게 하지 않는다.
+- 응답 시각은 ISO 8601 UTC의 `Z` 표기를 사용한다. 기존 감사 스냅샷 원문은 보존한다. 예: `2026-09-28T03:00:00Z`. 클라이언트가 checkedAt/publishedAt/updatedBy 같은 신뢰 필드를 쓰게 하지 않는다.
 - 좌표는 숫자, 빈 값은 null, 빈 목록은 []. 빈 문자열/공백 입력은 클라이언트가 null로 정리해 전송한다. 허용되지 않은 필드와 잘못된 형식은 거부한다.
 - 초안의 제목/본문 등은 null로 저장 가능하지만, 게시 기준을 통과해야 공개된다. title 최대 200자, body 3,000자, 근거 메모 4,000자.
 - 같은 도시라도 공개 응답과 관리자 응답 DTO를 분리한다. 공개 응답에는 관리자·초안·잠금 토큰·실제 저장 경로·검토 메모를 넣지 않는다.
@@ -156,7 +156,11 @@ POST 도시 생성은 DB 트랜잭션으로 초안까지 생성한다. 편집 �
 
 도시가 삭제되면 도시 하위 경로는 404지만 `/admin/audit-events`는 계속 사용 가능하다. 일반 이력에는 게시 당시 안전정보, 독립 안전 게시 이력에는 해당 변경 시점 안전정보가 나타난다. 복원/과거 포인터 되돌리기 API는 없다.
 
+일반 게시 이력의 새 형식은 snapshotSchemaVersion과 afterData.schemaVersion이 모두 2다. draft, country, tags와 게시 확정 후의 safety를 보존한다. 기존 1번 형식의 이력은 수정하지 않으며 일부 필드가 없을 수 있다. 독립 안전 게시 이벤트의 revisionRefId에는 당시 일반 게시본 ID를 기록하며, 당시 게시본이 없으면 null이다.
+
 ## 6. 초안 저장 계약
+
+일반 게시본이 없는 PREPARING 도시의 초안에서 국문명·영문명·좌표를 지우면 409 PREPARING_REQUIRES_REVISION을 반환한다. HIDDEN 상태 또는 표시 가능한 일반 게시본이 있으면 미완성 초안을 저장할 수 있다.
 
 초안 GET의 ETag를 PUT에 그대로 전달한다. 예: `ETag: "draft-101-5"`. 문자열은 예시이며 클라이언트가 조립하지 않는다. 도시 관리 상태, 일반 초안, 공개 안전정보는 각각 별도 ETag다.
 
@@ -169,6 +173,8 @@ POST 도시 생성은 DB 트랜잭션으로 초안까지 생성한다. 편집 �
 - 모든 콘텐츠 source link는 등록된 sourceDocumentId를 가리킨다. reviewAction=KEEP는 기존 검토 결과 유지, CONFIRM은 현재 관리자와 서버 시각으로 재확인.
 - 새 근거나 변경된 evidenceNote에 KEEP을 사용하면 검토 미완료로 저장한다. 이전 checkedAt을 복사해 검토 완료처럼 만들지 않는다. 내용 변경 시 영향을 받는 근거는 재검토 대상으로 처리한다. 최소 기본안은 해당 항목 title/body/kind 변경 시 그 항목의 모든 근거 확인을 무효화한다.
 - 단순 순서 변경/다른 항목 편집에서는 확인일을 갱신하지 않는다. CONFIRM에는 근거 메모가 필수다.
+- 안전정보의 effectiveFrom과 effectiveUntil은 시간대를 포함하고 소수 초는 최대 6자리다. 종료 시각은 시작 시각보다 늦어야 한다. 초과 자릿수나 잘못된 범위는 해당 필드에 422 VALIDATION_FAILED로 반환한다.
+- 안전정보 저장·재검토·독립 게시에서 표시 순서를 제외한 내용, 효력 시각, 출처 ID와 근거 메모가 같으면 두 번째 출처의 sourceDocumentId에 422 VALIDATION_FAILED를 반환한다. 같은 출처를 서로 다른 내용에 사용할 수 있다. KEEP은 기존 항목과 일대일로 대응할 때만 확인자와 확인 시각을 유지한다. 기존에 중복된 근거는 명시적으로 다시 확인한다.
 - 일반 초안 safetyDraft=null은 '안전정보 미수정'. 이미 안전 수정본이 생겼다면 null로 지워 바로 게시할 수 없고 409 SAFETY_DRAFT_CANNOT_BE_DROPPED다. 초안 전체 폐기는 별도 가능하다.
 - 안전정보를 처음 편집할 때 기반이 달라졌다면 409 SAFETY_CHANGED 후 재검토 경로로 이동한다.
 - 기존 안전 수정본의 내용은 보존·저장 가능하지만 오래된 기반으로 게시할 수 없다. 기반 포인터는 일반 PUT에서 클라이언트가 변경할 수 없다.
@@ -201,7 +207,7 @@ X-Edit-Lock-Token: <lease>
 
 ### 일반 초안의 안전 충돌
 
-- 일반 게시가 오래된 기반을 사용하면 409 SAFETY_CHANGED와 현재 안전 버전 ID를 반환한다.
+- 안전 수정본을 포함한 일반 게시가 오래된 기반을 사용하면 409 SAFETY_CHANGED를 반환한다. 초안 저장·일반 게시·안전 재검토의 SAFETY_CHANGED 응답에는 초안의 기반 또는 재검토 요청 버전인 `context.expectedSafetyRevisionId`와 충돌 판정 시점의 `context.currentSafetyRevisionId`를 포함한다. 각 ID는 문자열이며 해당 시점에 공개 안전 버전이 없었으면 null이다. 미리보기는 기존 200과 canPublish=false를 유지한다.
 - 프론트는 일반/안전 입력을 보존하고 GET safety로 최신 정보를 표시한다.
 - 관리자가 확인·수정한 결과를 POST safety-reviews로 제출한다. expectedRevisionId, expectedEditVersion, reviewedPublicSafetyRevisionId, safety 본문이 필요하다.
 - 서버는 검토한 공개 버전이 여전히 최신인지 확인하고 초안/기반을 갱신한다. 다시 바뀌었으면 409.
@@ -260,7 +266,7 @@ about:blank 사용 시 title은 HTTP 상태의 일반 명칭이다. 사용자 �
 | 409       | EDIT_LOCK_HELD / EDIT_LOCK_EXPIRED / EDIT_LOCK_NOT_OWNED | 재획득 또는 편집 중 안내                     |
 | 409       | DRAFT_ALREADY_EXISTS / DRAFT_VERSION_MISMATCH            | 최신 초안 조회, 입력 자동 덮어쓰기 금지      |
 | 409       | SAFETY_CHANGED / SAFETY_DRAFT_CANNOT_BE_DROPPED          | 안전정보 재검토                              |
-| 409       | PREPARING_REQUIRES_REVISION                              | 초안 폐기 전 HIDDEN으로 전환                 |
+| 409       | PREPARING_REQUIRES_REVISION                              | 이름·좌표 유지 또는 HIDDEN으로 전환          |
 | 412       | RESOURCE_VERSION_MISMATCH / SAFETY_VERSION_MISMATCH      | If-Match 불일치, 최신 내용 재검토            |
 | 413       | PAYLOAD_TOO_LARGE                                        | 파일/본문 전송 크기 축소                     |
 | 415       | UNSUPPORTED_MEDIA_TYPE                                   | 지원 파일/요청 형식 사용                     |
@@ -271,6 +277,8 @@ about:blank 사용 시 title은 HTTP 상태의 일반 명칭이다. 사용자 �
 | 500       | INTERNAL_ERROR                                           | traceId로 확인. 재시도 전에 저장 결과 조회   |
 
 필드 오류의 path는 `/contentItems/0/body` 같은 JSON Pointer다. DB 오류 문자열을 그대로 사용자에게 반환하지 않는다.
+
+관리자 쓰기 검증의 422는 `violations: [{path, code, message}]`를 제공한다. 초안 저장은 `/safetyDraft/items/0/title`, 안전정보 독립 게시는 `/items/0/title`, 안전정보 재검토는 `/safety/items/0/title`처럼 요청 본문 기준으로 경로를 구분한다. 사진 업로드는 multipart 항목 기준 `/file` 또는 `/metadata/usageNote` 등을 사용한다. 빈 경로 `""`는 본문 전체를 가리키며 키의 `~`, `/`는 `~0`, `~1`로 이스케이프한다. 게시 조건 위반은 미리보기와 같은 초안/유효 안전정보 경로를 반환한다. 검증은 첫 오류에서 중단될 수 있으므로 한 응답이 모든 오류를 열거한다고 가정하지 않는다. JSON 구문·헤더 등 기존 400 오류에 필드 오류를 임의 생성하지 않는다.
 
 미리보기의 미완성은 정상 검사 결과이므로 200 canPublish:false다. 실제 게시의 미완성은 422다. If-Match 누락(428)과 값 불일치(412), 업무 단계 충돌(409)을 구분한다.
 
