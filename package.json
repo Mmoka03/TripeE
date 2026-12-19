@@ -6,6 +6,10 @@
     "node": ">=24 <25"
   },
   "scripts": {
+    "db:setup": "node tools/db/flyway.mjs setup",
+    "db:adopt": "node tools/db/flyway.mjs adopt",
+    "db:info": "node tools/db/flyway.mjs info",
+    "db:validate": "node tools/db/flyway.mjs validate",
     "dev": "pnpm --dir frontend dev --port 5174 --strictPort",
     "build": "pnpm --dir frontend build",
     "test:admin": "pnpm --dir frontend test:admin",

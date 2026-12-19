@@ -4,18 +4,29 @@ import assert from 'node:assert/strict';
 import { checkPhotoRights } from './photo-rights.mjs';
 
 const db = new PGlite();
-await db.exec(await readFile(new URL('../../backend/db/schema.sql', import.meta.url), 'utf8'));
-const migrationDir = new URL('../../backend/db/migrations/', import.meta.url);
-const migrationFiles = (await readdir(migrationDir)).filter((name) => name.endsWith('.sql')).sort();
-const versions = migrationFiles.map((name) => {
-  assert.match(name, /^\d{3}-.+\.sql$/, '마이그레이션 파일명은 002-name.sql 형식이어야 함');
-  return Number(name.slice(0, 3));
-});
-assert.equal(new Set(versions).size, versions.length, '마이그레이션 버전 번호가 중복됨');
-const migration = (name) => readFile(new URL(name, migrationDir), 'utf8');
-const safetyMigration = await migration('002-safety-reliability.sql');
-const illustrationMigration = await migration('003-content-illustration.sql');
-const photoMigration = await migration('004-photo-rights.sql');
+// PGlite checks SQL effects. Testcontainers and Compose verify Flyway history.
+const dir = new URL('../../backend/db/migrations/', import.meta.url);
+const migrations = new Map();
+for (const name of await readdir(dir)) {
+  if (!name.endsWith('.sql')) continue;
+  const match = /^V([1-9]\d*)__([a-z0-9_]+)\.sql$/.exec(name);
+  assert.ok(match, '잘못된 Flyway 파일명: ' + name);
+  const version = Number(match[1]);
+  assert.ok(
+    Number.isSafeInteger(version) && !migrations.has(version),
+    '버전 중복 또는 오류: ' + name,
+  );
+  migrations.set(version, name);
+}
+async function migrate(version) {
+  assert.ok(migrations.has(version), '필수 버전 누락: V' + version);
+  const sql = await readFile(new URL(migrations.get(version), dir), 'utf8');
+  await db.transaction(async (tx) => {
+    await tx.exec(sql);
+  });
+}
+await db.exec('CREATE SCHEMA tripee');
+await migrate(1);
 await db.exec('SET search_path = tripee, public');
 const version = (await db.query('SELECT version()')).rows[0].version;
 await db.exec(`BEGIN;
@@ -80,22 +91,16 @@ await db.transaction(async (tx) => {
   );
 });
 // 구 버전 자료를 먼저 등록하고 볼륨을 다시 프로비저닝한 경우를 검증함.
-await db.exec(safetyMigration);
-await db.exec(safetyMigration);
+await migrate(2);
 const readContent = async () => (await db.query('SELECT * FROM content_item ORDER BY id')).rows;
 const oldContent = await readContent();
-await db.exec(illustrationMigration);
+await migrate(3);
 const migratedContent = await readContent();
-const migrationRecord = 'SELECT applied_at::text FROM schema_migration WHERE version=3';
-const firstApplication = (await db.query(migrationRecord)).rows;
-// 재실행 시 이미 선택한 그림과 최초 적용 시각이 유지되어야 함.
 await db.exec("UPDATE content_item SET illustration_code='KYOTO_2' WHERE id=2");
-await db.exec(illustrationMigration);
 const originalPhotos = (await db.query('SELECT * FROM photo_asset ORDER BY id')).rows;
 const originalLinks = (await db.query('SELECT * FROM revision_photo ORDER BY id')).rows;
-await db.exec(photoMigration);
+await migrate(4);
 const photoState = async () => ({
-  applied: (await db.query('SELECT applied_at::text FROM schema_migration WHERE version=4')).rows,
   published: (await db.query('SELECT published_revision_id FROM city WHERE id=3')).rows[0]
     .published_revision_id,
   assets: (await db.query('SELECT * FROM photo_asset ORDER BY id')).rows,
@@ -103,8 +108,17 @@ const photoState = async () => ({
 });
 const migratedPhotos = await photoState();
 await db.exec('UPDATE revision_photo SET focus_x=17, focus_y=82 WHERE id=1');
-const beforeReplay = await photoState();
-await db.exec(photoMigration);
+const beforeRetry = await photoState();
+await db.exec("INSERT INTO photo_cleanup_job(storage_key) VALUES ('legacy-test')");
+await migrate(5);
+const retry = (
+  await db.query(
+    "SELECT failure_count, next_attempt_at IS NOT NULL AS ready FROM photo_cleanup_job WHERE storage_key='legacy-test'",
+  )
+).rows;
+await db.exec("DELETE FROM photo_cleanup_job WHERE storage_key='legacy-test'");
+for (const version of [...migrations.keys()].filter((v) => v > 5).sort((a, b) => a - b))
+  await migrate(version);
 
 // PGlite에는 psql의 계정 생성 명령이 없으므로 실제 프로비저닝 파일의 권한 SQL을 적용한다.
 const provision = await readFile(
@@ -141,16 +155,11 @@ const cases = [];
 const reject = (name, sql, code, constraint) => cases.push({ name, sql, code, constraint });
 const accept = (name, sql, assertion) => cases.push({ name, sql, assertion });
 
-accept('모든 SQL 파일의 버전이 재실행 후 한 번씩 기록됨', 'SELECT 1', async () => {
-  const { rows } = await db.query('SELECT version FROM schema_migration ORDER BY version');
-  assert.deepEqual(
-    rows.map(({ version }) => version),
-    versions,
-  );
+accept('V5 기존 사진 정리 대기 작업이 즉시 재시도 가능한 상태로 유지됨', 'SELECT 1', () => {
+  assert.deepEqual(retry, [{ failure_count: 0, ready: true }]);
 });
 
 accept('004 적용 시 기존 PNG 키·검수 시각·사진 순서·게시 ID 유지', 'SELECT 1', () => {
-  assert.equal(migratedPhotos.applied.length, 1);
   assert.equal(migratedPhotos.published, 103);
   assert.deepEqual(
     migratedPhotos.links,
@@ -171,8 +180,8 @@ accept('004 적용 시 기존 PNG 키·검수 시각·사진 순서·게시 ID �
     for (const key of Object.keys(old)) assert.deepEqual(asset[key], old[key]);
   }
 });
-accept('004 재실행 시 최초 적용·연결 시각과 변경한 초점 보존', 'SELECT 1', async () => {
-  assert.deepEqual(await photoState(), beforeReplay);
+accept('V5 이후 최초 연결 시각과 변경한 사진 초점 보존', 'SELECT 1', async () => {
+  assert.deepEqual(await photoState(), beforeRetry);
 });
 const cityDetailSql = await readFile(
   new URL('../../backend/src/main/resources/sql/city-detail.sql', import.meta.url),
@@ -188,9 +197,7 @@ accept('003 적용 시 기존 초안과 게시 콘텐츠를 보존하고 그림 
     oldContent.map((item) => ({ ...item, illustration_code: null })),
   );
 });
-accept('003 재실행 시 최초 적용 기록과 선택한 그림을 보존함', 'SELECT 1', async () => {
-  assert.equal(firstApplication.length, 1);
-  assert.deepEqual((await db.query(migrationRecord)).rows, firstApplication);
+accept('후속 마이그레이션에서 선택한 그림을 보존함', 'SELECT 1', async () => {
   assert.deepEqual(
     await readContent(),
     migratedContent.map((item) =>
@@ -212,15 +219,13 @@ accept(
     assert.equal(detail.countrySafety, null);
   },
 );
-accept('기존 안전 확인과 출처를 보존하면서 마이그레이션을 한 번만 기록', 'SELECT 1', async () => {
+accept('기존 안전 확인과 출처를 보존함', 'SELECT 1', async () => {
   const { rows } = await db.query(`SELECT
-    (SELECT count(*) FROM schema_migration WHERE version=2)::int AS applied,
     i.reliability_status, d.publisher_type, d.channel, s.checked_at IS NOT NULL AS checked
     FROM safety_source s JOIN source_document d ON d.id=s.source_document_id
     JOIN safety_item i ON i.id=s.safety_item_id WHERE i.id=1`);
   const old = rows[0];
   if (
-    old.applied !== 1 ||
     old.reliability_status !== 'ACTIVE' ||
     old.publisher_type !== 'UNKNOWN' ||
     old.channel !== 'UNKNOWN' ||

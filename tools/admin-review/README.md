@@ -25,14 +25,14 @@ node tools/api-contract/verify-integration.mjs
 export TRIPEE_REVIEW_PROJECT=tripee-admin-review
 export TRIPEE_API_ORIGIN=http://127.0.0.1:8080
 export TRIPEE_REVIEW_CREDENTIALS=.local-archive/admin-review-credentials.json
-docker compose -p "$TRIPEE_REVIEW_PROJECT" -f infra/compose.yaml --env-file infra/.env up -d --wait db
-docker compose -p "$TRIPEE_REVIEW_PROJECT" -f infra/compose.yaml --env-file infra/.env run --rm --no-deps db-provision
+export COMPOSE_PROJECT_NAME="$TRIPEE_REVIEW_PROJECT"
+pnpm db:setup
 node tools/admin-review/prepare-local.mjs
 ```
 
 기본 프로젝트 이름에는 하이픈과 영문 소문자·숫자로 된 접미사를 붙일 수 있다. 각 환경은 별도 복제본에서 실행해 로컬 자격 증명과 등록 기록이 섞이지 않도록 한다. 계정 준비 시 기존 비밀번호는 변경하지 않는다. `infra/.env`와 `.local-archive/`는 공유하지 않는다.
 
-[백엔드 안내](../../backend/README.md)에 따라 같은 DB 설정으로 별도 터미널에서 postgres 프로필 서버를 실행한다. 서버 포트와 TRIPEE_API_ORIGIN을 일치시킨다. 기존 볼륨도 서버를 시작하기 전에 db-provision을 다시 실행한다.
+[백엔드 안내](../../backend/README.md)에 따라 같은 DB 설정으로 별도 터미널에서 postgres 프로필 서버를 실행한다. 서버 포트와 TRIPEE_API_ORIGIN을 일치시킨다. 기존 볼륨은 [Flyway 전환 절차](../../docs/backend/flyway.md)를 먼저 확인한다.
 
 ## 실제 서버 검사 순서
 

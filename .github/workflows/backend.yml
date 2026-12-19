@@ -11,6 +11,7 @@ on:
       - 'frontend/tests/illustrations.test.js'
       - 'tools/api-contract/**'
       - 'tools/db-validation/**'
+      - 'tools/db/**'
       - 'tools/dev-data/kyoto.json'
       - 'pnpm-lock.yaml'
       - 'package.json'
@@ -20,6 +21,20 @@ permissions:
   contents: read
 
 jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 병합된 SQL 보호와 새 버전 순서 검사
+        run: node tools/db/check-migrations.mjs "${{ github.event.pull_request.base.sha }}"
+      - name: PostgreSQL 기존 볼륨 전환과 반복 실행 검증
+        run: node tools/db/test-adoption.mjs
+
   verify:
     runs-on: ubuntu-latest
     steps:

@@ -64,7 +64,7 @@ if (!current.version().equals(supplied)) {
 
 ### C5. 편집권 정책과 코드 표기 정리
 
-[EditLockService](../../../backend/src/main/java/com/tripee/backend/service/admin/EditLockService.java)와 [EditLockRepository](../../../backend/src/main/java/com/tripee/backend/repository/admin/EditLockRepository.java)에서 [EditLeasePolicy](../../../backend/src/main/java/com/tripee/backend/model/admin/EditLeasePolicy.java)를 공유한다. 갱신 간격은 60초, 유효 기간은 300초이다. 서버 시각이 이전 갱신 시각보다 이른 경우에도 만료 시각을 앞당기지 않는다. [DB 제약](../../../backend/db/schema.sql#L292)과 API의 값은 유지한다.
+[EditLockService](../../../backend/src/main/java/com/tripee/backend/service/admin/EditLockService.java)와 [EditLockRepository](../../../backend/src/main/java/com/tripee/backend/repository/admin/EditLockRepository.java)에서 [EditLeasePolicy](../../../backend/src/main/java/com/tripee/backend/model/admin/EditLeasePolicy.java)를 공유한다. 갱신 간격은 60초, 유효 기간은 300초이다. 서버 시각이 이전 갱신 시각보다 이른 경우에도 만료 시각을 앞당기지 않는다. [DB 제약](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L292)과 API의 값은 유지한다.
 
 관련 파일을 수정할 때 동일 패키지의 와일드카드 import, 불필요한 전체 패키지명, 매개변수 들여쓰기를 함께 정리한다. 무관한 파일의 일괄 포맷 변경은 제외한다.
 

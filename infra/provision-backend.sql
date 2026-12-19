@@ -3,6 +3,9 @@ SELECT pg_advisory_xact_lock(hashtextextended('tripee_backend provisioning', 0))
 
 DO $$
 BEGIN
+    IF to_regclass('tripee.flyway_schema_history') IS NULL THEN
+        RAISE EXCEPTION 'Flyway is not initialized. See docs/backend/flyway.md';
+    END IF;
     IF EXISTS (
         SELECT FROM pg_roles
         WHERE rolname = 'tripee_backend'
@@ -24,14 +27,6 @@ SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tripee_backend') AS cre
 GRANT USAGE ON SCHEMA tripee TO tripee_backend;
 GRANT SELECT ON tripee.safety_current_source TO tripee_backend;
 GRANT SELECT, INSERT, UPDATE ON tripee.safety_source_check TO tripee_backend;
-CREATE TABLE IF NOT EXISTS tripee.photo_cleanup_job (
-    storage_key varchar(512) PRIMARY KEY,
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
--- 기존 대기 행을 보존하고 즉시 처리 가능하게 한다. NULL은 수동 점검 대상이다.
-ALTER TABLE tripee.photo_cleanup_job
-    ADD COLUMN IF NOT EXISTS failure_count integer NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
-    ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz DEFAULT CURRENT_TIMESTAMP;
 GRANT SELECT, INSERT, DELETE ON tripee.photo_cleanup_job TO tripee_backend;
 GRANT UPDATE (failure_count, next_attempt_at) ON tripee.photo_cleanup_job TO tripee_backend;
 

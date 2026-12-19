@@ -1,6 +1,6 @@
 # 사진 관리 DB 상세 설계안
 
-2026-12-17 [사진 정책](city-detail-policy.md)을 [004 마이그레이션](../backend/db/migrations/004-photo-rights.sql)에 반영함. 격리 PostgreSQL에서 초기화·기존 003 전환·재실행을 확인함. 기존 개발 DB는 [Docker 개발 절차](backend/docker-development.md)에 따라 db-provision을 다시 실행함.
+2026-12-17 [사진 정책](city-detail-policy.md)을 [004 마이그레이션](../backend/db/migrations/V4__photo_rights.sql)에 반영함. 격리 PostgreSQL에서 초기화·기존 003 전환·재실행을 확인함. 기존 개발 DB는 [Docker 개발 절차](backend/docker-development.md)에 따라 [Flyway 전환 절차](backend/flyway.md)를 따름.
 
 ## 1. 재검수와 재공개
 

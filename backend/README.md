@@ -12,7 +12,7 @@ cd backend
 
 ## PostgreSQL 연결
 
-[개발 DB 실행 안내](../docs/backend/docker-development.md)에 따라 DB를 시작하고 앱 계정 `tripee_backend`를 준비함. 기존 개발 DB도 `infra/`에서 `docker compose run --rm --no-deps db-provision`을 한 번 다시 실행해 상세·태그 조회 권한을 적용함. `postgres` 프로필은 기본 스키마를 `tripee`로 지정하며 DDL 초기화는 Compose가 담당함.
+[개발 DB 실행 안내](../docs/backend/docker-development.md)에 따라 DB를 시작하고 앱 계정 `tripee_backend`를 준비함. 저장소 루트에서 `pnpm db:setup`으로 Flyway 적용 후 앱 권한을 설정함. 수동 관리 DB의 최초 전환은 [인계 안내](../docs/backend/flyway.md)를 따름. Spring Boot의 `postgres` 프로필은 앱 계정만 사용함.
 
 Mac의 zsh에서 `backend/`로 이동한 뒤 아래 명령을 실행함. 첫 줄에서 `infra/.env`에 설정한 앱 비밀번호를 입력함. 호스트에서 실행하는 Gradle은 Compose의 환경 파일을 자동으로 읽지 않음.
 
@@ -107,7 +107,7 @@ PostgreSQL 데이터 접근 방식과 변경 기준은 [데이터 접근 결정]
 
 ## 안전정보 원문 점검
 
-기존 개발 DB는 저장소 루트에서 `docker compose --env-file infra/.env -f infra/compose.yaml --profile setup run --rm db-provision`을 실행함. 기존 볼륨에 002 마이그레이션과 앱 권한이 적용됨. 새 DB는 초기화 때 동일한 SQL을 적용함.
+DB 변경을 받은 뒤 저장소 루트에서 `pnpm db:setup`을 실행하고 `pnpm db:validate`로 적용 이력을 확인함.
 
 관리자는 도시 안전정보 또는 ‘일본 전국 공지’에서 원문을 대조하고 게시함. 메모, 원문 발췌, 예외 게시 사유는 관리자 화면과 게시 이력에서 확인함. 원문이 잘못되어 정정·철회하는 경우 새 판을 게시함. 공지에 적힌 기간이 끝난 경우에는 종료 시각 이후 원문을 확인하고 ‘예정 기간 종료’로 게시해야 이력에서 종료 사유가 구분됨.
 
