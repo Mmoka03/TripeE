@@ -61,7 +61,10 @@
               "url": "https://example.com/source",
               "title": "검수 자료",
               "publisher": "테스트 발행기관",
-              "createdAt": "2026-01-01T00:00:00Z"
+              "createdAt": "2026-01-01T00:00:00Z",
+              "publisherType": "GOVERNMENT",
+              "channel": "WEBSITE",
+              "sourcePublishedAt": null
             },
             "evidenceNote": "원문과 현재 문구 대조",
             "checkedAt": "2026-01-01T00:00:00Z",
@@ -260,10 +263,17 @@
     "imageUrl": "/api/v1/media/photo-assets/11",
     "sourceUrl": "https://example.com/photo",
     "creatorName": "테스트 저작자",
-    "licenseName": "테스트 이용 조건",
-    "licenseUrl": null,
+    "licenseName": "CC0 1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
     "usageNote": "테스트 fixture",
-    "rightsCheckedAt": "2026-01-01T00:00:00Z"
+    "rightsCheckedAt": "2026-01-01T00:00:00Z",
+    "sourceKind": "CC0",
+    "largeImageUrl": "/api/v1/media/photo-assets/11/large",
+    "blockedAt": null,
+    "rightsVersion": "1",
+    "publiclyVisible": false,
+    "hasOriginal": true,
+    "duplicate": false
   },
   "event": {
     "id": "41",

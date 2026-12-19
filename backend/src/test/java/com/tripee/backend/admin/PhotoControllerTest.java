@@ -1,6 +1,6 @@
 package com.tripee.backend.admin;
 import com.tripee.backend.common.exception.ApiException;
-import com.tripee.backend.repository.admin.PhotoRepository.PhotoAsset;
+import com.tripee.backend.repository.admin.jdbc.PhotoRightsRepository.Asset;
 import com.tripee.backend.service.admin.PhotoService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -21,12 +21,12 @@ class PhotoControllerTest extends AdminHttpTestBase {
   MockMultipartFile metadata(String json){return new MockMultipartFile("metadata","metadata.json","application/json",json.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
   @Test void multipartPartsBindToServiceAndReturnAssetLocation() throws Exception {
     // 바이트 디코딩은 PhotoServiceTest 담당. 이 테스트는 multipart 바인딩 담당임.
-    var asset=new JsonMapper().treeToValue(fixture("photo"),PhotoAsset.class);
-    when(photos.upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any(),eq(body(METADATA)))).thenReturn(asset);
+    var asset=new JsonMapper().treeToValue(fixture("photo"),Asset.class);
+    when(photos.upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any(),eq(body(METADATA)),isNull())).thenReturn(asset);
     mvc.perform(lease(multipart(PATH).file(file()).file(metadata(METADATA))))
         .andExpect(status().isCreated()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("Location","/api/v1/media/photo-assets/11")).andExpect(jsonPath("$.cityId").value(CITY));
-    verify(photos).upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),argThat(f->f.getOriginalFilename().equals("test.png") && f.getSize()==3),eq(body(METADATA)));
-    when(photos.list(CITY_ID,ACTOR,TOKEN,session)).thenReturn(new PhotoService.Items(List.of(asset)));
+    verify(photos).upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),argThat(f->f.getOriginalFilename().equals("test.png") && f.getSize()==3),eq(body(METADATA)),isNull());
+    when(photos.list(CITY_ID,ACTOR,TOKEN,session)).thenReturn(new PhotoService.Items<>(List.of(asset)));
     mvc.perform(lease(get(PATH))).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.items[0].id").value("11"));
     verify(photos).list(CITY_ID,ACTOR,TOKEN,session);
   }
@@ -46,7 +46,7 @@ class PhotoControllerTest extends AdminHttpTestBase {
   }
   @ParameterizedTest @CsvSource({"409,EDIT_LOCK_NOT_OWNED","413,PAYLOAD_TOO_LARGE","422,VALIDATION_FAILED"})
   void uploadServiceErrorsKeepProblemDetails(int status,String code) throws Exception {
-    when(photos.upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any(),any())).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"사진 등록 실패"));
+    when(photos.upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any(),any(),isNull())).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"사진 등록 실패"));
     mvc.perform(lease(multipart(PATH).file(file()).file(metadata(METADATA)))).andExpect(problem(status,code,PATH));
   }
 }

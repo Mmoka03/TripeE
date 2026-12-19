@@ -60,11 +60,16 @@ class DraftContentStore {
           .param("revision", revision).param("tag", Long.parseLong(tag.asString())).update();
     }
     jdbc.sql("DELETE FROM revision_photo WHERE revision_id=:revision").param("revision", revision).update();
+    var existingPhotos = new java.util.HashMap<String, JsonNode>();
+    for (var photo : before.get("photos")) existingPhotos.put(photo.at("/asset/id").asString(), photo);
     for (JsonNode photo : input.get("photos")) {
+      var focus = photo.has("focusX") ? photo : existingPhotos.get(photo.get("photoAssetId").asString());
       jdbc.sql("""
-          INSERT INTO revision_photo(revision_id,photo_asset_id,display_order,alt_text,caption)
-          VALUES (:revision,:asset,:position,:alt,:caption)
+          INSERT INTO revision_photo(revision_id,photo_asset_id,display_order,alt_text,caption,focus_x,focus_y)
+          VALUES (:revision,:asset,:position,:alt,:caption,:x,:y)
           """).param("revision", revision).param("asset", Long.parseLong(photo.get("photoAssetId").asString()))
+          .param("x", focus == null ? 50 : focus.get("focusX").asInt())
+          .param("y", focus == null ? 50 : focus.get("focusY").asInt())
           .param("position", photo.get("displayOrder").asInt())
           .param("alt", nullable(photo.get("altText")), java.sql.Types.VARCHAR)
           .param("caption", nullable(photo.get("caption")), java.sql.Types.VARCHAR).update();
@@ -82,12 +87,14 @@ class DraftContentStore {
       }
       boolean unchanged = old != null && old.get("kind").equals(item.get("kind"))
           && old.get("title").equals(item.get("title")) && old.get("body").equals(item.get("body"));
+      String illustration = item.hasNonNull("illustrationCode") ? item.get("illustrationCode").asString() : null;
       long itemId;
       if (oldId == null) {
         itemId = jdbc.sql("""
-            INSERT INTO content_item(revision_id,kind,title,body,display_order,is_selected)
-            VALUES (:revision,:kind,:title,:body,:position,:selected) RETURNING id
+            INSERT INTO content_item(revision_id,kind,title,body,display_order,is_selected,illustration_code)
+            VALUES (:revision,:kind,:title,:body,:position,:selected,:illustration) RETURNING id
             """).param("revision", revision).param("kind", item.get("kind").asString())
+            .param("illustration", illustration, java.sql.Types.VARCHAR)
             .param("title", nullable(item.get("title")), java.sql.Types.VARCHAR)
             .param("body", nullable(item.get("body")), java.sql.Types.VARCHAR)
             .param("position", item.get("displayOrder").asInt()).param("selected", item.get("isSelected").asBoolean())
@@ -95,9 +102,13 @@ class DraftContentStore {
       } else {
         itemId = oldId;
         jdbc.sql("""
-            UPDATE content_item SET kind=:kind,title=:title,body=:body,display_order=:position,is_selected=:selected
+            UPDATE content_item SET kind=:kind,title=:title,body=:body,display_order=:position,is_selected=:selected,
+              illustration_code=CASE WHEN :kind <> 'EXPERIENCE' THEN NULL
+                                     WHEN :hasIllustration THEN :illustration ELSE illustration_code END
             WHERE id=:id AND revision_id=:revision
             """).param("revision", revision).param("id", itemId).param("kind", item.get("kind").asString())
+            .param("hasIllustration", item.has("illustrationCode"))
+            .param("illustration", illustration, java.sql.Types.VARCHAR)
             .param("title", nullable(item.get("title")), java.sql.Types.VARCHAR)
             .param("body", nullable(item.get("body")), java.sql.Types.VARCHAR)
             .param("position", item.get("displayOrder").asInt()).param("selected", item.get("isSelected").asBoolean()).update();
@@ -116,7 +127,7 @@ class DraftContentStore {
         boolean preserve = oldSource != null
             && oldSource.get("evidenceNote").equals(source.get("evidenceNote"))
             && !oldSource.get("checkedAt").isNull();
-        links.add(new DraftSourceStore.Link(Long.parseLong(id), nullable(source.get("evidenceNote")),
+        links.add(new DraftSourceStore.Link(Long.parseLong(id), nullable(source.get("evidenceNote")), null,
             source.get("reviewAction").asString().equals("CONFIRM"),
             preserve ? oldSource.get("checkedAt").asString() : null,
             preserve ? Long.parseLong(oldSource.at("/checkedBy/id").asString()) : null));

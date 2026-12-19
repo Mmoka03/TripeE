@@ -1,4 +1,4 @@
-SELECT jsonb_build_object(
+jsonb_build_object(
     'revisionId', sr.id::text,
     'reviewState', COALESCE(sr.review_state, 'UNVERIFIED'),
     'publishedAt', to_char(sr.published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -21,6 +21,9 @@ SELECT jsonb_build_object(
                 'displayOrder', i.display_order,
                 'effectiveFrom', to_char(i.effective_from AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
                 'effectiveUntil', to_char(i.effective_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                'reliabilityStatus', i.reliability_status,
+                'conflictSummary', i.conflict_summary,
+                'exceptionReason', i.exception_reason,
                 'sources', COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -29,9 +32,13 @@ SELECT jsonb_build_object(
                                 'url', d.url,
                                 'title', d.title,
                                 'publisher', d.publisher,
+                                'publisherType', d.publisher_type,
+                                'channel', d.channel,
+                                'sourcePublishedAt', to_char(d.source_published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
                                 'createdAt', to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
                             ),
                             'evidenceNote', ss.evidence_note,
+                            'evidenceExcerpt', ss.evidence_excerpt,
                             'checkedAt', to_char(ss.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
                             'checkedBy', CASE WHEN reviewer.id IS NULL THEN NULL ELSE
                                 jsonb_build_object('id', reviewer.id::text, 'displayName', reviewer.display_name)
@@ -48,8 +55,4 @@ SELECT jsonb_build_object(
         FROM safety_item i
         WHERE i.safety_revision_id = sr.id
     ), '[]'::jsonb)
-) AS result
-FROM city c
-LEFT JOIN safety_revision sr ON sr.id = c.published_safety_revision_id
-LEFT JOIN admin_account a ON a.id = sr.published_by
-WHERE c.id = :city
+)

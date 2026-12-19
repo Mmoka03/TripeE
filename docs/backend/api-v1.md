@@ -37,7 +37,7 @@
 - 좌표는 숫자, 빈 값은 null, 빈 목록은 []. 빈 문자열/공백 입력은 클라이언트가 null로 정리해 전송한다. 허용되지 않은 필드와 잘못된 형식은 거부한다.
 - 초안의 제목/본문 등은 null로 저장 가능하지만, 게시 기준을 통과해야 공개된다. title 최대 200자, body 3,000자, 근거 메모 4,000자.
 - 같은 도시라도 공개 응답과 관리자 응답 DTO를 분리한다. 공개 응답에는 관리자·초안·잠금 토큰·실제 저장 경로·검토 메모를 넣지 않는다.
-- 공개 조회도 일단 `Cache-Control: no-store`로 시작한다. 안전정보/비공개 전환의 오래된 캐시 문제를 피하고, 캐시 최적화는 후속으로 검토한다.
+- 공개 JSON은 `Cache-Control: no-store`로 반환한다. 패널·확대 사진은 익명 조회 시 `private, no-cache`로 재사용 전 공개 여부를 다시 검사하고, 관리자 조회 시 `private, no-store`로 저장을 막는다.
 - 모든 관리자 응답은 no-store. URL/요청 로그에 비밀번호·세션·잠금 토큰·CSRF 토큰을 남기지 않는다.
 - GET은 편집 잠금 획득, 활동 시각 연장, 이력 변경을 수행하지 않는다.
 - 조건 검사 실패는 부분 반영하지 않는다. 쓰기 작업은 서버 트랜잭션 단위로 처리한다.
@@ -60,13 +60,14 @@
 
 경로는 모두 `/api/v1` 기준이다.
 
-| Method | 경로                            | 응답/동작                                    |
-| ------ | ------------------------------- | -------------------------------------------- |
-| GET    | `/cities`                       | 지도 핀용 도시 전체 목록. 선택 `countryCode` |
-| GET    | `/cities/{cityId}`              | 공개 상세 또는 정보 준비 중 객체             |
-| GET    | `/search?q=교토&limit=10`       | CITY/COUNTRY를 구분한 검색 결과              |
-| GET    | `/tags`                         | 활성 태그 사전                               |
-| GET    | `/media/photo-assets/{assetId}` | 이미지 바이트. 공개 자산만 익명 허용         |
+| Method | 경로                                  | 응답/동작                                    |
+| ------ | ------------------------------------- | -------------------------------------------- |
+| GET    | `/cities`                             | 지도 핀용 도시 전체 목록. 선택 `countryCode` |
+| GET    | `/cities/{cityId}`                    | 공개 상세 또는 정보 준비 중 객체             |
+| GET    | `/search?q=교토&limit=10`             | CITY/COUNTRY를 구분한 검색 결과              |
+| GET    | `/tags`                               | 활성 태그 사전                               |
+| GET    | `/media/photo-assets/{assetId}`       | 패널용 사진. 공개 자산만 익명 허용           |
+| GET    | `/media/photo-assets/{assetId}/large` | 확대용 사진. 패널용과 같은 공개 조건         |
 
 ### 지도와 검색
 
@@ -98,6 +99,12 @@
 
 PUBLIC은 사진·태그·경험(최대 3개)·방문 시기·접근·현지 이동·고려사항·현재 안전정보를 포함한다. 내용 형식은 OpenAPI PublishedCity를 따른다. HIDDEN/삭제/존재하지 않는 ID는 공개 상세에서 모두 404다. 과거 도시 상태나 내부 초안을 드러내지 않는다.
 
+`photos`는 현재 공개본에서 권리 확인이 끝나고 차단되지 않은 사진만 `displayOrder` 순으로 반환한다. 남은 첫 사진이 대표가 된다. 모든 사진이 차단돼도 도시 상세는 200과 `photos: []`를 반환하며 본문과 안전정보를 유지한다. 두 크기 파일도 같은 기준으로 익명 접근을 검사하고, 공개할 수 없으면 404를 반환한다.
+
+사진마다 `imageUrl`(패널용), `largeImageUrl`(확대용), `focusX`·`focusY`, `workTitle`·`sourceUrl`을 포함한다. 작품명이 없거나 직접 촬영으로 외부 원문이 없으면 해당 키의 값은 `null`이다. 내부 검수 메모·증빙·비공개 원본 경로는 공개 응답에서 제외한다.
+
+공개 상세의 `experiences[]`와 관리자 초안의 `contentItems[]` 중 `EXPERIENCE` 항목에는 선택한 삽화 코드 `illustrationCode`를 반환한다. 미선택 값은 `null`이다. 이전 응답에서 필드가 없거나 현재 목록에서 찾을 수 없는 코드여도 경험 본문을 표시한다. 공개 상세는 게시된 버전의 삽화만 사용한다.
+
 안전 항목에는 CURRENT/UPCOMING/EXPIRED를 반환한다. EXPIRED/UPCOMING을 현재 경보 배지로 표시하지 않는다. 과거 경보가 끝났다고 자동으로 '미발령'으로 바꾸지 않는다. 유효한 공식 정보가 없으면 '현재 상태 재확인 필요'로 표시하고 출처·확인일을 보여준다.
 
 ## 5. 관리자 API 목록
@@ -116,28 +123,33 @@ PUBLIC은 사진·태그·경험(최대 3개)·방문 시기·접근·현지 이
 
 ### 도시·잠금·초안
 
-| Method | 경로                                          | 성공 | 조건                                                              |
-| ------ | --------------------------------------------- | ---- | ----------------------------------------------------------------- |
-| GET    | `/admin/cities`                               | 200  | 목록, 커서·검색·상태 필터                                         |
-| POST   | `/admin/cities`                               | 201  | HIDDEN 도시+초안 생성; countryId 필수, 나머지 기본 내용 null 가능 |
-| GET    | `/admin/cities/{cityId}`                      | 200  | 관리 상태와 ETag, 초안 본문 없음                                  |
-| PATCH  | `/admin/cities/{cityId}`                      | 200  | HIDDEN/PREPARING만; 편집권+If-Match                               |
-| DELETE | `/admin/cities/{cityId}`                      | 204  | 편집권+If-Match; 이력과 삭제를 함께 처리                          |
-| GET    | `/admin/cities/{cityId}/edit-lock`            | 200  | 소유자·만료 시각 조회, 토큰 비공개                                |
-| POST   | `/admin/cities/{cityId}/edit-lock`            | 201  | editorInstanceId로 새 편집권 획득                                 |
-| POST   | `/admin/cities/{cityId}/edit-lock/heartbeats` | 200  | 토큰으로 1분 간격 생존 확인                                       |
-| DELETE | `/admin/cities/{cityId}/edit-lock`            | 204  | 본인 편집권 반납                                                  |
-| POST   | `/admin/cities/{cityId}/draft`                | 201  | 편집권 필요; 공개본을 복사해 초안 생성                            |
-| GET    | `/admin/cities/{cityId}/draft`                | 200  | 본인 편집권 필요; 다른 관리자는 초안 진입 불가                    |
-| PUT    | `/admin/cities/{cityId}/draft`                | 200  | 편집권+If-Match; 전체 초안 저장                                   |
-| DELETE | `/admin/cities/{cityId}/draft`                | 204  | 편집권+If-Match; 초안 폐기, 공개본 유지                           |
-| POST   | `/admin/cities/{cityId}/draft/preview`        | 200  | expectedRevisionId/editVersion 확인, 게시 준비 상태 반환          |
-| POST   | `/admin/cities/{cityId}/draft/publications`   | 201  | 게시 요건 재검사, 전체 게시, 편집권 반납                          |
-| POST   | `/admin/cities/{cityId}/draft/safety-reviews` | 200  | 최신 안전정보와 수정 내용을 재검토하여 초안에 저장                |
+| Method | 경로                                           | 성공 | 조건                                                              |
+| ------ | ---------------------------------------------- | ---- | ----------------------------------------------------------------- |
+| GET    | `/admin/cities`                                | 200  | 목록, 커서·검색·상태 필터                                         |
+| POST   | `/admin/cities`                                | 201  | HIDDEN 도시+초안 생성; countryId 필수, 나머지 기본 내용 null 가능 |
+| GET    | `/admin/cities/{cityId}`                       | 200  | 관리 상태와 ETag, 초안 본문 없음                                  |
+| PATCH  | `/admin/cities/{cityId}`                       | 200  | HIDDEN/PREPARING만; 편집권+If-Match                               |
+| DELETE | `/admin/cities/{cityId}`                       | 204  | 편집권+If-Match; 이력과 삭제를 함께 처리                          |
+| GET    | `/admin/cities/{cityId}/edit-lock`             | 200  | 소유자·만료 시각 조회, 토큰 비공개                                |
+| POST   | `/admin/cities/{cityId}/edit-lock`             | 201  | editorInstanceId로 새 편집권 획득                                 |
+| POST   | `/admin/cities/{cityId}/edit-lock/heartbeats`  | 200  | 토큰으로 1분 간격 생존 확인                                       |
+| POST   | `/admin/cities/{cityId}/edit-lock/resumptions` | 200  | 본인 편집 재개; 확인한 편집 창 ID와 새 편집 창 ID 필요            |
+| DELETE | `/admin/cities/{cityId}/edit-lock`             | 204  | 본인 편집권 반납                                                  |
+| POST   | `/admin/cities/{cityId}/draft`                 | 201  | 편집권 필요; 공개본을 복사해 초안 생성                            |
+| GET    | `/admin/cities/{cityId}/draft`                 | 200  | 본인 편집권 필요; 다른 관리자는 초안 진입 불가                    |
+| PUT    | `/admin/cities/{cityId}/draft`                 | 200  | 편집권+If-Match; 전체 초안 저장                                   |
+| DELETE | `/admin/cities/{cityId}/draft`                 | 204  | 편집권+If-Match; 초안 폐기, 공개본 유지                           |
+| POST   | `/admin/cities/{cityId}/draft/preview`         | 200  | expectedRevisionId/editVersion 확인, 게시 준비 상태 반환          |
+| POST   | `/admin/cities/{cityId}/draft/publications`    | 201  | 게시 요건 재검사, 전체 게시, 편집권 반납                          |
+| POST   | `/admin/cities/{cityId}/draft/safety-reviews`  | 200  | 최신 안전정보와 수정 내용을 재검토하여 초안에 저장                |
 
 POST 도시 생성은 DB 트랜잭션으로 초안까지 생성한다. 편집 잠금은 별도로 획득하므로 생성 응답만으로 수정 권한이 생기지 않는다. 기존 초안이 있을 때 POST draft는 409 DRAFT_ALREADY_EXISTS를 반환하며 GET으로 이어서 편집한다.
 
-편집 토큰은 X-Edit-Lock-Token 헤더로 전송하고 URL에 넣지 않는다. 만료 기준은 서버 시각이며 응답의 serverTime/expiresAt은 화면 안내에만 사용한다. 잠금 획득에 대한 응답을 잃어 원문 토큰을 받지 못했다면 해시에서 재발급하지 않는다. 잠금 상태를 확인하고 최대 5분 만료 후 다시 획득한다. 강제 탈취 API는 없다.
+편집 토큰은 X-Edit-Lock-Token 헤더로 전송하고 URL에 넣지 않는다. 만료 기준은 서버 시각이며 응답의 serverTime/expiresAt은 화면 안내에만 사용한다. 다른 관리자의 잠금을 가져오는 API는 없다.
+
+본인 편집 재개는 `POST .../edit-lock/resumptions`에 `expectedEditorInstanceId`와 새로운 `editorInstanceId`를 전송한다. 같은 관리자·같은 로그인 세션의 유효한 잠금만 가능하다. 도시 행 잠금 안에서 세션과 기존 편집 창을 확인하고 새 토큰으로 교체한다. 확인 후 다른 창이 먼저 재개했다면 `409 EDIT_LOCK_CHANGED`다. 이전 토큰의 저장·heartbeat·반납은 거부한다. 만료된 잠금은 재개하지 않고 새로 획득한다.
+
+새로고침하거나 획득 응답을 잃은 경우에도 상태를 조회한 뒤 명시적으로 본인 편집을 재개할 수 있다. 기존 토큰을 해시에서 복원하지 않는다. 다른 로그인 세션의 잠금은 최대 5분 만료를 기다린다. 재개는 마지막 저장본을 읽으며 미저장 입력을 복구하지 않는다.
 
 ### 안전정보·사진·출처·AI·이력
 
@@ -154,7 +166,7 @@ POST 도시 생성은 DB 트랜잭션으로 초안까지 생성한다. 편집 �
 | GET        | `/admin/audit-events?cityRefId=1`                     | 삭제된 도시 포함 감사 이력 목록                                |
 | GET        | `/admin/audit-events/{eventId}`                       | 독립된 이력 스냅샷 조회                                        |
 
-도시가 삭제되면 도시 하위 경로는 404지만 `/admin/audit-events`는 계속 사용 가능하다. 일반 이력에는 게시 당시 안전정보, 독립 안전 게시 이력에는 해당 변경 시점 안전정보가 나타난다. 복원/과거 포인터 되돌리기 API는 없다.
+도시 삭제 후에도 `/admin/audit-events`와 보존 중인 사진 증빙의 목록·파일·폐기 보류 경로를 사용할 수 있다. 나머지 도시 하위 경로는 404를 반환한다. 일반 이력에는 게시 당시 안전정보, 독립 안전 게시 이력에는 해당 변경 시점 안전정보가 나타난다. 복원/과거 포인터 되돌리기 API는 없다.
 
 일반 게시 이력의 새 형식은 snapshotSchemaVersion과 afterData.schemaVersion이 모두 2다. draft, country, tags와 게시 확정 후의 safety를 보존한다. 기존 1번 형식의 이력은 수정하지 않으며 일부 필드가 없을 수 있다. 독립 안전 게시 이벤트의 revisionRefId에는 당시 일반 게시본 ID를 기록하며, 당시 게시본이 없으면 null이다.
 
@@ -166,8 +178,12 @@ POST 도시 생성은 DB 트랜잭션으로 초안까지 생성한다. 편집 �
 
 - PUT은 수정 가능한 초안의 전체 교체다. 배열 누락은 422, 빈 배열은 해당 연결을 비운다는 뜻.
 - 기본 필드는 명시적으로 null 가능. tagIds는 중복 없이 전달한다.
-- photos는 기존 photoAssetId, 순서, altText, caption을 전달한다. 제거는 연결만 삭제하며 파일은 유지한다.
+- `photos[]`는 같은 도시의 `photoAssetId`, `displayOrder`, `altText`, `caption`을 전달한다. 제거하면 해당 초안의 연결만 삭제한다.
+- 사진 초점은 촬영 방향을 보정한 뒤 왼쪽 위를 (0, 0)으로 삼는다. `focusX`, `focusY`는 각각 0~100 범위의 정수이며 두 필드를 함께 보내거나 모두 생략한다. 한 축만 보내거나 null·소수·범위 밖 값을 보내면 422다. 생략하면 같은 초안의 동일 사진은 순서가 바뀌어도 기존 초점을 유지하고 새 연결은 (50, 50)을 사용한다.
+- 초안 생성 시 공개본의 초점을 복사한다. 초안과 미리보기의 `DraftPhoto`에는 두 좌표가 항상 있고, `asset`에는 `workTitle`과 `blockedAt`을 nullable로 포함한다. 초점은 버전별로 저장하며 게시 전에는 현재 공개본을 바꾸지 않는다.
 - contentItems의 id=null은 새 항목이다. 기존 id는 현재 초안 소속이어야 하며 공개 버전/다른 초안 ID를 가져올 수 없다. 중복 id는 422.
+- `kind=EXPERIENCE`에서만 선택 필드 `illustrationCode`를 받는다. 필드를 생략하면 같은 ID의 기존 선택을 유지하고 새 경험은 미선택으로 저장한다. 명시적인 `null`은 선택을 해제한다. 다른 종류로 변경하면 기존 삽화를 지운다.
+- 여러 경험이 같은 코드를 쓸 수 있다. 목록에 없는 코드를 보내거나 다른 종류에 이 필드를 포함하면 값이 `null`인 경우까지 422 `VALIDATION_FAILED`로 거부한다. 삽화만 바꿀 때는 `KEEP`으로 기존 출처 확인을 유지한다. 서버 빌드와 OpenAPI 생성은 [공통 삽화 목록](../../frontend/public/illustrations/catalog.json)을 사용한다.
 - 기존 항목이 배열에서 빠지면 해당 초안에서 제거한다. 공개본에는 영향이 없다.
 - displayOrder는 클라이언트 이동 UI가 계산하되 서버가 양수·그룹 내 유일성을 검사한다. 저장 시 필요한 UNIQUE만 지연 검사한다.
 - 모든 콘텐츠 source link는 등록된 sourceDocumentId를 가리킨다. reviewAction=KEEP는 기존 검토 결과 유지, CONFIRM은 현재 관리자와 서버 시각으로 재확인.
@@ -216,16 +232,46 @@ X-Edit-Lock-Token: <lease>
 
 ## 8. 사진과 AI 입력
 
-### 사진
+### 사진 등록과 게시
 
-- 한 요청에 파일 1개와 metadata JSON을 multipart/form-data로 전송한다.
-- 한 장 최대 10 MiB, JPEG/PNG/WebP만 허용하는 기본안. 선언된 MIME뿐 아니라 실제 디코딩 형식·해상도를 확인한다. 픽셀 수 제한은 압축 파일의 과도한 메모리 사용을 막기 위한 제안이다.
-- 파일명은 서버가 생성하고 사용자가 보낸 경로를 사용하지 않는다. 불필요한 위치정보 등 EXIF는 제거하고 실제 이용 조건에 필요한 출처 표기는 메타데이터로 유지한다.
-- sourceUrl을 입력했다고 서버가 그 URL의 이미지를 가져오지는 않는다. 원격 이미지 다운로드 기능은 범위에 없다.
-- rightsConfirmed=true는 관리자 확인 의사표시다. 라이선스/이용 근거가 있어야 하며 rightsCheckedAt은 서버가 기록한다. false이면 검토 전 자산으로 저장할 수 있으나 게시할 수 없다.
-- 업로드된 자산은 자동으로 초안에 붙지 않는다. PUT draft의 photos에 선택하여 추가한다.
-- 기존 자산의 권리 메타데이터를 수정하는 API는 없다. 현재 MVP에서는 새 자산으로 등록한다. 편집 UI에서 업로드 전 권리 항목 확인을 안내한다.
-- 익명 이미지 GET은 현재 PUBLIC 일반 버전에서 사용하는 사진만 허용한다. 관리자는 보존 자산 조회 가능. 삭제된 원본은 이력에서도 재생을 보장하지 않는다.
+아래 경로는 `/admin/cities/{cityId}/photo-assets` 기준이다. 관리자 세션이 필요하며 모든 변경 요청에는 CSRF 토큰을 보낸다. 기본 경로의 목록 조회와 신규 등록에만 `X-Edit-Lock-Token`이 필요하다.
+
+| 요청                                        | 성공 응답과 처리                                                                                        |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 기본 경로 GET                               | 200, 도시 소유 사진 목록 `{items: PhotoAsset[]}`                                                        |
+| 기본 경로 POST                              | 201, 등록한 `PhotoAsset`과 패널용 파일의 Location                                                       |
+| `GET /rights`                               | 200, 편집권 없이 조회하는 같은 형식의 권리 관리 목록                                                    |
+| `POST /{photoId}/block`                     | 200, 긴급 차단한 자산. 본문과 If-Match 없이 요청                                                        |
+| `POST /{photoId}/correct`                   | 200, JSON `{"creatorName":"정정한 이름"}`으로 저작자명만 정정한 자산                                    |
+| `POST /{photoId}/review`                    | 200, 권리를 재검수한 자산. multipart로 metadata와 선택 증빙 전송                                        |
+| `POST /{photoId}/release`                   | 200, 재검수 후 명시적으로 차단을 해제한 자산. 본문 없음                                                 |
+| `GET /{photoId}/original`                   | 200, 보관 중인 비공개 원본 첨부 파일                                                                    |
+| `GET /{photoId}/evidence`                   | 200, 검수 당시 증빙 목록 `{items: PhotoEvidence[]}`                                                     |
+| `GET /{photoId}/evidence/{evidenceId}/file` | 200, 해당 검수 건의 비공개 증빙 첨부 파일                                                               |
+| `PUT /{photoId}/evidence/hold`              | 200, JSON `{"retentionHold":true}`로 사진 단위 폐기 보류를 설정하고 갱신한 증빙 목록 반환. false로 해제 |
+
+신규 등록은 `multipart/form-data`에 사진 `file` 한 개와 `metadata`(`application/json`)를 보낸다. 재검수는 사진 파일을 교체하지 않는다. 두 요청 모두 선택적으로 `evidence` 한 개(JPEG·PNG, 최대 10 MiB)를 첨부할 수 있다. 사진은 JPEG·PNG·WebP, 최대 10 MiB·4천만 화소이며 실제 형식과 해상도를 검사한다. 서버는 비공개 원본을 보관하고 서비스용 파일에서 위치정보 등 불필요한 메타데이터를 제거한다. 원문 URL로 외부 파일을 내려받지 않는다.
+
+`metadata`에는 `sourceKind`, `sourceUrl`, `creatorName`, `licenseName`, `licenseUrl`, `usageNote`, `rightsConfirmed`를 모두 포함한다. `workTitle`은 생략 또는 null 가능하며 최대 500자다. 관리자가 권리를 확인한 경우에만 `rightsConfirmed: true`로 요청한다. 출처 유형이 빠진 구형 요청과 확인값이 false인 요청은 422다. 검수자와 검수 시각은 서버가 기록한다.
+
+| sourceKind | 필수 근거와 값                                                                                                                                        |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SELF       | 촬영자와 원본 보유 근거를 `creatorName`·`usageNote`에 기록한다. `sourceUrl`·`licenseName`·`licenseUrl`은 모두 null이다.                               |
+| CC0        | 원문 URL, `CC0 1.0`, `https://creativecommons.org/publicdomain/zero/1.0/`을 보낸다. 저작자는 null 가능하다.                                           |
+| CC_BY      | 원문 URL과 저작자가 필요하다. `CC BY {버전}`과 `https://creativecommons.org/licenses/by/{버전}/`의 버전을 일치시킨다. 1.0·2.0·2.5·3.0·4.0을 허용한다. |
+
+외부 원문 URL은 사용자 인증 정보가 없는 HTTP(S) 주소로 지정한다. 공식 라이선스 URL은 끝의 슬래시까지 일치해야 한다. 외부 사진의 `usageNote`는 null을 허용한다.
+
+등록 성공 시 편집 폼의 마지막 순서에 새 사진을 추가한다. 기존 대표를 유지하며 첫 사진은 대표가 된다. 초안 전체 PUT으로 연결을 저장하고 별도 게시 요청으로 공개한다. 일반 게시 직전에 모든 사진의 대체 텍스트와 차단되지 않은 사진의 권리 확인 여부를 검사한다. 공개 가능한 사진이 한 장도 없으면 일반 게시는 422다. 안전정보 독립 게시는 유지한다.
+
+### 사진 권리와 증빙
+
+- 관리자 `PhotoAsset`은 초안의 자산 정보에 `largeImageUrl`, `sourceKind`(기존 미분류 자료는 null), `rightsVersion`(양수 문자열), `publiclyVisible`, `hasOriginal`, `duplicate`를 포함한다. 마지막 세 값은 각각 현재 공개 여부, 원본 보유 여부, 같은 도시 내 원본 중복 여부다. 중복은 안내용이며 자동 병합하지 않는다.
+- 정정·재검수·재공개에는 해당 사진의 최신 `rightsVersion`을 큰따옴표로 감싸 `If-Match: "3"`처럼 보낸다. 누락은 428, 형식 오류는 400, 이전 버전은 412다. 변경 시 권리 버전을 갱신한다. 초안 ETag와 별도로 관리한다.
+- 라이선스 또는 기존 출처 유형을 바꾸려면 먼저 사진을 차단한다. 차단 없이 변경하면 409 `PHOTO_BLOCK_REQUIRED`다. 보관된 원본이 없는 사진을 SELF로 재검수하면 422다. 차단된 사진에 새 권리 검수가 완료되기 전 재공개를 요청하면 409 `PHOTO_REVIEW_REQUIRED`다.
+- 차단하면 `blockedAt`을 기록하고 `rightsCheckedAt`을 비운다. 반복 요청에도 차단 상태를 유지한다. 정정은 권리 상태를 유지한다. 재검수는 검수 기록을 추가하며 차단 상태를 유지한다. 차단 해제는 최신 검수가 끝난 뒤 `release`로 요청한다. 현재 PUBLIC 게시본에 남아 있는 사진만 다시 보인다. 일반 초안 저장·게시로 차단을 해제할 수 없다.
+- 감사 동작은 `PHOTO_BLOCK`, `PHOTO_CORRECT`, `PHOTO_REVIEW`, `PHOTO_RELEASE`로 기록한다. 증빙 목록은 `id`·`checkedBy`(문자열 ID), `checkedAt`, `rightsSnapshot`(검수 당시 출처 정보와 `processingNote`), `hasFile`, `lastPublicEndAt`(nullable), `retentionHold`를 반환한다. 저장 키는 제외한다.
+- 원본과 증빙 파일은 관리자만 `application/octet-stream` 첨부 파일로 받는다. 없는 파일은 404다. 도시 삭제 후에도 보존 중인 증빙은 기존 도시·사진 ID로 조회하고 폐기 보류를 설정하거나 해제할 수 있다.
 
 ### AI
 
@@ -266,6 +312,7 @@ about:blank 사용 시 title은 HTTP 상태의 일반 명칭이다. 사용자 �
 | 409       | EDIT_LOCK_HELD / EDIT_LOCK_EXPIRED / EDIT_LOCK_NOT_OWNED | 재획득 또는 편집 중 안내                     |
 | 409       | DRAFT_ALREADY_EXISTS / DRAFT_VERSION_MISMATCH            | 최신 초안 조회, 입력 자동 덮어쓰기 금지      |
 | 409       | SAFETY_CHANGED / SAFETY_DRAFT_CANNOT_BE_DROPPED          | 안전정보 재검토                              |
+| 409       | PHOTO_BLOCK_REQUIRED / PHOTO_REVIEW_REQUIRED             | 사진 차단 또는 권리 재검수 후 다시 요청      |
 | 409       | PREPARING_REQUIRES_REVISION                              | 이름·좌표 유지 또는 HIDDEN으로 전환          |
 | 412       | RESOURCE_VERSION_MISMATCH / SAFETY_VERSION_MISMATCH      | If-Match 불일치, 최신 내용 재검토            |
 | 413       | PAYLOAD_TOO_LARGE                                        | 파일/본문 전송 크기 축소                     |
@@ -306,13 +353,15 @@ about:blank 사용 시 title은 HTTP 상태의 일반 명칭이다. 사용자 �
 6. 비공개·물리 삭제·이력 조회.
 7. AI 경험 후보 생성.
 
-26개 경로/39개 작업은 위 기능의 요청을 구분한 수이며, 39개의 독립 제품 기능을 추가한다는 뜻은 아니다. 태그/국가 사전 CRUD, 작업 큐, 복원 기능, 외부 지명 검색은 제외했다.
+일본 전국 공지는 `/admin/countries/JP/safety`에서 조회·게시함. 쓰기 요청에는 도시 안전정보와 동일한 세션·CSRF·If-Match가 필요함. `/admin/countries/JP/safety/revisions/{revisionId}`는 과거 판을 조회함. 일본 공개 도시 상세는 현지 안내 `safety`와 전국 안내 `countrySafety`를 각각 반환함.
+
+`/admin/safety-source-checks`는 원문 변경·점검 실패·예정 종료 후 확인 대기 목록을 제공함. 공개 근거에는 출처명·URL·발행 주체와 채널·마지막 사람 확인일이 포함됨. 발췌문·메모·검토자·비공식 출처의 예외 사유는 관리자 응답에서만 제공함.
 
 ## 12. 검증 및 참고
 
 - OpenAPI 구조 및 참조는 Swagger Parser로 검증한다.
 - 스키마 경계·예제는 Ajv로 검증하고 공개/관리자 경계, CSRF/잠금/버전 조건도 계약 수준에서 검사한다.
-- 현재 OpenAPI 검증 및 129개 계약 검사가 통과했다. 61개 재사용 스키마를 컴파일해 문법과 참조를 확인했다.
+- 계약 검사를 실행하면 현재 경로·작업·스키마 수와 검증 결과가 출력됨.
 - 이러한 검증은 실행 중인 Spring API의 인증/트랜잭션/파일 처리 검증이 아니다.
 - OpenAPI 3.1.1은 이번 문서 포맷 선택이다. 최신 표준이라는 주장을 하지 않는다.
 - [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html), [HTTP 의미론 RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html), [Problem Details RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html).

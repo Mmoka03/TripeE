@@ -104,6 +104,11 @@ export default function MapView({
         maxZoom: 12,
         renderWorldCopies: false,
         attributionControl: false,
+        locale: {
+          'Map.Title': '여행 도시 지도',
+          'NavigationControl.ZoomIn': '지도 확대',
+          'NavigationControl.ZoomOut': '지도 축소',
+        },
       });
       map.current = m;
       m.on('moveend', () => {

@@ -27,6 +27,15 @@ public class PhotoFileController {
 
   @GetMapping("/api/v1/media/photo-assets/{assetId}")
   public ResponseEntity<byte[]> image(@PathVariable String assetId, HttpServletRequest request) {
+    return image(assetId, request, false);
+  }
+
+  @GetMapping("/api/v1/media/photo-assets/{assetId}/large")
+  public ResponseEntity<byte[]> large(@PathVariable String assetId, HttpServletRequest request) {
+    return image(assetId, request, true);
+  }
+
+  private ResponseEntity<byte[]> image(String assetId, HttpServletRequest request, boolean large) {
     long id;
     try {
       if (!assetId.matches("[1-9][0-9]{0,18}")) throw new NumberFormatException();
@@ -42,7 +51,8 @@ public class PhotoFileController {
         && context.getAuthentication() != null && context.getAuthentication().isAuthenticated()) {
       admin = context.getAuthentication().getName().equals(state.view(clock.instant(), false).admin().id());
     }
-    var image = photos.read(id, admin);
-    return ResponseEntity.ok().contentType(image.mediaType()).body(image.bytes());
+    var image = photos.read(id, admin, large);
+    return ResponseEntity.ok().header("Cache-Control", admin ? "private, no-store" : "private, no-cache")
+        .contentType(image.mediaType()).body(image.bytes());
   }
 }

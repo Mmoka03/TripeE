@@ -43,6 +43,16 @@ public class EditLockController {
     return locks.heartbeat(CityId.parse(cityId), Long.parseLong(auth.getName()), token, request.getSession(false));
   }
 
+  @PostMapping("/api/v1/admin/cities/{cityId}/edit-lock/resumptions")
+  public EditLockService.Lease resume(@PathVariable String cityId, @RequestBody Resume input,
+      Authentication auth, HttpServletRequest request) {
+    if (input.expectedEditorInstanceId() == null || input.editorInstanceId() == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "편집 창 ID를 확인해 주세요.");
+    }
+    return locks.resume(CityId.parse(cityId), Long.parseLong(auth.getName()), input.expectedEditorInstanceId(),
+        input.editorInstanceId(), request.getSession(false));
+  }
+
   @DeleteMapping("/api/v1/admin/cities/{cityId}/edit-lock")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void release(@PathVariable String cityId, @RequestHeader("X-Edit-Lock-Token") String token,
@@ -51,4 +61,5 @@ public class EditLockController {
   }
 
   public record Acquire(UUID editorInstanceId) {}
+  public record Resume(UUID expectedEditorInstanceId, UUID editorInstanceId) {}
 }

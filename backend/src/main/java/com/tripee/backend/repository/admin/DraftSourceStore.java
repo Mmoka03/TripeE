@@ -35,26 +35,26 @@ class DraftSourceStore {
         """).param("ids", json.writeValueAsString(requested)).query(Long.class).list());
   }
 
-  record Link(long id, String note, boolean confirm, String checkedAt, Long checkedBy) {}
+  record Link(long id, String note, String excerpt, boolean confirm, String checkedAt, Long checkedBy) {}
 
   // checkedAt과 checkedBy에는 서버가 찾은 기존 기록만 전달된다.
   private static final String VALUES = """
       SELECT :item, e.id, e.note, CASE WHEN e.confirm THEN CURRENT_TIMESTAMP ELSE e."checkedAt" END,
-             CASE WHEN e.confirm THEN :actor ELSE e."checkedBy" END
+             CASE WHEN e.confirm THEN :actor ELSE e."checkedBy" END%s
       FROM jsonb_to_recordset(CAST(:links AS jsonb)) AS e(
-        id bigint, note text, confirm boolean, "checkedAt" timestamptz, "checkedBy" bigint)
+        id bigint, note text, excerpt text, confirm boolean, "checkedAt" timestamptz, "checkedBy" bigint)
       """;
 
   void insertContent(long item, long actor, List<Link> links) {
     insert("""
         INSERT INTO content_source(content_item_id,source_document_id,evidence_note,checked_at,checked_by)
-        """ + VALUES, item, actor, links);
+        """ + VALUES.formatted(""), item, actor, links);
   }
 
   void insertSafety(long item, long actor, List<Link> links) {
     insert("""
-        INSERT INTO safety_source(safety_item_id,source_document_id,evidence_note,checked_at,checked_by)
-        """ + VALUES, item, actor, links);
+        INSERT INTO safety_source(safety_item_id,source_document_id,evidence_note,checked_at,checked_by,evidence_excerpt)
+        """ + VALUES.formatted(", e.excerpt"), item, actor, links);
   }
 
   private void insert(String sql, long item, long actor, List<Link> links) {

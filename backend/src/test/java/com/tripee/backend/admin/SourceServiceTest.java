@@ -55,7 +55,7 @@ class SourceServiceTest {
     var input = json.createObjectNode().put("url", "https://example.org").put("title", "가".repeat(500))
         .put("publisher", "가".repeat(200));
     var source = new SourceRepository.Source("1", "https://example.org", "title", null, Instant.EPOCH);
-    when(repository.create(anyString(), anyString(), anyString())).thenReturn(source);
+    when(repository.create(anyString(), anyString(), anyString(), eq("UNKNOWN"), eq("UNKNOWN"), isNull())).thenReturn(source);
     assertThat(service.create(input)).isEqualTo(source);
     input.put("title", "가".repeat(501));
     assertThatThrownBy(() -> service.create(input)).isInstanceOf(ApiException.class);
@@ -67,7 +67,7 @@ class SourceServiceTest {
     assertThatThrownBy(() -> service.create(input)).isInstanceOf(ApiException.class);
     input.putNull("publisher").remove("url");
     assertThatThrownBy(() -> service.create(input)).isInstanceOf(ApiException.class);
-    verify(repository, times(1)).create(anyString(), anyString(), anyString());
+    verify(repository, times(1)).create(anyString(), anyString(), anyString(), eq("UNKNOWN"), eq("UNKNOWN"), isNull());
   }
 
   @Test
@@ -109,7 +109,7 @@ class SourceServiceTest {
   void acceptsNullPublisherAndRejectsUrlWithoutHostAndOversizedUrl() {
     var input = json.createObjectNode().put("url", "https://example.org").put("title", "자료").putNull("publisher");
     var expected = new SourceRepository.Source("1", "https://example.org", "자료", null, Instant.EPOCH);
-    when(repository.create("https://example.org", "자료", null)).thenReturn(expected);
+    when(repository.create("https://example.org", "자료", null, "UNKNOWN", "UNKNOWN", null)).thenReturn(expected);
     assertThat(service.create(input)).isEqualTo(expected);
     input.put("url", "https:/missing-host");
     assertThatThrownBy(() -> service.create(input)).isInstanceOfSatisfying(ApiException.class,
@@ -117,6 +117,23 @@ class SourceServiceTest {
     input.put("url", "https://example.org/" + "a".repeat(4096));
     assertThatThrownBy(() -> service.create(input)).isInstanceOfSatisfying(ApiException.class,
         error -> assertThat(error.code()).isEqualTo("VALIDATION_FAILED"));
-    verify(repository, times(1)).create(anyString(), anyString(), isNull());
+    verify(repository, times(1)).create(anyString(), anyString(), isNull(), eq("UNKNOWN"), eq("UNKNOWN"), isNull());
+  }
+
+  @Test
+  void recordsOfficialPublisherAndChannelSeparatelyAndHonoursExplicitSourceTime() {
+    var input = json.createObjectNode().put("url", "https://example.org/notice").put("title", "운영 공지")
+        .put("publisher", "운영 기관").put("publisherType", "OPERATOR").put("channel", "SNS")
+        .put("sourcePublishedAt", "2026-06-01T09:00:00+09:00");
+    service.create(input);
+    verify(repository).create("https://example.org/notice", "운영 공지", "운영 기관",
+        "OPERATOR", "SNS", Instant.parse("2026-06-01T00:00:00Z"));
+    input.put("sourcePublishedAt", "2026-06-01");
+    assertThatThrownBy(() -> service.create(input)).isInstanceOf(ApiException.class);
+    input.putNull("sourcePublishedAt").putNull("publisher");
+    assertThatThrownBy(() -> service.create(input)).isInstanceOf(ApiException.class);
+    input.put("publisherType", "OFFICIAL_BY_URL");
+    assertThatThrownBy(() -> service.create(input)).isInstanceOf(ApiException.class);
+    verifyNoMoreInteractions(repository);
   }
 }

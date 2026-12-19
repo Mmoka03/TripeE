@@ -31,6 +31,12 @@ public abstract class PostgresIntegrationTestBase {
       container.copyFileToContainer(MountableFile.forHostPath(Path.of("db/schema.sql").toAbsolutePath()), "/tmp/schema.sql");
       container.copyFileToContainer(MountableFile.forHostPath(Path.of("../infra/provision-backend.sql").toAbsolutePath()), "/tmp/provision.sql");
       run(container, "psql", "-X", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/schema.sql");
+      try (var migrations = java.nio.file.Files.list(Path.of("db/migrations"))) {
+        for (var migration : migrations.filter(p -> p.toString().endsWith(".sql")).sorted().toList()) {
+          container.copyFileToContainer(MountableFile.forHostPath(migration.toAbsolutePath()), "/tmp/migration.sql");
+          run(container, "psql", "-X", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/migration.sql");
+        }
+      }
       run(container, "env", "TRIPEE_DB_PASSWORD=" + APP_PASSWORD, "psql", "-X", "-U", "postgres", "-d", "tripee",
           "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "/tmp/provision.sql");
       run(container, "psql", "-X", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-c", """

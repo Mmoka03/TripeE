@@ -1,167 +1,190 @@
 package com.tripee.backend.service.admin;
 
 import com.tripee.backend.common.exception.ApiException;
-import com.tripee.backend.repository.admin.PhotoRepository;
-import com.tripee.backend.repository.admin.PhotoRepository.PhotoAsset;
+import com.tripee.backend.repository.admin.jdbc.PhotoRightsRepository;
+import com.tripee.backend.repository.admin.jdbc.PhotoRightsRepository.Asset;
+import com.tripee.backend.repository.admin.jdbc.PhotoRightsRepository.Evidence;
 import jakarta.servlet.http.HttpSession;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.time.Clock;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.UUID;
-import javax.imageio.IIOException;
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
+import java.util.Objects;
+import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 @Profile("postgres")
 public class PhotoService {
-  private static final long MAX_IMAGE_BYTES = 10L * 1024 * 1024;
-  private final PhotoRepository photos;
+  private final PhotoRightsRepository photos;
   private final EditLockService locks;
-  private final Path storage;
+  private final PhotoImageStore images;
+  private final PhotoPrivateFiles files;
+  private final TransactionTemplate transactions;
+  private final ObjectMapper json;
+  private final Clock clock;
 
-  public PhotoService(PhotoRepository photos, EditLockService locks,
+  public PhotoService(PhotoRightsRepository photos, EditLockService locks, TransactionTemplate transactions,
+                      ObjectMapper json, Clock clock,
                       @Value("${tripee.photos.directory:./data/photos}") String storage) {
     this.photos = photos;
     this.locks = locks;
-    this.storage = Path.of(storage).toAbsolutePath().normalize();
+    this.transactions = transactions;
+    this.json = json;
+    this.clock = clock;
+    Path root = Path.of(storage).toAbsolutePath().normalize();
+    this.images = new PhotoImageStore(root);
+    this.files = new PhotoPrivateFiles(root);
   }
 
-  public PhotoAsset upload(long cityId, long actorId, String token, HttpSession session,
-                           MultipartFile file, JsonNode metadata) {
-    validateMetadata(metadata);
-    locks.withLease(cityId, actorId, token, session, () -> null);
-    Path path;
-    try {
-      path = storeImage(normalizeImage(file));
-    } catch (IOException failure) {
-      throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "사진을 저장할 수 없습니다.");
-    }
+  public record Items<T>(List<T> items) {}
 
-    // 이미지 처리 중 편집권이 만료될 수 있으므로 등록 직전에 다시 확인한다.
+  public Items<Asset> list(long city, long actor, String token, HttpSession session) {
+    return locks.withLease(city, actor, token, session, () -> rights(city));
+  }
+
+  public Items<Asset> rights(long city) {
+    return new Items<>(photos.list(city));
+  }
+
+  public Asset upload(long city, long actor, String token, HttpSession session, MultipartFile file,
+                      JsonNode metadata, MultipartFile evidence) {
+    PhotoRights rights = PhotoRights.verified(metadata);
+    locks.withLease(city, actor, token, session, () -> null);
+    var stored = images.save(file);
+    String key = null;
     try {
-      return locks.withLease(cityId, actorId, token, session, () -> photos.insert(cityId, path.getFileName().toString(),
-          metadata.get("sourceUrl").asString(), nullable(metadata.get("creatorName")),
-          nullable(metadata.get("licenseName")), nullable(metadata.get("licenseUrl")),
-          nullable(metadata.get("usageNote")), metadata.get("rightsConfirmed").asBoolean()));
-    } catch (RuntimeException failed) {
-      deleteAfterRegistrationFailure(path, failed);
-      throw failed;
+      key = files.saveEvidence(evidence);
+      String attachment = key;
+      return locks.withLease(city, actor, token, session, () -> {
+        var snapshot = snapshot(rights, true);
+        long id = photos.register(city, stored.panelKey(), stored.largeKey(), stored.originalKey(),
+            stored.sha256(), snapshot);
+        photos.recordEvidence(city, id, actor, snapshot, attachment);
+        return find(city, id);
+      });
+    } catch (RuntimeException failure) {
+      files.discard(key, failure);
+      images.discard(stored, failure);
+      throw failure;
     }
   }
 
-  private static byte[] normalizeImage(MultipartFile file) throws IOException {
-    if (file.isEmpty() || file.getSize() > MAX_IMAGE_BYTES) {
-      throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE", "사진 크기를 확인해 주세요.");
+  private JsonNode snapshot(PhotoRights rights, boolean converted) {
+    tools.jackson.databind.node.ObjectNode snapshot = json.valueToTree(rights);
+    return snapshot.put("processingNote",
+        converted ? "원본 방향 보정·웹용 축소 및 JPEG 압축·메타데이터 제거, 화면 크롭" : "기존 서비스용 파일, 화면 크롭");
+  }
+
+  public Asset block(long city, long photo, long actor, HttpSession session) {
+    return change(city, photo, actor, session, null, "PHOTO_BLOCK", before -> photos.block(city, photo));
+  }
+
+  public Asset correct(long city, long photo, long actor, HttpSession session, String version, JsonNode body) {
+    String creator = PhotoRights.correction(body);
+    return change(city, photo, actor, session, version, "PHOTO_CORRECT",
+        before -> photos.correct(city, photo, creator));
+  }
+
+  public Asset review(long city, long photo, long actor, HttpSession session, String version,
+                      JsonNode metadata, MultipartFile evidence) {
+    var rights = PhotoRights.verified(metadata);
+    String key = files.saveEvidence(evidence);
+    try {
+      return change(city, photo, actor, session, version, "PHOTO_REVIEW", before -> {
+        if ("SELF".equals(rights.sourceKind()) && !before.hasOriginal()) throw PhotoRights.invalid();
+        if (before.blockedAt() == null && (!Objects.equals(before.licenseName(), rights.licenseName())
+            || !Objects.equals(before.licenseUrl(), rights.licenseUrl())
+            || before.sourceKind() != null && !before.sourceKind().equals(rights.sourceKind()))) {
+          throw new ApiException(HttpStatus.CONFLICT, "PHOTO_BLOCK_REQUIRED", "라이선스를 바꾸기 전에 사진을 차단해 주세요.");
+        }
+        var snapshot = snapshot(rights, before.hasOriginal());
+        photos.review(city, photo, snapshot);
+        photos.recordEvidence(city, photo, actor, snapshot, key);
+      });
+    } catch (RuntimeException failure) {
+      files.discard(key, failure);
+      throw failure;
     }
-    byte[] data = file.getBytes();
-    try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
-      var readers = ImageIO.getImageReaders(input);
-      if (!readers.hasNext()) throw unsupported();
-      ImageReader reader = readers.next();
-      try {
-        reader.setInput(input, true, true);
-        validateImageHeader(reader, file.getContentType());
-        return encodePng(reader.read(0));
-      } finally {
-        reader.dispose();
+  }
+
+  public Asset release(long city, long photo, long actor, HttpSession session, String version) {
+    return change(city, photo, actor, session, version, "PHOTO_RELEASE", before -> {
+      if (before.blockedAt() == null || before.rightsCheckedAt() == null || before.sourceKind() == null) {
+        throw new ApiException(HttpStatus.CONFLICT, "PHOTO_REVIEW_REQUIRED", "차단한 사진의 권리를 먼저 재검수해 주세요.");
       }
-    } catch (IIOException invalidImage) {
-      throw unsupported();
+      photos.release(city, photo);
+    });
+  }
+
+  private Asset find(long city, long photo) {
+    return photos.find(city, photo).orElseThrow(PhotoService::notFound);
+  }
+
+  private Asset change(long city, long photo, long actor, HttpSession session,
+                       String version, String action, Consumer<Asset> operation) {
+    return transactions.execute(status -> {
+      photos.lock(city, photo);
+      AdminSession.requireActive(session, clock.instant());
+      Asset before = find(city, photo);
+      if (!"PHOTO_BLOCK".equals(action)) {
+        if (version == null) {
+          throw new ApiException(HttpStatus.PRECONDITION_REQUIRED, "PRECONDITION_REQUIRED", "사진 권리 버전이 필요해요.");
+        }
+        if (!version.matches("\"[1-9][0-9]{0,18}\"")) {
+          throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "사진 권리 버전 형식을 확인해 주세요.");
+        }
+        if (!("\"" + before.rightsVersion() + "\"").equals(version)) {
+          throw new ApiException(HttpStatus.PRECONDITION_FAILED, "RESOURCE_VERSION_MISMATCH", "사진 권리 상태를 다시 확인해 주세요.");
+        }
+      }
+      operation.accept(before);
+      Asset after = find(city, photo);
+      photos.audit(actor, city, action, audit(before), audit(after));
+      return after;
+    });
+  }
+
+  // 원본·증빙 키와 내부 근거 문구는 영구 감사 이력에 복제하지 않음.
+  private JsonNode audit(Asset a) {
+    return json.createObjectNode().put("photoId", a.id()).put("rightsVersion", a.rightsVersion())
+        .put("sourceKind", a.sourceKind()).put("workTitle", a.workTitle()).put("sourceUrl", a.sourceUrl())
+        .put("creatorName", a.creatorName()).put("licenseName", a.licenseName()).put("licenseUrl", a.licenseUrl())
+        .put("blockedAt", Objects.toString(a.blockedAt(), null))
+        .put("rightsCheckedAt", Objects.toString(a.rightsCheckedAt(), null)).put("publiclyVisible", a.publiclyVisible());
+  }
+
+  public Items<Evidence> evidence(long city, long photo) {
+    return new Items<>(photos.evidence(city, photo));
+  }
+
+  public Items<Evidence> hold(long city, long photo, HttpSession session, JsonNode body) {
+    if (body == null || !body.isObject() || body.size() != 1 || !body.path("retentionHold").isBoolean()) {
+      throw PhotoRights.invalid();
     }
+    return transactions.execute(status -> {
+      photos.lockEvidence(city, photo);
+      AdminSession.requireActive(session, clock.instant());
+      if (photos.hold(city, photo, body.get("retentionHold").asBoolean()) == 0) throw notFound();
+      return evidence(city, photo);
+    });
   }
 
-  private static void validateImageHeader(ImageReader reader, String declared) throws IOException {
-    String format = reader.getFormatName().toLowerCase(Locale.ROOT);
-    if (!Set.of("jpeg", "jpg", "png", "webp").contains(format)) throw unsupported();
-    String expected = format.equals("jpg") || format.equals("jpeg") ? "image/jpeg" : "image/" + format;
-    if (!expected.equalsIgnoreCase(declared)) throw unsupported();
-    int width = reader.getWidth(0);
-    int height = reader.getHeight(0);
-    if (width <= 0 || height <= 0 || (long) width * height > 40_000_000L) {
-      throw ApiException.validation("/file", "사진 해상도를 확인해 주세요.");
-    }
+  public byte[] original(long city, long photo) {
+    return files.read("originals", photos.originalKey(city, photo).orElseThrow(PhotoService::notFound));
   }
 
-  private static byte[] encodePng(BufferedImage image) throws IOException {
-    if (image == null) throw unsupported();
-    var output = new ByteArrayOutputStream();
-    if (!ImageIO.write(image, "png", output)) throw unsupported();
-    byte[] normalized = output.toByteArray();
-    if (normalized.length > MAX_IMAGE_BYTES) {
-      throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE", "저장할 사진 크기가 너무 큽니다.");
-    }
-    return normalized;
+  public byte[] evidenceFile(long city, long photo, long id) {
+    return files.read("evidence", photos.evidenceKey(city, photo, id).orElseThrow(PhotoService::notFound));
   }
 
-  private Path storeImage(byte[] normalized) throws IOException {
-    Files.createDirectories(storage);
-    Path path = storage.resolve(UUID.randomUUID() + ".png");
-    return Files.write(path, normalized, StandardOpenOption.CREATE_NEW);
+  static ApiException notFound() {
+    return new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "사진 또는 증빙을 찾을 수 없어요.");
   }
-
-  private static void deleteAfterRegistrationFailure(Path path, RuntimeException failed) {
-    try {
-      Files.deleteIfExists(path);
-    } catch (IOException cleanupFailure) {
-      failed.addSuppressed(cleanupFailure);
-    }
-  }
-
-  private static void validateMetadata(JsonNode data) {
-    var keys = Set.of("sourceUrl", "creatorName", "licenseName", "licenseUrl", "usageNote", "rightsConfirmed");
-    if (data == null || !data.isObject()) throw invalid("/metadata");
-    for (String key : keys.stream().sorted().toList()) {
-      if (!data.has(key)) throw invalid("/metadata/" + key);
-    }
-    if (data.size() != keys.size()) throw invalid("/metadata");
-    if (!data.get("sourceUrl").isString()) throw invalid("/metadata/sourceUrl");
-    if (!data.get("rightsConfirmed").isBoolean()) throw invalid("/metadata/rightsConfirmed");
-    validateUrl(data.get("sourceUrl").asString(), "/metadata/sourceUrl");
-    for (var key : List.of("creatorName", "licenseName", "licenseUrl", "usageNote")) {
-      JsonNode value = data.get(key);
-      int max = key.equals("licenseUrl") ? 4096 : key.equals("usageNote") ? 2000 : 200;
-      if (!value.isNull() && (!value.isString() || value.asString().isBlank()
-          || value.asString().codePointCount(0, value.asString().length()) > max)) throw invalid("/metadata/" + key);
-    }
-    if (!data.get("licenseUrl").isNull()) validateUrl(data.get("licenseUrl").asString(), "/metadata/licenseUrl");
-    if (data.get("rightsConfirmed").asBoolean() && data.get("licenseName").isNull()
-        && data.get("usageNote").isNull()) throw invalid("/metadata/usageNote");
-  }
-
-  private static void validateUrl(String url, String path) {
-    if (!HttpUrl.isValid(url)) throw invalid(path);
-  }
-
-  private static String nullable(JsonNode value) {
-    return value.isNull() ? null : value.asString();
-  }
-
-  private static ApiException invalid(String path) {
-    return ApiException.validation(path, "사진 정보를 확인해 주세요.");
-  }
-
-  private static ApiException unsupported() {
-    return new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "지원하지 않는 사진 형식입니다.");
-  }
-
-  public Items list(long cityId, long actorId, String token, HttpSession session) {
-    return locks.withLease(cityId, actorId, token, session, () -> new Items(photos.list(cityId)));
-  }
-
-  public record Items(List<PhotoAsset> items) {}
 }

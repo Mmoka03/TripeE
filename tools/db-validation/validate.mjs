@@ -1,8 +1,21 @@
 import { PGlite } from '@electric-sql/pglite';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { checkPhotoRights } from './photo-rights.mjs';
 
 const db = new PGlite();
 await db.exec(await readFile(new URL('../../backend/db/schema.sql', import.meta.url), 'utf8'));
+const migrationDir = new URL('../../backend/db/migrations/', import.meta.url);
+const migrationFiles = (await readdir(migrationDir)).filter((name) => name.endsWith('.sql')).sort();
+const versions = migrationFiles.map((name) => {
+  assert.match(name, /^\d{3}-.+\.sql$/, '마이그레이션 파일명은 002-name.sql 형식이어야 함');
+  return Number(name.slice(0, 3));
+});
+assert.equal(new Set(versions).size, versions.length, '마이그레이션 버전 번호가 중복됨');
+const migration = (name) => readFile(new URL(name, migrationDir), 'utf8');
+const safetyMigration = await migration('002-safety-reliability.sql');
+const illustrationMigration = await migration('003-content-illustration.sql');
+const photoMigration = await migration('004-photo-rights.sql');
 await db.exec('SET search_path = tripee, public');
 const version = (await db.query('SELECT version()')).rows[0].version;
 await db.exec(`BEGIN;
@@ -21,7 +34,7 @@ UPDATE city SET draft_revision_id=102,published_safety_revision_id=202 WHERE id=
 INSERT INTO tag(id,code,label_ko,label_en) OVERRIDING SYSTEM VALUE VALUES(1,'HISTORY','역사','History'),(2,'FOOD','미식','Food');
 INSERT INTO revision_tag VALUES(101,1);
 INSERT INTO photo_asset(id,city_id,storage_key,source_url,license_name,rights_checked_at) OVERRIDING SYSTEM VALUE VALUES
- (1,1,'cities/1/photo-a.jpg','https://example.com/a','test-license',CURRENT_TIMESTAMP),
+ (1,1,'cities/1/photo-a.png','https://example.com/a','test-license',CURRENT_TIMESTAMP),
  (2,1,'cities/1/photo-b.jpg','https://example.com/b','test-license',CURRENT_TIMESTAMP),
  (3,2,'cities/2/photo-c.jpg','https://example.com/c','test-license',CURRENT_TIMESTAMP);
 INSERT INTO revision_photo(id,revision_id,photo_asset_id,display_order,alt_text) OVERRIDING SYSTEM VALUE VALUES
@@ -37,6 +50,73 @@ INSERT INTO safety_source VALUES(1,1,'테스트 근거',CURRENT_TIMESTAMP,1);
 INSERT INTO audit_event(id,actor_id,city_ref_id,action,after_data) OVERRIDING SYSTEM VALUE
  VALUES(1,1,1,'PUBLISH','{"city":"교토","test_fixture":true}');
 COMMIT;`);
+const kyoto = JSON.parse(
+  await readFile(new URL('../dev-data/kyoto.json', import.meta.url), 'utf8'),
+);
+const experience = kyoto.contentItems.find((i) => i.kind === 'EXPERIENCE' && i.isSelected);
+await db.transaction(async (tx) => {
+  await tx.exec(`INSERT INTO city(id,country_id) OVERRIDING SYSTEM VALUE VALUES (3,1);
+    INSERT INTO safety_revision(id,city_id,created_by,published_at,published_by) OVERRIDING SYSTEM VALUE
+    VALUES (203,3,1,CURRENT_TIMESTAMP,1)`);
+  await tx.query(
+    `INSERT INTO city_revision(id,city_id,revision_no,name_ko,name_en,latitude,longitude,tagline,
+    created_by,updated_by,published_at,published_by,safety_revision_at_publish_id) OVERRIDING SYSTEM VALUE
+    VALUES(103,3,1,$1,$2,$3,$4,$5,1,1,CURRENT_TIMESTAMP,1,203)`,
+    [
+      kyoto.nameKo,
+      kyoto.nameEn,
+      kyoto.coordinates.latitude,
+      kyoto.coordinates.longitude,
+      kyoto.tagline,
+    ],
+  );
+  await tx.query(
+    `INSERT INTO content_item(revision_id,kind,title,body,display_order,is_selected,id)
+    OVERRIDING SYSTEM VALUE VALUES(103,'EXPERIENCE',$1,$2,1,true,3)`,
+    [experience.title, experience.body],
+  );
+  await tx.exec(
+    `UPDATE city SET visibility='PUBLIC',published_revision_id=103,published_safety_revision_id=203 WHERE id=3`,
+  );
+});
+// 구 버전 자료를 먼저 등록하고 볼륨을 다시 프로비저닝한 경우를 검증함.
+await db.exec(safetyMigration);
+await db.exec(safetyMigration);
+const readContent = async () => (await db.query('SELECT * FROM content_item ORDER BY id')).rows;
+const oldContent = await readContent();
+await db.exec(illustrationMigration);
+const migratedContent = await readContent();
+const migrationRecord = 'SELECT applied_at::text FROM schema_migration WHERE version=3';
+const firstApplication = (await db.query(migrationRecord)).rows;
+// 재실행 시 이미 선택한 그림과 최초 적용 시각이 유지되어야 함.
+await db.exec("UPDATE content_item SET illustration_code='KYOTO_2' WHERE id=2");
+await db.exec(illustrationMigration);
+const originalPhotos = (await db.query('SELECT * FROM photo_asset ORDER BY id')).rows;
+const originalLinks = (await db.query('SELECT * FROM revision_photo ORDER BY id')).rows;
+await db.exec(photoMigration);
+const photoState = async () => ({
+  applied: (await db.query('SELECT applied_at::text FROM schema_migration WHERE version=4')).rows,
+  published: (await db.query('SELECT published_revision_id FROM city WHERE id=3')).rows[0]
+    .published_revision_id,
+  assets: (await db.query('SELECT * FROM photo_asset ORDER BY id')).rows,
+  links: (await db.query('SELECT * FROM revision_photo ORDER BY id')).rows,
+});
+const migratedPhotos = await photoState();
+await db.exec('UPDATE revision_photo SET focus_x=17, focus_y=82 WHERE id=1');
+const beforeReplay = await photoState();
+await db.exec(photoMigration);
+
+// PGlite에는 psql의 계정 생성 명령이 없으므로 실제 프로비저닝 파일의 권한 SQL을 적용한다.
+const provision = await readFile(
+  new URL('../../infra/provision-backend.sql', import.meta.url),
+  'utf8',
+);
+const grants = provision.indexOf('GRANT USAGE ON SCHEMA tripee');
+assert.ok(grants >= 0);
+await db.exec(
+  'CREATE ROLE tripee_backend; GRANT INSERT, UPDATE (city_id) ON photo_asset TO tripee_backend',
+);
+await db.exec(provision.slice(grants));
 // 테스트에서 ID를 직접 지정했으므로 자동 생성 시퀀스를 별도로 올려둠.
 for (const table of [
   'admin_account',
@@ -60,6 +140,113 @@ for (const table of [
 const cases = [];
 const reject = (name, sql, code, constraint) => cases.push({ name, sql, code, constraint });
 const accept = (name, sql, assertion) => cases.push({ name, sql, assertion });
+
+accept('모든 SQL 파일의 버전이 재실행 후 한 번씩 기록됨', 'SELECT 1', async () => {
+  const { rows } = await db.query('SELECT version FROM schema_migration ORDER BY version');
+  assert.deepEqual(
+    rows.map(({ version }) => version),
+    versions,
+  );
+});
+
+accept('004 적용 시 기존 PNG 키·검수 시각·사진 순서·게시 ID 유지', 'SELECT 1', () => {
+  assert.equal(migratedPhotos.applied.length, 1);
+  assert.equal(migratedPhotos.published, 103);
+  assert.deepEqual(
+    migratedPhotos.links,
+    originalLinks.map((link) => ({ ...link, focus_x: 50, focus_y: 50 })),
+  );
+  assert.equal(migratedPhotos.assets.length, originalPhotos.length);
+  for (const [index, old] of originalPhotos.entries()) {
+    const asset = migratedPhotos.assets[index];
+    assert.equal(asset.uploaded_at, null);
+    assert.equal(asset.source_kind, null);
+    assert.equal(asset.original_key, null);
+    assert.equal(asset.large_key, null);
+    assert.equal(asset.rights_version, 1);
+    assert.equal(
+      Boolean(asset.first_linked_at),
+      originalLinks.some((link) => link.photo_asset_id === old.id),
+    );
+    for (const key of Object.keys(old)) assert.deepEqual(asset[key], old[key]);
+  }
+});
+accept('004 재실행 시 최초 적용·연결 시각과 변경한 초점 보존', 'SELECT 1', async () => {
+  assert.deepEqual(await photoState(), beforeReplay);
+});
+const cityDetailSql = await readFile(
+  new URL('../../backend/src/main/resources/sql/city-detail.sql', import.meta.url),
+  'utf8',
+);
+const readDetail = async (id) =>
+  (await db.query(cityDetailSql.replace(':cityId', '$1'), [id])).rows[0].detail;
+checkPhotoRights(db, accept, reject, readDetail);
+
+accept('003 적용 시 기존 초안과 게시 콘텐츠를 보존하고 그림 코드는 NULL로 둠', 'SELECT 1', () => {
+  assert.deepEqual(
+    migratedContent,
+    oldContent.map((item) => ({ ...item, illustration_code: null })),
+  );
+});
+accept('003 재실행 시 최초 적용 기록과 선택한 그림을 보존함', 'SELECT 1', async () => {
+  assert.equal(firstApplication.length, 1);
+  assert.deepEqual((await db.query(migrationRecord)).rows, firstApplication);
+  assert.deepEqual(
+    await readContent(),
+    migratedContent.map((item) =>
+      item.id === 2 ? { ...item, illustration_code: 'KYOTO_2' } : item,
+    ),
+  );
+});
+accept(
+  '첫 게시 교토의 문안·좌표·미확인 안전정보가 마이그레이션 이후 유지됨',
+  'SELECT 1',
+  async () => {
+    const detail = await readDetail(3);
+    assert.equal(detail.nameKo, kyoto.nameKo);
+    assert.equal(detail.tagline, kyoto.tagline);
+    assert.deepEqual(detail.coordinates, kyoto.coordinates);
+    assert.equal(detail.experiences[0].body, experience.body);
+    assert.equal(detail.safety.reviewState, 'UNVERIFIED');
+    assert.deepEqual(detail.safety.items, []);
+    assert.equal(detail.countrySafety, null);
+  },
+);
+accept('기존 안전 확인과 출처를 보존하면서 마이그레이션을 한 번만 기록', 'SELECT 1', async () => {
+  const { rows } = await db.query(`SELECT
+    (SELECT count(*) FROM schema_migration WHERE version=2)::int AS applied,
+    i.reliability_status, d.publisher_type, d.channel, s.checked_at IS NOT NULL AS checked
+    FROM safety_source s JOIN source_document d ON d.id=s.source_document_id
+    JOIN safety_item i ON i.id=s.safety_item_id WHERE i.id=1`);
+  const old = rows[0];
+  if (
+    old.applied !== 1 ||
+    old.reliability_status !== 'ACTIVE' ||
+    old.publisher_type !== 'UNKNOWN' ||
+    old.channel !== 'UNKNOWN' ||
+    !old.checked
+  )
+    throw new Error(JSON.stringify(old));
+});
+reject(
+  '도시와 국가가 동시에 안전정보를 소유하지 못함',
+  'INSERT INTO safety_revision(city_id,country_id,created_by) VALUES(1,1,1)',
+  '23514',
+  'ck_safety_owner',
+);
+reject(
+  '국가 안전정보가 도시 게시본을 기반 버전으로 삼지 못함',
+  'INSERT INTO safety_revision(country_id,base_revision_id,created_by) VALUES(1,201,1)',
+  '23503',
+  'fk_safety_country_base',
+);
+accept(
+  '국가 안전정보가 같은 국가의 이력을 참조함',
+  `INSERT INTO safety_revision(id,country_id,created_by,published_at,published_by)
+  OVERRIDING SYSTEM VALUE VALUES (301,1,1,CURRENT_TIMESTAMP,1);
+  INSERT INTO safety_revision(country_id,base_revision_id,created_by,published_at,published_by)
+  VALUES (1,301,1,CURRENT_TIMESTAMP,1)`,
+);
 
 reject(
   '국가 코드 중복',
@@ -275,6 +462,45 @@ reject(
   '23514',
   'ck_content_kind',
 );
+accept(
+  '신규 경험과 여행 정보의 그림 코드 기본값은 NULL',
+  `INSERT INTO content_item(revision_id,kind,display_order) VALUES
+    (102,'EXPERIENCE',1),(102,'ARRIVAL',1)`,
+  async () => {
+    const { rows } = await db.query(
+      'SELECT illustration_code FROM content_item WHERE revision_id=102',
+    );
+    assert.deepEqual(rows, [{ illustration_code: null }, { illustration_code: null }]);
+  },
+);
+accept(
+  '경험 그림 코드 1자·30자 허용 및 선택 해제',
+  `UPDATE content_item SET illustration_code='A' WHERE id=1;
+   UPDATE content_item SET illustration_code=repeat('Z',30) WHERE id=1;
+   UPDATE content_item SET illustration_code=NULL WHERE id=2`,
+);
+reject(
+  '경험 그림 코드 31자 거부',
+  `UPDATE content_item SET illustration_code=repeat('Z',31) WHERE id=1`,
+  '22001',
+);
+for (const code of ['', '1A', '_A', 'aA', 'Aa', 'A-B', 'A B', 'A한']) {
+  reject(
+    `잘못된 경험 그림 코드 '${code}' 거부`,
+    `UPDATE content_item SET illustration_code='${code}' WHERE id=1`,
+    '23514',
+    'ck_content_illustration_code',
+  );
+}
+for (const kind of ['CONSIDERATION', 'VISIT_PERIOD', 'ARRIVAL', 'LOCAL_TRANSPORT']) {
+  reject(
+    `${kind}에 그림 코드 지정 거부`,
+    `INSERT INTO content_item(revision_id,kind,display_order,illustration_code)
+      VALUES (102,'${kind}',1,'KYOTO_2')`,
+    '23514',
+    'ck_content_illustration_code',
+  );
+}
 accept(
   '대표 경험 3개 초과 저장 가능',
   `INSERT INTO content_item(revision_id,kind,display_order) VALUES

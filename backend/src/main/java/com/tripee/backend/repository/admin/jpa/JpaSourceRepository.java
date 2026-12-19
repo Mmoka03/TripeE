@@ -3,6 +3,7 @@ package com.tripee.backend.repository.admin.jpa;
 import com.tripee.backend.repository.admin.SourceRepository;
 import com.tripee.backend.entity.admin.SourceDocumentEntity;
 import jakarta.persistence.EntityManager;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.context.annotation.Profile;
@@ -17,7 +18,13 @@ public class JpaSourceRepository implements SourceRepository {
 
   @Override @Transactional
   public Source create(String url, String title, String publisher) {
-    var source = new SourceDocumentEntity(url, title, publisher);
+    return create(url, title, publisher, "UNKNOWN", "UNKNOWN", null);
+  }
+
+  @Override @Transactional
+  public Source create(String url, String title, String publisher, String publisherType,
+                       String channel, Instant sourcePublishedAt) {
+    var source = new SourceDocumentEntity(url, title, publisher, publisherType, channel, sourcePublishedAt);
     entities.persist(source);
     entities.flush();
     entities.refresh(source);
@@ -44,6 +51,7 @@ public class JpaSourceRepository implements SourceRepository {
   }
 
   private static Source map(SourceDocumentEntity e) {
-    return new Source(e.id().toString(), e.url(), e.title(), e.publisher(), e.createdAt());
+    return new Source(e.id().toString(), e.url(), e.title(), e.publisher(), e.createdAt(),
+        e.publisherType(), e.channel(), e.sourcePublishedAt());
   }
 }

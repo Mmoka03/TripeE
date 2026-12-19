@@ -16,61 +16,6 @@
 .city-data-status button {
   margin-left: 10px;
 }
-.city-photo {
-  margin: 16px 0;
-}
-.city-photo-frame {
-  position: relative;
-  aspect-ratio: 3 / 2;
-  overflow: hidden;
-  border-radius: 18px;
-  background: #e8ece8;
-  display: grid;
-  place-items: center;
-}
-.city-photo-frame > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.city-photo-frame > p {
-  padding: 20px;
-  text-align: center;
-}
-.city-photo-frame > p button {
-  display: block;
-  margin: 10px auto;
-}
-.city-photo-frame .photo-controls {
-  position: absolute;
-  inset: auto 12px 12px;
-  gap: 12px;
-}
-.city-photo-frame .photo-controls span {
-  padding: 4px 10px;
-  border-radius: 20px;
-  background: #153b46cc;
-  color: white;
-}
-.app .city-photo-frame .photo-controls button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border-radius: 50%;
-}
-.city-photo figcaption {
-  font-size: 11px;
-  line-height: 1.7;
-  color: #536159;
-  margin-top: 9px;
-  overflow-wrap: anywhere;
-}
-.city-photo figcaption p {
-  margin: 0 0 3px;
-}
 .content-sources {
   list-style: none;
   padding: 0;
@@ -80,8 +25,7 @@
   color: #536159;
   overflow-wrap: anywhere;
 }
-.content-sources a,
-.city-photo figcaption a {
+.content-sources a {
   text-underline-offset: 3px;
 }
 .content-sources span {
@@ -124,19 +68,6 @@
 .detail .safety-summary strong {
   font-size: 15px;
 }
-.detail .travel-sources {
-  margin-top: 7px;
-  padding: 0;
-  border: 0;
-}
-.detail .travel-sources > summary {
-  width: fit-content;
-  padding-block: 4px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--map-muted);
-  cursor: pointer;
-}
 .detail .content-sources {
   font-size: 13px;
   line-height: 1.55;
@@ -152,8 +83,7 @@
 .detail .content-sources span {
   display: block;
 }
-.detail .safety-summary small,
-.detail .city-photo figcaption {
+.detail .safety-summary small {
   color: var(--map-muted);
   font-size: 12px;
 }
@@ -230,23 +160,30 @@
     right: 16px;
     font-size: 12px;
   }
-  .city-photo-frame {
-    border-radius: 14px;
-  }
 }
 
-.app .guide-panel {
+.app .detail.guide-panel {
+  --detail-gutter: 26px;
   --guide-nav-height: 48px;
   --guide-rule: color-mix(in srgb, var(--map-line) 52%, var(--map-paper));
+  --close-offset: 14px;
+  padding-top: 0;
   scroll-behavior: auto;
+  scroll-padding-block-start: calc(var(--guide-nav-height) + 62px);
   scrollbar-width: thin;
   scrollbar-gutter: auto;
+  letter-spacing: -0.018em;
+}
+.app[data-theme='lagoon'] .detail.guide-panel {
+  --map-ink: #172f31;
+  --map-muted: #526966;
+  --guide-rule: #dce1d9;
 }
 .guide-panel .detail-navigation {
-  box-sizing: border-box;
+  top: 0;
   min-height: var(--guide-nav-height);
   padding: 2px 8px 2px var(--detail-gutter);
-  margin-bottom: 0;
+  margin-block: 0;
   border-bottom: 0;
   z-index: 4;
 }
@@ -255,110 +192,251 @@
   font-size: 14px;
   font-weight: 650;
 }
+/* 일반 상세에서는 국가명을 제목 아래에 한 번만 표시하고 닫기만 탭 옆에 고정함.
+   목록 복귀 버튼이나 가상 공지 표시는 별도 탐색 줄을 유지함. */
+.guide-panel:has(> .city-guide) .detail-navigation-label {
+  display: none;
+}
+.app .guide-panel:has(> .city-guide):has(.detail-navigation-label + .close) {
+  --guide-nav-height: 0px;
+}
+.guide-panel:has(> .city-guide) .detail-navigation:has(.detail-navigation-label + .close) {
+  height: 0;
+  padding: 0;
+  margin: var(--close-offset) -11px calc(-1 * var(--close-offset)) 0;
+  align-items: start;
+  pointer-events: none;
+}
+.app .guide-panel .detail-navigation .close {
+  pointer-events: auto;
+}
+.app .guide-panel .detail-navigation .close::before {
+  border: none;
+  background: transparent;
+}
+.app .guide-panel .detail-navigation .close:hover::before {
+  background: var(--map-soft);
+}
+.app .guide-panel .detail-navigation .close .icon {
+  width: 22px;
+  height: 22px;
+}
 .city-guide,
 .guide-heading {
   min-width: 0;
   color: var(--map-ink);
   overflow-wrap: anywhere;
 }
-.guide-heading {
-  padding-block: 0 16px;
+.guide-title {
+  display: grid;
+  align-items: center;
+  min-height: 95px;
+  padding: 18px 37px 10px 0;
 }
-.guide-heading > span {
-  display: block;
-  color: var(--map-muted);
-}
-.guide-country {
-  margin-bottom: 4px;
-  font-size: 14px;
-  font-weight: 650;
+/* 썸네일이 없는 둘러보기에서도 같은 제목 폭을 사용해 탭 위치를 유지함. */
+.guide-title[data-has-photo='true'] {
+  grid-template-columns: minmax(0, 1fr) 64px;
+  grid-template-rows: minmax(50px, auto);
+  gap: 10px;
 }
 .app .guide-panel .guide-heading h2 {
   margin: 0;
-  font-size: 40px;
-  font-weight: 750;
-  line-height: 1.12;
-  letter-spacing: -0.055em;
-  word-break: keep-all;
+  font-size: 33px;
+  font-weight: 760;
+  line-height: 1.16;
+  letter-spacing: -0.05em;
+  word-break: normal;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.guide-heading > [lang] {
+.guide-heading > span {
+  display: block;
   margin-top: 4px;
-  font-size: 16px;
-  line-height: 1.4;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 510;
+  letter-spacing: 0;
+  color: var(--map-muted);
+}
+.app .guide-title .guide-thumbnail {
+  width: 64px;
+  height: 50px;
+  overflow: hidden;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: var(--map-soft);
+}
+.app .guide-title .guide-thumbnail[aria-haspopup='dialog'],
+.app .city-photo-frame .guide-photo-open {
+  cursor: zoom-in;
+}
+.guide-thumbnail:hover img {
+  filter: brightness(1.08);
+}
+.guide-photo-dialog {
+  width: min(90vw, 860px);
+  max-height: 86dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  color: var(--map-ink);
+  background: var(--map-paper);
+}
+.guide-photo-dialog::backdrop {
+  background: #0a232cb8;
+}
+.guide-photo-dialog img {
+  display: block;
+  width: 100%;
+  max-height: 66dvh;
+  object-fit: contain;
+}
+.photo-dialog-footer {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+}
+.app .photo-dialog-footer button {
+  flex: 0 0 44px;
+  height: 44px;
+  margin-inline-start: auto;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--map-soft);
 }
 .city-guide .city-photo {
-  margin: 0;
+  margin: 0 calc(-1 * var(--detail-gutter));
 }
 .city-guide .city-photo-frame {
-  aspect-ratio: 2.05;
-  border-radius: 10px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 1.98;
+  isolation: isolate;
   background: var(--map-soft);
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
-.city-guide .city-photo-frame img {
-  object-position: 50% 54%;
+.app .city-photo-frame .guide-photo-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
 }
-.city-guide .city-photo-frame > p {
-  margin: 0;
-  padding: 6px 44px;
+.guide-photo-open img,
+.guide-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.city-photo-frame::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 65px;
+  background: linear-gradient(0deg, #071816bd, transparent);
+  pointer-events: none;
+}
+.city-guide p.photo-error {
+  padding: 12px;
+  text-align: center;
   color: var(--map-ink);
+  font-size: 15px;
 }
-.city-guide .city-photo-frame > p button {
+.city-photo-frame > p.photo-error {
+  padding-bottom: 44px;
+}
+.app .city-guide .photo-error button {
+  display: block;
   min-height: 44px;
   margin: 0 auto;
 }
 .city-guide .photo-controls {
-  inset: auto auto 0 0;
+  position: absolute;
+  inset: auto 6px 0 auto;
   gap: 0;
+  z-index: 1;
 }
 .city-guide .photo-controls span {
   color: #fff;
-  background: #173c45e8;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 3px #000;
 }
 .app .city-guide :is(.photo-controls button, .guide-photo-credit) {
   display: grid;
   place-items: center;
-  isolation: isolate;
   width: 44px;
   height: 44px;
   padding: 0;
   border: 0;
   border-radius: 0;
-  color: white;
+  color: #fff;
   background: transparent;
-}
-.app .city-guide .photo-controls button {
-  position: relative;
 }
 .app .city-guide .guide-photo-credit {
   position: absolute;
   bottom: 0;
-  right: 0;
+  left: var(--detail-gutter);
+  z-index: 1;
+  width: auto;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 540;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-shadow: 0 1px 3px #000;
 }
-.app .city-guide :is(.photo-controls button, .guide-photo-credit)::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 7px;
-  border: 1px solid #ffffff80;
-  border-radius: 50%;
-  background: #173c45ed;
+.city-guide .photo-controls .icon {
+  width: 21px;
+  height: 21px;
+  stroke-width: 2.2;
+  filter: drop-shadow(0 1px 2px #000);
 }
-.city-guide :is(.photo-controls button, .guide-photo-credit) .icon {
-  width: 16px;
-  height: 16px;
+.app .city-photo-frame button:focus-visible {
+  outline-offset: -3px;
+}
+.city-photo figcaption {
+  padding: 14px var(--detail-gutter);
+  background: var(--map-soft);
+}
+.photo-credit-info {
+  min-width: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.city-guide .photo-credit-info p {
+  font-size: 14px;
+  margin: 5px 0 0;
+}
+.city-guide .photo-credit-info p:last-child {
+  font-size: 13px;
+}
+.photo-credit-info a {
+  text-underline-offset: 3px;
 }
 .guide-tabs {
   position: sticky;
-  top: calc(var(--guide-nav-height) - var(--detail-gutter));
+  top: var(--guide-nav-height);
   z-index: 3;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 clamp(18px, 2vw, 31px);
   margin-inline: calc(-1 * var(--detail-gutter));
-  padding-inline: var(--detail-gutter);
-  border-bottom: 1px solid var(--map-line);
+  padding: 0 calc(var(--detail-gutter) + 34px) 0 var(--detail-gutter);
+  border-bottom: 1px solid var(--guide-rule);
   background: var(--map-paper);
 }
 .app .guide-tabs button {
@@ -366,8 +444,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-width: 0;
-  min-height: 46px;
+  min-height: 44px;
   padding: 4px 0;
   border: 0;
   border-radius: 0;
@@ -375,24 +452,23 @@
   color: var(--map-muted);
   font: inherit;
   font-size: 15px;
-  font-weight: 580;
+  font-weight: 540;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .app .guide-tabs button[aria-selected='true'] {
-  box-shadow: inset 0 -3px var(--map-ink);
+  box-shadow: inset 0 -2px var(--map-ink);
   color: var(--map-ink);
-  font-weight: 755;
+  font-weight: 730;
 }
 .guide-notice-count {
-  padding: 2px 4px;
-  border-radius: 4px;
   color: var(--map-muted);
-  background: var(--map-soft);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 540;
 }
 .guide-notice-count[data-notice='true'] {
   color: var(--map-accent);
+  font-weight: 760;
 }
 .city-guide [hidden] {
   display: none;
@@ -402,7 +478,7 @@
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
-.city-guide :is(.guide-experiences, .guide-travel, .guide-references, .notice-evidence) summary {
+.city-guide :is(.guide-travel, .guide-references, .notice-evidence) summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 16px;
   align-items: center;
@@ -438,38 +514,32 @@
   font-size: 16px;
   line-height: 1.65;
 }
-.guide-content .guide-tagline {
-  padding-top: 20px;
-  font-size: 19px;
-  font-weight: 580;
-  line-height: 1.5;
-  letter-spacing: -0.03em;
-}
 .guide-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 8px 0 0;
+  margin: 26px 0 0;
   padding: 0;
   list-style: none;
   color: var(--map-muted);
   font-size: 13px;
 }
-.guide-tags li::before {
-  content: '#';
+.guide-tags li + li::before {
+  content: '·';
+  margin: 0 7px;
 }
-.guide-experiences {
-  margin-top: 18px;
-}
-.guide-experiences details,
 .guide-travel details + details,
 .guide-references,
 .guide-references details {
   border-top: 1px solid var(--guide-rule);
 }
-.guide-experiences details > p,
 .guide-travel details > :is(p, article) {
-  padding-block-end: 14px;
+  padding-block-end: 20px;
+}
+.city-guide .guide-travel summary {
+  min-height: 61px;
+  font-size: 17px;
+  font-weight: 630;
+  letter-spacing: -0.024em;
 }
 .guide-travel h4,
 .guide-references h4 {
@@ -482,14 +552,19 @@
   color: var(--map-muted);
 }
 .guide-references {
-  margin: 0;
-  border-bottom: 1px solid var(--guide-rule);
+  margin: 18px 0 0;
+}
+.city-guide[data-section='travel'] .guide-references {
+  margin-top: 0;
 }
 .guide-references details {
   margin-inline-start: 12px;
 }
-.city-guide .guide-references details > summary {
-  font-size: 15px;
+.city-guide .guide-references summary {
+  font-size: 14px;
+  font-weight: 530;
+  color: var(--map-muted);
+  min-height: 49px;
 }
 .guide-references article {
   padding-bottom: 12px;
@@ -519,10 +594,20 @@
 .guide-safety .safety-notice {
   border-color: var(--guide-rule);
 }
-.guide-safety .notice-state {
+.guide-safety .notice-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.guide-safety .notice-state,
+.guide-safety .notice-category {
+  margin: 0;
   padding: 2px 7px;
   border-radius: 5px;
   background: var(--map-soft);
+  font-size: 13px;
+  font-weight: 650;
 }
 .guide-safety .notice-state[data-status='CONFLICT'] {
   color: var(--map-accent);
@@ -589,22 +674,45 @@
   font-size: 14px;
 }
 @media (max-width: 700px) {
+  .app .detail.guide-panel {
+    --detail-gutter: 20px;
+    --close-offset: 9px;
+  }
   .app .guide-panel {
     height: min(75%, calc(100% - 108px));
   }
   .app .guide-panel::before {
     display: none;
   }
-  .guide-heading {
-    padding-bottom: 12px;
+  .guide-title {
+    min-height: 79px;
+    padding-top: 13px;
+    padding-bottom: 6px;
   }
   .app .guide-panel .guide-heading h2 {
-    font-size: 32px;
+    font-size: 29px;
   }
-  .guide-heading > [lang] {
-    font-size: 15px;
+  .guide-heading > span {
+    margin-top: 2px;
+  }
+  .guide-tabs {
+    column-gap: 24px;
   }
   .app .guide-map-preview {
     font-size: 13px;
+  }
+}
+@media (max-width: 360px) {
+  .app .detail.guide-panel {
+    --detail-gutter: 16px;
+  }
+  .guide-tabs {
+    column-gap: 15px;
+  }
+  .app .guide-tabs button {
+    font-size: 14px;
+  }
+  .guide-title[data-has-photo='true'] {
+    gap: 5px;
   }
 }

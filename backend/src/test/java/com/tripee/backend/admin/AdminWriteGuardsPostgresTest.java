@@ -218,7 +218,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private ObjectNode evidence() {
-    String source = sources.create("https://example.org/safety-" + city, "출처", null).id();
+    String source = sources.create("https://example.org/safety-" + city, "출처", "공공기관", "GOVERNMENT", "WEBSITE", null).id();
     return (ObjectNode) json.readTree("""
         {"reviewState":"CHECKED","items":[{"kind":"OFFICIAL_ADVISORY","assessment":"NOT_ISSUED",
          "officialLevel":null,"scopeType":"CITY","originalScopeText":"교토","cityCoverage":"WHOLE_CITY",

@@ -80,7 +80,7 @@
       "get": {
         "operationId": "getCity",
         "summary": "도시 상세 또는 준비 중 안내",
-        "description": "PUBLIC combines current general and current safety revisions. PREPARING returns only safe basic fields. HIDDEN/deleted return 404. Experience limit 3. No admin evidence notes or storage keys.",
+        "description": "PUBLIC combines current general and current safety revisions. Return only visible photos in display order, including an empty array if all are blocked. PREPARING returns only safe basic fields. HIDDEN/deleted return 404. Experience limit 3. No admin evidence notes or storage keys.",
         "tags": [
           "Public"
         ],
@@ -253,8 +253,8 @@
     "/media/photo-assets/{assetId}": {
       "get": {
         "operationId": "getPhotoImage",
-        "summary": "공개 또는 관리자용 사진",
-        "description": "Anonymous access only if asset is referenced by a PUBLIC city current revision. Authenticated active admin may view retained assets for editing/history. Otherwise 404. Deleted assets unavailable. Never expose filesystem paths.",
+        "summary": "패널용 사진",
+        "description": "Anonymous access requires a rights-checked, unblocked photo on the current PUBLIC revision. Active admins may view retained assets. Otherwise 404. Never return private originals or evidence.",
         "tags": [
           "Public"
         ],
@@ -290,6 +290,108 @@
                   "type": "string",
                   "format": "binary"
                 }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-cache",
+                    "private, no-store",
+                    "no-store"
+                  ]
+                },
+                "description": "Private revalidation for public images. Admin responses prohibit storage."
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/photo-assets/{assetId}/large": {
+      "get": {
+        "operationId": "getLargePhotoImage",
+        "summary": "확대용 사진",
+        "description": "Anonymous access requires a rights-checked, unblocked photo on the current PUBLIC revision. Active admins may view retained assets. Otherwise 404. Never return private originals or evidence.",
+        "tags": [
+          "Public"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-cache",
+                    "private, no-store",
+                    "no-store"
+                  ]
+                },
+                "description": "Private revalidation for public images. Admin responses prohibit storage."
               }
             }
           },
@@ -2048,6 +2150,157 @@
         }
       }
     },
+    "/admin/cities/{cityId}/edit-lock/resumptions": {
+      "post": {
+        "operationId": "resumeEditLock",
+        "summary": "본인 편집 재개",
+        "description": "Explicitly confirmed resumption of an active lease owned by the same actor and authenticated session. Compare observed editor UUID under the CITY row lock; issue a fresh editor UUID/token and replace session binding atomically. Old token cannot save, renew, or release. Expired leases require fresh acquisition. Does not renew user activity.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-TOKEN",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token obtained from /admin/csrf; mandatory for every state-changing admin request."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lease"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workflow or lease conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedEditorInstanceId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "editorInstanceId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "expectedEditorInstanceId",
+                  "editorInstanceId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/cities/{cityId}/draft": {
       "post": {
         "operationId": "createDraft",
@@ -3354,6 +3607,409 @@
         }
       }
     },
+    "/admin/safety-source-checks": {
+      "get": {
+        "operationId": "listSafetySourceChecks",
+        "summary": "안전 원문 재검토 목록",
+        "description": "",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafetySourceChecks"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/countries/JP/safety": {
+      "get": {
+        "operationId": "getJapanSafety",
+        "summary": "일본 전국 공지 조회",
+        "description": "",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "ETag": {
+                "description": "Strong opaque validator. Preserve quotes; never construct client-side.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountrySafetyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "publishJapanSafety",
+        "summary": "일본 전국 공지 검토·게시",
+        "description": "Only COUNTRY_WIDE / WHOLE_CITY items are accepted. Each approved revision applies to public Japanese cities.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-TOKEN",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token obtained from /admin/csrf; mandatory for every state-changing admin request."
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[^\"\\r\\n]+\"$"
+            },
+            "description": "Single strong ETag returned by GET of this exact resource. No wildcard or comma-separated list."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "ETag": {
+                "description": "Strong opaque validator. Preserve quotes; never construct client-side.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountrySafetyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Resource version changed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SafetyWrite"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/countries/JP/safety/revisions/{revisionId}": {
+      "get": {
+        "operationId": "getJapanSafetyRevision",
+        "summary": "일본 전국 공지 게시 이력",
+        "description": "",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "revisionId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountrySafetyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/cities/{cityId}/photo-assets": {
       "get": {
         "operationId": "listPhotoAssets",
@@ -3462,7 +4118,7 @@
       "post": {
         "operationId": "uploadPhoto",
         "summary": "사진 업로드·권리 메타데이터 등록",
-        "description": "Proposed limits: JPEG/PNG/WebP only, 10 MiB/file, max 40 megapixels decoded; reject SVG and external URL fetching. Validate bytes, generate storage key, strip unnecessary EXIF. New asset only, never overwrite published files. rightsConfirmed stamps server time. Recheck lease after upload. Attach via draft PUT.",
+        "description": "JPEG/PNG/WebP, up to 10 MiB and 40 megapixels. Register a new asset after rights confirmation. Attach separately via draft PUT.",
         "tags": [
           "Admin"
         ],
@@ -3622,6 +4278,11 @@
                   },
                   "metadata": {
                     "$ref": "#/components/schemas/PhotoMetadataWrite"
+                  },
+                  "evidence": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Private JPEG or PNG, up to 10 MiB."
                   }
                 },
                 "required": [
@@ -3631,9 +4292,1225 @@
                 "additionalProperties": false
               },
               "encoding": {
+                "file": {
+                  "contentType": "image/jpeg, image/png, image/webp"
+                },
                 "metadata": {
                   "contentType": "application/json"
+                },
+                "evidence": {
+                  "contentType": "image/jpeg, image/png"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/rights": {
+      "get": {
+        "operationId": "listPhotoRights",
+        "summary": "도시 사진 권리 관리 목록",
+        "description": "",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAssetList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/{photoId}/block": {
+      "post": {
+        "operationId": "blockPhoto",
+        "summary": "사진 긴급 공개 차단",
+        "description": "Block immediately without If-Match. Repeated calls keep the photo blocked.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photoId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-TOKEN",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token obtained from /admin/csrf; mandatory for every state-changing admin request."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAsset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workflow or lease conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/{photoId}/release": {
+      "post": {
+        "operationId": "releasePhoto",
+        "summary": "재검수한 사진의 공개 차단 해제",
+        "description": "Requires completed review. Only photos on a current PUBLIC revision become visible.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photoId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-TOKEN",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token obtained from /admin/csrf; mandatory for every state-changing admin request."
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]{0,18}\"$"
+            },
+            "description": "The selected asset’s rightsVersion enclosed in double quotes, e.g. \"3\"."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAsset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workflow or lease conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Resource version changed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/{photoId}/correct": {
+      "post": {
+        "operationId": "correctPhoto",
+        "summary": "사진 저작자명 정정",
+        "description": "",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photoId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-TOKEN",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token obtained from /admin/csrf; mandatory for every state-changing admin request."
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]{0,18}\"$"
+            },
+            "description": "The selected asset’s rightsVersion enclosed in double quotes, e.g. \"3\"."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAsset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workflow or lease conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Resource version changed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoCorrection"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/{photoId}/review": {
+      "post": {
+        "operationId": "reviewPhoto",
+        "summary": "사진 권리 재검수",
+        "description": "Record review and evidence. A blocked photo stays blocked until explicit release.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photoId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-TOKEN",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token obtained from /admin/csrf; mandatory for every state-changing admin request."
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]{0,18}\"$"
+            },
+            "description": "The selected asset’s rightsVersion enclosed in double quotes, e.g. \"3\"."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAsset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Workflow or lease conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Resource version changed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "metadata": {
+                    "$ref": "#/components/schemas/PhotoMetadataWrite"
+                  },
+                  "evidence": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Private JPEG or PNG, up to 10 MiB."
+                  }
+                },
+                "required": [
+                  "metadata"
+                ],
+                "additionalProperties": false
+              },
+              "encoding": {
+                "metadata": {
+                  "contentType": "application/json"
+                },
+                "evidence": {
+                  "contentType": "image/jpeg, image/png"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/{photoId}/original": {
+      "get": {
+        "operationId": "downloadPhotoOriginal",
+        "summary": "비공개 사진 원본 다운로드",
+        "description": "",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photoId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/{photoId}/evidence/{evidenceId}/file": {
+      "get": {
+        "operationId": "downloadPhotoEvidence",
+        "summary": "권리 증빙 파일 다운로드",
+        "description": "",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photoId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidenceId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/{photoId}/evidence": {
+      "get": {
+        "operationId": "listPhotoEvidence",
+        "summary": "사진 권리 검수와 증빙 목록",
+        "description": "Retained evidence remains available by the same IDs after city deletion.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photoId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoEvidenceList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/{cityId}/photo-assets/{photoId}/evidence/hold": {
+      "put": {
+        "operationId": "setPhotoEvidenceHold",
+        "summary": "사진 단위 증빙 폐기 보류 설정",
+        "description": "Set retention hold for all evidence of the photo, including after city deletion.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cityId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photoId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-TOKEN",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token obtained from /admin/csrf; mandatory for every state-changing admin request."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoEvidenceList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoEvidenceHold"
               }
             }
           }
@@ -3741,7 +5618,7 @@
       "post": {
         "operationId": "createSourceDocument",
         "summary": "출처 문서 등록",
-        "description": "Registers URL/title/publisher only; no fetching and no verification timestamp. Checking a content claim occurs in draft source links.",
+        "description": "Registers immutable source metadata. A new document can use the same URL. Source classification does not confirm an individual claim.",
         "tags": [
           "Admin"
         ],
@@ -4708,6 +6585,39 @@
             "type": "string",
             "format": "date-time",
             "pattern": "Z$"
+          },
+          "publisherType": {
+            "type": "string",
+            "enum": [
+              "GOVERNMENT",
+              "TOURISM",
+              "OPERATOR",
+              "MEDIA",
+              "INDIVIDUAL",
+              "OTHER",
+              "UNKNOWN"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "WEBSITE",
+              "SNS",
+              "OTHER",
+              "UNKNOWN"
+            ]
+          },
+          "sourcePublishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4741,6 +6651,39 @@
                 "maxLength": 200,
                 "minLength": 1,
                 "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publisherType": {
+            "type": "string",
+            "enum": [
+              "GOVERNMENT",
+              "TOURISM",
+              "OPERATOR",
+              "MEDIA",
+              "INDIVIDUAL",
+              "OTHER",
+              "UNKNOWN"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "WEBSITE",
+              "SNS",
+              "OTHER",
+              "UNKNOWN"
+            ]
+          },
+          "sourcePublishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
               },
               {
                 "type": "null"
@@ -4885,6 +6828,83 @@
         ],
         "additionalProperties": false
       },
+      "IllustrationCode": {
+        "type": "string",
+        "enum": [
+          "EIFFEL_TOWER",
+          "BIG_BEN",
+          "COLOSSEUM",
+          "TOWER_BRIDGE",
+          "LEANING_TOWER",
+          "GAUDI_SPIRES",
+          "ARC_DE_TRIOMPHE",
+          "PARTHENON",
+          "CATHEDRAL_SPIRES",
+          "DOME_CATHEDRAL",
+          "RIALTO_BRIDGE",
+          "STONEHENGE",
+          "PALACE_SQUARE",
+          "CANAL_HOUSES",
+          "WINDMILL",
+          "PALACE_GATE",
+          "N_SEOUL_TOWER",
+          "FUJI",
+          "TOKYO_TOWER",
+          "TORII",
+          "GREAT_WALL",
+          "HALL",
+          "TAIPEI_101",
+          "ANGKOR",
+          "TEMPLE_SPIRES",
+          "BAY_HOTEL",
+          "TWIN_TOWERS",
+          "TAJ_MAHAL",
+          "BAY_WINDOWS",
+          "LAKE_PAVILION",
+          "BURJ_KHALIFA",
+          "LIBERTY",
+          "SUSPENSION",
+          "GOLDEN_GATE",
+          "CN_TOWER",
+          "CANYON",
+          "STEP_PYRAMID",
+          "ANDES_RUINS",
+          "RIO_SUMMIT",
+          "PYRAMIDS",
+          "RIDGE",
+          "ARCH",
+          "OPERA_HOUSE",
+          "HARBOR_BRIDGE",
+          "SKYLINE",
+          "OLD_TOWN",
+          "ALLEY",
+          "BRIDGE",
+          "CLOCK_TOWER",
+          "MUSEUM",
+          "GALLERY",
+          "PAGODA",
+          "MOSQUE",
+          "LAMP",
+          "TRAM",
+          "FERRIS_WHEEL",
+          "BALLOON",
+          "SAILBOAT",
+          "BAMBOO",
+          "FOREST",
+          "LEAF",
+          "PARK",
+          "MOUNTAIN",
+          "COAST",
+          "BEACH",
+          "WATERFALL",
+          "HOT_SPRING",
+          "MARKET",
+          "FOOD_STALL",
+          "CAFE",
+          "TEA",
+          "NOODLES"
+        ]
+      },
       "ContentWrite": {
         "type": "object",
         "properties": {
@@ -4947,6 +6967,16 @@
             "items": {
               "$ref": "#/components/schemas/SourceLinkWrite"
             }
+          },
+          "illustrationCode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IllustrationCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4958,7 +6988,16 @@
           "isSelected",
           "sources"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentSchemas": {
+          "illustrationCode": {
+            "properties": {
+              "kind": {
+                "const": "EXPERIENCE"
+              }
+            }
+          }
+        }
       },
       "ContentItem": {
         "type": "object",
@@ -5015,6 +7054,18 @@
             "items": {
               "$ref": "#/components/schemas/SourceLink"
             }
+          },
+          "illustrationCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30,
+                "pattern": "^[A-Z][A-Z0-9_]{0,29}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5026,7 +7077,16 @@
           "isSelected",
           "sources"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentSchemas": {
+          "illustrationCode": {
+            "properties": {
+              "kind": {
+                "const": "EXPERIENCE"
+              }
+            }
+          }
+        }
       },
       "PublicContent": {
         "type": "object",
@@ -5066,6 +7126,18 @@
               "$ref": "#/components/schemas/PublicSource"
             },
             "minItems": 1
+          },
+          "illustrationCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30,
+                "pattern": "^[A-Z][A-Z0-9_]{0,29}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5075,6 +7147,204 @@
           "body",
           "displayOrder",
           "sources"
+        ],
+        "additionalProperties": false,
+        "dependentSchemas": {
+          "illustrationCode": {
+            "properties": {
+              "kind": {
+                "const": "EXPERIENCE"
+              }
+            }
+          }
+        }
+      },
+      "SafetySourceLinkWrite": {
+        "type": "object",
+        "properties": {
+          "sourceDocumentId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "evidenceNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewAction": {
+            "type": "string",
+            "enum": [
+              "KEEP",
+              "CONFIRM"
+            ]
+          },
+          "evidenceExcerpt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sourceDocumentId",
+          "evidenceNote",
+          "reviewAction"
+        ],
+        "additionalProperties": false
+      },
+      "SafetySourceLink": {
+        "type": "object",
+        "properties": {
+          "sourceDocument": {
+            "$ref": "#/components/schemas/SourceDocument"
+          },
+          "evidenceNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidenceExcerpt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sourceDocument",
+          "evidenceNote",
+          "checkedAt",
+          "checkedBy"
+        ],
+        "additionalProperties": false
+      },
+      "PublicSafetySource": {
+        "type": "object",
+        "properties": {
+          "sourceDocumentId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 4096,
+            "format": "uri",
+            "pattern": "^https?://\\S+$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "publisherType": {
+            "type": "string",
+            "enum": [
+              "GOVERNMENT",
+              "TOURISM",
+              "OPERATOR",
+              "MEDIA",
+              "INDIVIDUAL",
+              "OTHER",
+              "UNKNOWN"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "WEBSITE",
+              "SNS",
+              "OTHER",
+              "UNKNOWN"
+            ]
+          },
+          "sourcePublishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sourceDocumentId",
+          "url",
+          "title",
+          "publisher",
+          "checkedAt"
         ],
         "additionalProperties": false
       },
@@ -5227,10 +7497,45 @@
               }
             ]
           },
+          "reliabilityStatus": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "RECHECKING",
+              "CONFLICT",
+              "ENDED"
+            ]
+          },
+          "conflictSummary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exceptionReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sources": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SourceLinkWrite"
+              "$ref": "#/components/schemas/SafetySourceLinkWrite"
             }
           }
         },
@@ -5441,10 +7746,45 @@
               }
             ]
           },
+          "reliabilityStatus": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "RECHECKING",
+              "CONFLICT",
+              "ENDED"
+            ]
+          },
+          "conflictSummary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exceptionReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sources": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SourceLink"
+              "$ref": "#/components/schemas/SafetySourceLink"
             }
           }
         },
@@ -5618,6 +7958,76 @@
         ],
         "additionalProperties": false
       },
+      "CountrySafetyView": {
+        "type": "object",
+        "properties": {
+          "revisionId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewState": {
+            "type": "string",
+            "enum": [
+              "UNVERIFIED",
+              "PARTIAL",
+              "CHECKED"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SafetyItem"
+            }
+          },
+          "publishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseRevisionId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "revisionId",
+          "reviewState",
+          "items",
+          "publishedAt",
+          "publishedBy",
+          "baseRevisionId"
+        ],
+        "additionalProperties": false
+      },
       "PublicSafetyItem": {
         "type": "object",
         "properties": {
@@ -5733,10 +8143,31 @@
               "EXPIRED"
             ]
           },
+          "reliabilityStatus": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "RECHECKING",
+              "CONFLICT"
+            ]
+          },
+          "conflictSummary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sources": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PublicSource"
+              "$ref": "#/components/schemas/PublicSafetySource"
             },
             "minItems": 1
           }
@@ -5838,11 +8269,31 @@
       "PhotoMetadataWrite": {
         "type": "object",
         "properties": {
+          "workTitle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sourceUrl": {
-            "type": "string",
-            "maxLength": 4096,
-            "format": "uri",
-            "pattern": "^https?://\\S+$"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "creatorName": {
             "anyOf": [
@@ -5883,6 +8334,14 @@
               }
             ]
           },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "SELF",
+              "CC0",
+              "CC_BY"
+            ]
+          },
           "usageNote": {
             "anyOf": [
               {
@@ -5897,7 +8356,7 @@
             ]
           },
           "rightsConfirmed": {
-            "type": "boolean"
+            "const": true
           }
         },
         "required": [
@@ -5905,12 +8364,202 @@
           "creatorName",
           "licenseName",
           "licenseUrl",
+          "sourceKind",
           "usageNote",
           "rightsConfirmed"
         ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "sourceKind": {
+                "const": "SELF"
+              },
+              "creatorName": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "usageNote": {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "sourceUrl": {
+                "type": "null"
+              },
+              "licenseName": {
+                "type": "null"
+              },
+              "licenseUrl": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "properties": {
+              "sourceKind": {
+                "const": "CC0"
+              },
+              "sourceUrl": {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://[^/?#@\\s]+(?:[/?#]\\S*)?$"
+              },
+              "licenseName": {
+                "const": "CC0 1.0"
+              },
+              "licenseUrl": {
+                "const": "https://creativecommons.org/publicdomain/zero/1.0/"
+              }
+            }
+          },
+          {
+            "properties": {
+              "sourceKind": {
+                "const": "CC_BY"
+              },
+              "sourceUrl": {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://[^/?#@\\s]+(?:[/?#]\\S*)?$"
+              },
+              "creatorName": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "licenseName": {
+                "const": "CC BY 1.0"
+              },
+              "licenseUrl": {
+                "const": "https://creativecommons.org/licenses/by/1.0/"
+              }
+            }
+          },
+          {
+            "properties": {
+              "sourceKind": {
+                "const": "CC_BY"
+              },
+              "sourceUrl": {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://[^/?#@\\s]+(?:[/?#]\\S*)?$"
+              },
+              "creatorName": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "licenseName": {
+                "const": "CC BY 2.0"
+              },
+              "licenseUrl": {
+                "const": "https://creativecommons.org/licenses/by/2.0/"
+              }
+            }
+          },
+          {
+            "properties": {
+              "sourceKind": {
+                "const": "CC_BY"
+              },
+              "sourceUrl": {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://[^/?#@\\s]+(?:[/?#]\\S*)?$"
+              },
+              "creatorName": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "licenseName": {
+                "const": "CC BY 2.5"
+              },
+              "licenseUrl": {
+                "const": "https://creativecommons.org/licenses/by/2.5/"
+              }
+            }
+          },
+          {
+            "properties": {
+              "sourceKind": {
+                "const": "CC_BY"
+              },
+              "sourceUrl": {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://[^/?#@\\s]+(?:[/?#]\\S*)?$"
+              },
+              "creatorName": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "licenseName": {
+                "const": "CC BY 3.0"
+              },
+              "licenseUrl": {
+                "const": "https://creativecommons.org/licenses/by/3.0/"
+              }
+            }
+          },
+          {
+            "properties": {
+              "sourceKind": {
+                "const": "CC_BY"
+              },
+              "sourceUrl": {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://[^/?#@\\s]+(?:[/?#]\\S*)?$"
+              },
+              "creatorName": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "licenseName": {
+                "const": "CC BY 4.0"
+              },
+              "licenseUrl": {
+                "const": "https://creativecommons.org/licenses/by/4.0/"
+              }
+            }
+          }
+        ]
+      },
+      "PhotoCorrection": {
+        "type": "object",
+        "properties": {
+          "creatorName": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "creatorName"
+        ],
         "additionalProperties": false
       },
-      "PhotoAsset": {
+      "DraftPhotoAsset": {
         "type": "object",
         "properties": {
           "id": {
@@ -5922,11 +8571,31 @@
           "imageUrl": {
             "type": "string"
           },
+          "workTitle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sourceUrl": {
-            "type": "string",
-            "maxLength": 4096,
-            "format": "uri",
-            "pattern": "^https?://\\S+$"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "creatorName": {
             "anyOf": [
@@ -5991,18 +8660,382 @@
                 "type": "null"
               }
             ]
+          },
+          "blockedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "id",
           "cityId",
           "imageUrl",
+          "workTitle",
           "sourceUrl",
           "creatorName",
           "licenseName",
           "licenseUrl",
           "usageNote",
-          "rightsCheckedAt"
+          "rightsCheckedAt",
+          "blockedAt"
+        ],
+        "additionalProperties": false
+      },
+      "PhotoAsset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "cityId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "workTitle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "creatorName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licenseName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licenseUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usageNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rightsCheckedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blockedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "largeImageUrl": {
+            "type": "string",
+            "format": "uri-reference",
+            "minLength": 1
+          },
+          "sourceKind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SELF",
+                  "CC0",
+                  "CC_BY"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rightsVersion": {
+            "type": "string",
+            "maxLength": 19,
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "publiclyVisible": {
+            "type": "boolean"
+          },
+          "hasOriginal": {
+            "type": "boolean"
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "cityId",
+          "imageUrl",
+          "workTitle",
+          "sourceUrl",
+          "creatorName",
+          "licenseName",
+          "licenseUrl",
+          "usageNote",
+          "rightsCheckedAt",
+          "blockedAt",
+          "largeImageUrl",
+          "sourceKind",
+          "rightsVersion",
+          "publiclyVisible",
+          "hasOriginal",
+          "duplicate"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "publiclyVisible": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "blockedAt": {
+              "type": "null"
+            },
+            "rightsCheckedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "Z$"
+            }
+          }
+        }
+      },
+      "PhotoEvidence": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "checkedBy": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "rightsSnapshot": {
+            "type": "object",
+            "properties": {
+              "workTitle": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "format": "uri",
+                    "pattern": "^https?://\\S+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "creatorName": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "licenseName": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "licenseUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "format": "uri",
+                    "pattern": "^https?://\\S+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "SELF",
+                  "CC0",
+                  "CC_BY"
+                ]
+              },
+              "usageNote": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "processingNote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workTitle",
+              "sourceUrl",
+              "creatorName",
+              "licenseName",
+              "licenseUrl",
+              "sourceKind",
+              "usageNote",
+              "processingNote"
+            ],
+            "additionalProperties": false
+          },
+          "hasFile": {
+            "type": "boolean"
+          },
+          "lastPublicEndAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retentionHold": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "checkedBy",
+          "checkedAt",
+          "rightsSnapshot",
+          "hasFile",
+          "lastPublicEndAt",
+          "retentionHold"
+        ],
+        "additionalProperties": false
+      },
+      "PhotoEvidenceHold": {
+        "type": "object",
+        "properties": {
+          "retentionHold": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "retentionHold"
         ],
         "additionalProperties": false
       },
@@ -6042,6 +9075,16 @@
                 "type": "null"
               }
             ]
+          },
+          "focusX": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "focusY": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           }
         },
         "required": [
@@ -6050,13 +9093,22 @@
           "altText",
           "caption"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentRequired": {
+          "focusX": [
+            "focusY"
+          ],
+          "focusY": [
+            "focusX"
+          ]
+        },
+        "description": "Send both focus percentages or neither. Omission preserves the current draft focus for this asset and defaults new links to (50, 50). Origin is top left after orientation correction."
       },
       "DraftPhoto": {
         "type": "object",
         "properties": {
           "asset": {
-            "$ref": "#/components/schemas/PhotoAsset"
+            "$ref": "#/components/schemas/DraftPhotoAsset"
           },
           "displayOrder": {
             "type": "integer",
@@ -6088,13 +9140,25 @@
                 "type": "null"
               }
             ]
+          },
+          "focusX": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "focusY": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           }
         },
         "required": [
           "asset",
           "displayOrder",
           "altText",
-          "caption"
+          "caption",
+          "focusX",
+          "focusY"
         ],
         "additionalProperties": false
       },
@@ -6106,6 +9170,21 @@
           },
           "imageUrl": {
             "type": "string"
+          },
+          "largeImageUrl": {
+            "type": "string",
+            "format": "uri-reference",
+            "minLength": 1
+          },
+          "focusX": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "focusY": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           },
           "displayOrder": {
             "type": "integer",
@@ -6130,11 +9209,31 @@
               }
             ]
           },
+          "workTitle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sourceUrl": {
-            "type": "string",
-            "maxLength": 4096,
-            "format": "uri",
-            "pattern": "^https?://\\S+$"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri",
+                "pattern": "^https?://\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "creatorName": {
             "anyOf": [
@@ -6179,9 +9278,13 @@
         "required": [
           "assetId",
           "imageUrl",
+          "largeImageUrl",
+          "focusX",
+          "focusY",
           "displayOrder",
           "altText",
           "caption",
+          "workTitle",
           "sourceUrl",
           "creatorName",
           "licenseName",
@@ -6546,7 +9649,7 @@
             "items": {
               "$ref": "#/components/schemas/PublicPhoto"
             },
-            "minItems": 1
+            "minItems": 0
           },
           "experiences": {
             "type": "array",
@@ -6585,6 +9688,16 @@
           },
           "safety": {
             "$ref": "#/components/schemas/PublicSafety"
+          },
+          "countrySafety": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicSafety"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "publishedAt": {
             "type": "string",
@@ -7126,6 +10239,10 @@
               "DISCARD_DRAFT",
               "PUBLISH",
               "SAFETY_PUBLISH",
+              "PHOTO_CORRECT",
+              "PHOTO_BLOCK",
+              "PHOTO_REVIEW",
+              "PHOTO_RELEASE",
               "UNPUBLISH",
               "SET_VISIBILITY",
               "DELETE"
@@ -7188,6 +10305,10 @@
               "DISCARD_DRAFT",
               "PUBLISH",
               "SAFETY_PUBLISH",
+              "PHOTO_CORRECT",
+              "PHOTO_BLOCK",
+              "PHOTO_REVIEW",
+              "PHOTO_RELEASE",
               "UNPUBLISH",
               "SET_VISIBILITY",
               "DELETE"
@@ -7443,6 +10564,21 @@
         ],
         "additionalProperties": false
       },
+      "PhotoEvidenceList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoEvidence"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
       "SearchResponse": {
         "type": "object",
         "properties": {
@@ -7533,6 +10669,84 @@
         "required": [
           "items",
           "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "SafetySourceChecks": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sourceDocumentId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 4096,
+                  "format": "uri",
+                  "pattern": "^https?://\\S+$"
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "FAILED",
+                    "CHANGED",
+                    "DUE"
+                  ]
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                "cityId": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "countryCode": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "JP"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "sourceDocumentId",
+                "title",
+                "url",
+                "outcome",
+                "checkedAt",
+                "cityId",
+                "countryCode"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
         ],
         "additionalProperties": false
       }

@@ -1,6 +1,6 @@
 # 프로젝트 범위와 진행 상태
 
-백엔드 API 구현(#5), 교토 개발 데이터 등록과 공개 화면 연동(#6), 비공개 도시 전환 후 지도 갱신(#8)이 `develop`에 병합됐음.
+2026-12-18 작업본 기준임. 개발 DB에서 확인한 시점은 아래 검수 기록에 따름. 주차별 담당과 완료 기준은 [7주 개발 계획](weekly-development-plan.md)에서 확인함.
 
 ## 목표와 팀
 
@@ -23,35 +23,31 @@ A와 B의 2인 프로젝트임. A는 와이어프레임·GitHub와 교토 데이
 
 | 구분           | 현재 상태                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------- |
-| React·Vite     | 사용자 지도·검색·상세를 실제 API에 연결했음. 관리자 화면은 로컬 시연임                      |
+| React·Vite     | 사용자 지도·검색·상세와 관리자 로그인·도시 조회·초안 저장·게시를 실제 API에 연결했음        |
 | MapLibre GL JS | OpenFreeMap Positron 기본 스타일을 연결했음                                                 |
-| Spring Boot    | 공개 조회·관리자 API 구현했음. 관리자 화면의 API 연동은 남아 있음                           |
+| Spring Boot    | 공개 조회·관리자 API와 본인 편집 재개를 구현함. 게시 전 검사·게시 화면도 연결했음           |
 | PostgreSQL     | 초기 DDL·앱 계정 권한·제약조건·격리 DB 통합 테스트를 작성했음                               |
 | AI             | 후보 API의 입력·출력 검증을 구현했음. 제공자 연동은 미정임                                  |
 | Docker·AWS     | 개발 DB Compose와 테스트용 컨테이너를 사용함. 전체 서비스 컨테이너화·AWS 배포는 후속 작업임 |
 
 AI 입력은 등록한 출처와 사람이 제공한 본문을 사용하며 URL 자동 수집은 포함하지 않음. 후보를 관리자가 검토해 초안에 적용하는 방식임. 안전정보 자동 생성·자동 게시는 제외했음.
 
-## 문서 기준
+## 구현·검수 기록
 
-DB의 물리 제약조건은 `backend/db/schema.sql`과 [DB 제약조건](backend/db-constraints-v1.md), API 계약은 [API 정책](backend/api-v1.md)과 [OpenAPI](backend/openapi-v1.json)를 기준으로 함. OpenAPI는 `tools/api-contract/build.mjs`에서 생성하므로 생성기를 수정한 뒤 `pnpm api:generate`를 실행함. 백엔드 문서는 [backend](backend/README.md), 테스트 명세는 [backend/testing](backend/testing/README.md)에 모음.
+- **11월 20일** · 격리 PostgreSQL 통합 테스트 30개와 MockMvc 응답 65건을 검사했음. 당시 39개 API 작업의 경로를 대조했고, 잠금 경쟁·롤백·삭제 후 감사 이력을 검증했음. 브라우저 전체 흐름과 부하 성능은 이 평가에 포함하지 않았음. 평가 원문은 Git 커밋 `f82ed1e8`에 보관돼 있음.
+- **11월 23일** · 검수본의 좌표·문안·사진을 개발 DB에 등록하고 공개 지도·검색·상세에서 확인했음. [교토 등록 절차](../tools/dev-data/README.md) · [PC 화면](review/kyoto-api/desktop.jpg) · [모바일 화면](review/kyoto-api/mobile.jpg)
+- **11월 25~28일** · 관리자 초안 저장 후 공개본이 유지되는지 확인했고, 28일에는 개발 DB에서 교토 게시본이 1에서 2로 바뀌는 것을 확인했음. Chrome에서 지도 핀을 열어 대표 경험의 순서, 사진·출처, 안전정보 미확인 표시를 검수했음. B의 최종 콘텐츠 승인과 운영 환경 게시는 별도로 남아 있음. [초안 검수 기록](review/admin-draft/README.md)
 
-공개 상세는 게시 사진·대표 경험·여행 정보·안전정보와 출처를 표시함. 관리자 화면의 안전정보 복수 항목 편집과 실제 출처 자원 관리는 남아 있음.
+- **12월 17~18일** · 작업본에 안전정보 신뢰도(002), 대표 경험 삽화(003), 사진 권리와 초점(004)을 반영함. [버전별 SQL](../backend/db/migrations/)의 기존 데이터 보존과 재실행을 메모리 DB에서 검사했음. [사진 관리 기준](city-detail-policy.md) · [관리자 화면 연결 범위](admin-implementation-v1.md)
 
-교토 검수본을 개발 DB에 등록하고 지도·검색·상세·사진 조회까지 연결했음. 안전정보는 미확인임.
-등록 도구는 [개발 데이터 안내](../tools/dev-data/README.md)를 따름. B의 최종 콘텐츠 승인과 운영 환경 게시는 별도임.
+## 남은 작업
 
-Figma 디자인 파일: https://www.figma.com/design/j8BgA2aE2QQoOxHm9QMZMN
+- B의 Mac에서 개발 DB 기동부터 교토 조회·초안 저장·게시까지 재현함. 관리자 화면은 로그아웃·새로고침의 미저장 안내, 두 탭 간 편집 재개, 세션·편집권 만료와 사진 접근 오류를 추가 검수함. [로그인·도시 조회 검수](review/admin-api/README.md)
+- 관리자 화면에서 사진 등록·권리 검수와 안전정보 독립 게시·충돌 재검토를 두 계정으로 검수함. 도시 비공개·삭제와 감사 이력 조회의 실제 화면 연동을 마무리함. [연결 순서](weekly-development-plan.md#남은-화면-연동-순서) · [출처 신뢰도 결정표](source-reliability-scrum-review.md)
+- 필드별 422 오류 안내와 로그인 요청 제한을 보완함. 배포 전에는 DB 마이그레이션·백업 복구, 로그·메트릭, 다중 서버에서의 세션과 사진 저장 방식을 검토함. 검색·초안 저장 쿼리, 사진 메모리 사용량과 모바일 초기 로딩은 예상 데이터 규모에서 실측할 과제임.
 
-## 다음 작업
+## 설계 기준
 
-1. 관리자 화면과 API 계약의 차이를 정리하고 로그인·도시 조회·초안 저장부터 연결함.
-2. 교토 한 도시의 수정·게시·사용자 노출 흐름을 실제 브라우저에서 검증함.
-3. 안전정보 충돌·세션 만료·편집권 만료·사진 접근 오류의 화면 처리를 확인함.
-
-AI 제공자 연동, 필드별 422 오류, 로그인 요청 제한과 운영 준비 작업은 별도로 남아 있음.
-브랜치·커밋·PR 규칙은 [협업 규칙](../CONTRIBUTING.md), API 구현 범위는 [백엔드 API 연결 순서](backend/backend-api-scope.md)에서 관리함.
-
-## 초기 저장소 정리
-
-오래된 인수인계 ZIP·문서, ERD v1, 화면 검수 기록과 캡처는 `.local-archive/pre-repository/`로 옮겼음. 원본 확인용 로컬 보관이며 Git에서 제외함. 의존성 폴더·빌드 결과·검증 결과 JSON도 커밋하지 않음.
+- DB 구조는 [초기 DDL](../backend/db/schema.sql)에 [버전별 변경](../backend/db/migrations/)을 순서대로 적용해 확인함. [DB 제약조건](backend/db-constraints-v1.md) · [기존 볼륨 갱신](backend/docker-development.md)
+- API를 변경할 때는 [API 정책](backend/api-v1.md)과 [생성기](../tools/api-contract/build.mjs)를 수정하고 `pnpm api:generate`로 [OpenAPI](backend/openapi-v1.json)를 갱신함.
+- 디자인 원본과 자산 출처는 [디자인 자료](design-assets.md)에서 확인함.

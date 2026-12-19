@@ -1,0 +1,434 @@
+[
+  {
+    "code": "EIFFEL_TOWER",
+    "label": "에펠탑",
+    "group": "유럽",
+    "keywords": "프랑스 파리 Paris Eiffel Tower"
+  },
+  {
+    "code": "BIG_BEN",
+    "label": "빅벤",
+    "group": "유럽",
+    "keywords": "영국 런던 웨스트민스터 London Big Ben 엘리자베스 타워"
+  },
+  {
+    "code": "COLOSSEUM",
+    "label": "콜로세움",
+    "group": "유럽",
+    "keywords": "이탈리아 로마 Rome Colosseum 원형 경기장"
+  },
+  {
+    "code": "TOWER_BRIDGE",
+    "label": "타워 브리지",
+    "group": "유럽",
+    "keywords": "영국 런던 템스강 London Tower Bridge"
+  },
+  {
+    "code": "LEANING_TOWER",
+    "label": "피사의 사탑",
+    "group": "유럽",
+    "keywords": "이탈리아 피사 Pisa Leaning Tower"
+  },
+  {
+    "code": "GAUDI_SPIRES",
+    "label": "사그라다 파밀리아",
+    "group": "유럽",
+    "keywords": "스페인 바르셀로나 가우디 성당 Barcelona Sagrada Familia"
+  },
+  {
+    "code": "ARC_DE_TRIOMPHE",
+    "label": "에투알 개선문",
+    "group": "유럽",
+    "keywords": "프랑스 파리 Paris Arc de Triomphe"
+  },
+  {
+    "code": "PARTHENON",
+    "label": "파르테논 신전",
+    "group": "유럽",
+    "keywords": "그리스 아테네 아크로폴리스 Athens Parthenon"
+  },
+  {
+    "code": "CATHEDRAL_SPIRES",
+    "label": "쾰른 대성당",
+    "group": "유럽",
+    "keywords": "독일 쌍첨탑 고딕 Cologne Cathedral"
+  },
+  {
+    "code": "DOME_CATHEDRAL",
+    "label": "피렌체 대성당",
+    "group": "유럽",
+    "keywords": "이탈리아 두오모 산타 마리아 델 피오레 Florence Duomo"
+  },
+  {
+    "code": "RIALTO_BRIDGE",
+    "label": "리알토 다리",
+    "group": "유럽",
+    "keywords": "이탈리아 베네치아 베니스 Venice Rialto"
+  },
+  {
+    "code": "STONEHENGE",
+    "label": "스톤헨지",
+    "group": "유럽",
+    "keywords": "영국 솔즈베리 Stonehenge"
+  },
+  {
+    "code": "PALACE_SQUARE",
+    "label": "궁전 광장",
+    "group": "유럽",
+    "keywords": "러시아 상트페테르부르크 겨울궁전 Saint Petersburg"
+  },
+  {
+    "code": "CANAL_HOUSES",
+    "label": "운하 옆 박공지붕",
+    "group": "유럽",
+    "keywords": "네덜란드 암스테르담 Amsterdam Canal"
+  },
+  {
+    "code": "WINDMILL",
+    "label": "풍차",
+    "group": "유럽",
+    "keywords": "네덜란드 잔세스칸스 풍차 마을 Windmill"
+  },
+  {
+    "code": "PALACE_GATE",
+    "label": "궁궐 정문",
+    "group": "아시아",
+    "keywords": "서울 광화문 경복궁 한국 한옥 Seoul Palace Gate"
+  },
+  {
+    "code": "N_SEOUL_TOWER",
+    "label": "N서울타워",
+    "group": "아시아",
+    "keywords": "서울 남산타워 남산 전망대 한국 Seoul Tower"
+  },
+  {
+    "code": "FUJI",
+    "label": "후지산",
+    "group": "아시아",
+    "keywords": "일본 시즈오카 야마나시 가와구치코 Mount Fuji"
+  },
+  {
+    "code": "TOKYO_TOWER",
+    "label": "도쿄 타워",
+    "group": "아시아",
+    "keywords": "일본 동경 Tokyo Tower"
+  },
+  {
+    "code": "TORII",
+    "label": "도리이",
+    "group": "아시아",
+    "keywords": "일본 교토 후시미이나리 센본도리이 신사 Kyoto Torii"
+  },
+  {
+    "code": "GREAT_WALL",
+    "label": "만리장성",
+    "group": "아시아",
+    "keywords": "중국 베이징 팔달령 무톈위 Beijing Great Wall"
+  },
+  {
+    "code": "HALL",
+    "label": "천단 기년전",
+    "group": "아시아",
+    "keywords": "중국 베이징 Beijing Temple of Heaven"
+  },
+  {
+    "code": "TAIPEI_101",
+    "label": "타이베이 101",
+    "group": "아시아",
+    "keywords": "대만 타이페이 타이완 Taipei 101"
+  },
+  {
+    "code": "ANGKOR",
+    "label": "앙코르 와트",
+    "group": "아시아",
+    "keywords": "캄보디아 시엠립 씨엠립 Angkor Wat"
+  },
+  {
+    "code": "TEMPLE_SPIRES",
+    "label": "사원과 첨탑",
+    "group": "아시아",
+    "keywords": "태국 방콕 왓 아룬 새벽 사원 Bangkok Wat Arun"
+  },
+  {
+    "code": "BAY_HOTEL",
+    "label": "마리나 베이 샌즈",
+    "group": "아시아",
+    "keywords": "싱가포르 호텔 Singapore Marina Bay Sands"
+  },
+  {
+    "code": "TWIN_TOWERS",
+    "label": "페트로나스 트윈 타워",
+    "group": "아시아",
+    "keywords": "말레이시아 쿠알라룸푸르 Kuala Lumpur Petronas"
+  },
+  {
+    "code": "TAJ_MAHAL",
+    "label": "타지마할",
+    "group": "아시아",
+    "keywords": "인도 아그라 Agra Taj Mahal"
+  },
+  {
+    "code": "BAY_WINDOWS",
+    "label": "하와 마할",
+    "group": "아시아",
+    "keywords": "인도 자이푸르 바람의 궁전 돌출창 Jaipur Hawa Mahal"
+  },
+  {
+    "code": "LAKE_PAVILION",
+    "label": "잘 마할",
+    "group": "아시아",
+    "keywords": "인도 자이푸르 호수 위 누각 수상 궁전 Jaipur Jal Mahal"
+  },
+  {
+    "code": "BURJ_KHALIFA",
+    "label": "부르즈 할리파",
+    "group": "아시아",
+    "keywords": "두바이 부르즈 칼리파 버즈 칼리파 UAE Dubai Burj Khalifa"
+  },
+  {
+    "code": "LIBERTY",
+    "label": "자유의 여신상",
+    "group": "미주",
+    "keywords": "미국 뉴욕 New York NYC Statue of Liberty"
+  },
+  {
+    "code": "SUSPENSION",
+    "label": "현수교",
+    "group": "미주",
+    "keywords": "미국 뉴욕 브루클린 브리지 New York Brooklyn Bridge"
+  },
+  {
+    "code": "GOLDEN_GATE",
+    "label": "금문교",
+    "group": "미주",
+    "keywords": "미국 샌프란시스코 San Francisco Golden Gate"
+  },
+  {
+    "code": "CN_TOWER",
+    "label": "CN 타워",
+    "group": "미주",
+    "keywords": "캐나다 토론토 Toronto CN Tower"
+  },
+  {
+    "code": "CANYON",
+    "label": "협곡",
+    "group": "미주",
+    "keywords": "미국 그랜드 캐니언 그랜드캐년 Grand Canyon"
+  },
+  {
+    "code": "STEP_PYRAMID",
+    "label": "계단식 피라미드",
+    "group": "미주",
+    "keywords": "멕시코 칸쿤 치첸이트사 치첸이차 쿠쿨칸 Chichen Itza"
+  },
+  {
+    "code": "ANDES_RUINS",
+    "label": "마추픽추",
+    "group": "미주",
+    "keywords": "페루 쿠스코 안데스 Machu Picchu"
+  },
+  {
+    "code": "RIO_SUMMIT",
+    "label": "리우 예수상",
+    "group": "미주",
+    "keywords": "브라질 리우데자네이루 구세주 그리스도상 Rio de Janeiro"
+  },
+  {
+    "code": "PYRAMIDS",
+    "label": "기자 피라미드",
+    "group": "아프리카·오세아니아",
+    "keywords": "이집트 카이로 Giza Cairo Pyramids"
+  },
+  {
+    "code": "RIDGE",
+    "label": "테이블 마운틴",
+    "group": "아프리카·오세아니아",
+    "keywords": "남아프리카공화국 남아공 케이프타운 Cape Town Table Mountain"
+  },
+  {
+    "code": "ARCH",
+    "label": "아치형 문",
+    "group": "아프리카·오세아니아",
+    "keywords": "모로코 마라케시 메디나 Marrakech arch"
+  },
+  {
+    "code": "OPERA_HOUSE",
+    "label": "시드니 오페라 하우스",
+    "group": "아프리카·오세아니아",
+    "keywords": "호주 오스트레일리아 Sydney Opera House"
+  },
+  {
+    "code": "HARBOR_BRIDGE",
+    "label": "하버 브리지",
+    "group": "아프리카·오세아니아",
+    "keywords": "호주 오스트레일리아 시드니 Sydney Harbour Bridge"
+  },
+  {
+    "code": "SKYLINE",
+    "label": "도심 전망",
+    "group": "거리·문화",
+    "keywords": "미국 뉴욕 맨해튼 미드타운 전망대 야경 마천루 New York Skyline"
+  },
+  {
+    "code": "OLD_TOWN",
+    "label": "박공지붕 거리",
+    "group": "거리·문화",
+    "keywords": "유럽 구시가지 옛 거리 구시가 Old Town"
+  },
+  {
+    "code": "ALLEY",
+    "label": "골목길",
+    "group": "거리·문화",
+    "keywords": "이탈리아 나폴리 스파카나폴리 베이징 후퉁 산책 Alley"
+  },
+  {
+    "code": "BRIDGE",
+    "label": "아치교",
+    "group": "거리·문화",
+    "keywords": "베이징 이화원 러시아 상트페테르부르크 운하 다리 Bridge"
+  },
+  {
+    "code": "CLOCK_TOWER",
+    "label": "시계탑",
+    "group": "거리·문화",
+    "keywords": "시청 광장 Clock Tower"
+  },
+  {
+    "code": "MUSEUM",
+    "label": "열주형 박물관",
+    "group": "거리·문화",
+    "keywords": "박물관 고전 건축 전시 Museum"
+  },
+  {
+    "code": "GALLERY",
+    "label": "그림 전시",
+    "group": "거리·문화",
+    "keywords": "갤러리 미술관 작품 회화 예술 Gallery"
+  },
+  {
+    "code": "PAGODA",
+    "label": "목탑",
+    "group": "거리·문화",
+    "keywords": "일본 교토 사찰 다층탑 Pagoda"
+  },
+  {
+    "code": "MOSQUE",
+    "label": "모스크",
+    "group": "거리·문화",
+    "keywords": "이슬람 사원 돔 미나레트 Mosque"
+  },
+  {
+    "code": "LAMP",
+    "label": "등불",
+    "group": "거리·문화",
+    "keywords": "모로코 마라케시 수크 공예 조명 Lamp"
+  },
+  {
+    "code": "TRAM",
+    "label": "트램",
+    "group": "거리·문화",
+    "keywords": "노면전차 리스본 홍콩 샌프란시스코 Tram"
+  },
+  {
+    "code": "FERRIS_WHEEL",
+    "label": "대관람차",
+    "group": "거리·문화",
+    "keywords": "런던 아이 런던아이 오사카 놀이공원 Ferris Wheel"
+  },
+  {
+    "code": "BALLOON",
+    "label": "열기구",
+    "group": "거리·문화",
+    "keywords": "튀르키예 카파도키아 괴레메 Balloon"
+  },
+  {
+    "code": "SAILBOAT",
+    "label": "돛단배",
+    "group": "거리·문화",
+    "keywords": "요트 항구 항해 정박지 Sailing"
+  },
+  {
+    "code": "BAMBOO",
+    "label": "대나무숲",
+    "group": "자연",
+    "keywords": "일본 교토 아라시야마 죽림 Kyoto Bamboo"
+  },
+  {
+    "code": "FOREST",
+    "label": "숲길",
+    "group": "자연",
+    "keywords": "침엽수 산림 삼림 산책 Forest"
+  },
+  {
+    "code": "LEAF",
+    "label": "식물과 정원",
+    "group": "자연",
+    "keywords": "케이프타운 커스텐보스 식물원 상트페테르부르크 여름 정원 Garden"
+  },
+  {
+    "code": "PARK",
+    "label": "도심 공원",
+    "group": "자연",
+    "keywords": "뉴욕 센트럴 파크 벤치 공원 Central Park"
+  },
+  {
+    "code": "MOUNTAIN",
+    "label": "산과 능선",
+    "group": "자연",
+    "keywords": "봉우리 등산 알프스 트레킹 하이킹 Mountain"
+  },
+  {
+    "code": "COAST",
+    "label": "해안과 노을",
+    "group": "자연",
+    "keywords": "나폴리 포실리포 항구 바다 일몰 해변 해안선 Coast"
+  },
+  {
+    "code": "BEACH",
+    "label": "야자수 해변",
+    "group": "자연",
+    "keywords": "휴양지 모래사장 하와이 발리 푸껫 괌 Beach"
+  },
+  {
+    "code": "WATERFALL",
+    "label": "폭포",
+    "group": "자연",
+    "keywords": "나이아가라 이구아수 빅토리아 Waterfall"
+  },
+  {
+    "code": "HOT_SPRING",
+    "label": "온천",
+    "group": "자연",
+    "keywords": "일본 벳푸 하코네 유후인 노천탕 Hot Spring"
+  },
+  {
+    "code": "MARKET",
+    "label": "전통 시장",
+    "group": "시장·음식",
+    "keywords": "일본 교토 니시키시장 자이푸르 조하리 바자르 장터 Market"
+  },
+  {
+    "code": "FOOD_STALL",
+    "label": "길거리 음식",
+    "group": "시장·음식",
+    "keywords": "야시장 포장마차 노점 간식 Street Food"
+  },
+  {
+    "code": "CAFE",
+    "label": "커피",
+    "group": "시장·음식",
+    "keywords": "이탈리아 나폴리 에스프레소 카페 Coffee"
+  },
+  {
+    "code": "TEA",
+    "label": "찻주전자",
+    "group": "시장·음식",
+    "keywords": "모로코 마라케시 민트차 찻집 차 문화 Tea"
+  },
+  {
+    "code": "NOODLES",
+    "label": "국수",
+    "group": "시장·음식",
+    "keywords": "면 요리 라멘 쌀국수 우동 Noodles"
+  }
+]

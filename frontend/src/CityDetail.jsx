@@ -5,11 +5,11 @@ import PublicCityGuide, { CityHeading } from './PublicCityGuide';
 
 export default function CityDetail({
   cityId,
-  showCountry,
-  preview = {},
   refresh,
   onAvailable,
   onUnavailable,
+  preview = {},
+  showCountry = true,
 }) {
   const [result, setResult] = useState(null);
   const [retry, setRetry] = useState(0);
@@ -55,5 +55,5 @@ export default function CityDetail({
         <p>{city.message}</p>
       </div>
     );
-  return <PublicCityGuide city={city} preview={preview} showCountry={showCountry} />;
+  return <PublicCityGuide city={city} preview={preview} />;
 }

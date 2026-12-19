@@ -50,10 +50,7 @@ public class SafetyService {
         cityLocks.lockCity(cityId);
         AdminSession.requireActive(session, clock.instant());
         var beforeResponse = current(cityId);
-        String supplied = IfMatch.requireStrong(ifMatch);
-        if (!beforeResponse.version().equals(supplied)) {
-          throw new ApiException(HttpStatus.PRECONDITION_FAILED, "SAFETY_VERSION_MISMATCH", "안전정보가 변경되었습니다.");
-        }
+        requireVersion(ifMatch, beforeResponse.version());
         if (input == null || input.isNull()) {
           throw ApiException.validation("", "안전정보를 입력해 주세요.");
         }
@@ -63,13 +60,19 @@ public class SafetyService {
         long newId = drafts.createPublishedSafety(cityId, actorId, previous, input);
         var afterResponse = current(cityId);
         JsonNode after = afterResponse.value();
-        var violations = publication.validateSafety(after, "");
+        var violations = publication.validateSafety(after, before);
         if (!violations.isEmpty()) {
           throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "안전정보 게시 조건을 확인해 주세요.", violations);
         }
         drafts.auditSafety(cityId, actorId, newId, before, after);
         return afterResponse;
       });
+    }
+  }
+
+  static void requireVersion(String ifMatch, String current) {
+    if (!IfMatch.requireStrong(ifMatch).equals(current)) {
+      throw new ApiException(HttpStatus.PRECONDITION_FAILED, "SAFETY_VERSION_MISMATCH", "최신 안전정보를 다시 확인해 주세요.");
     }
   }
 }

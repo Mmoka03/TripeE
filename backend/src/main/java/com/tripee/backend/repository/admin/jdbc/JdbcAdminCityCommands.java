@@ -82,7 +82,10 @@ public class JdbcAdminCityCommands {
           'tags',COALESCE((SELECT jsonb_agg(jsonb_build_object('revisionId',rt.revision_id::text,'tag',to_jsonb(t)))
             FROM revision_tag rt JOIN city_revision r ON r.id=rt.revision_id JOIN tag t ON t.id=rt.tag_id
             WHERE r.city_id=c.id),'[]'),
-          'photos',COALESCE((SELECT jsonb_agg(to_jsonb(a)-'storage_key' ORDER BY a.id)
+          'photos',COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'id',a.id,'city_id',a.city_id,'source_url',a.source_url,'creator_name',a.creator_name,
+            'license_name',a.license_name,'license_url',a.license_url,'work_title',a.work_title,
+            'rights_checked_at',a.rights_checked_at,'blocked_at',a.blocked_at) ORDER BY a.id)
             FROM photo_asset a WHERE a.city_id=c.id),'[]'),
           'photoLinks',COALESCE((SELECT jsonb_agg(to_jsonb(p)) FROM revision_photo p
             JOIN city_revision r ON r.id=p.revision_id WHERE r.city_id=c.id),'[]'),
@@ -106,7 +109,9 @@ public class JdbcAdminCityCommands {
         """).param("actor", actorId).param("city", cityId).param("snapshot", snapshot).update();
     jdbc.sql("""
         INSERT INTO photo_cleanup_job(storage_key)
-        SELECT storage_key FROM photo_asset WHERE city_id=:city ON CONFLICT DO NOTHING
+        SELECT files.key FROM photo_asset a
+        CROSS JOIN LATERAL unnest(ARRAY[a.storage_key, a.large_key, a.original_key]) files(key)
+        WHERE a.city_id=:city AND files.key IS NOT NULL ON CONFLICT DO NOTHING
         """).param("city", cityId).update();
     jdbc.sql("""
         UPDATE city SET visibility='HIDDEN',published_revision_id=NULL,draft_revision_id=NULL,

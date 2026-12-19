@@ -10,8 +10,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.io.IOException;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class DraftWriteValidator {
@@ -20,6 +23,25 @@ public class DraftWriteValidator {
       Set.of("nameKo", "nameEn", "coordinates", "tagline", "tagIds", "photos", "contentItems", "safetyDraft");
   private static final Set<String> CONTENT_KINDS =
       Set.of("EXPERIENCE", "CONSIDERATION", "VISIT_PERIOD", "ARRIVAL", "LOCAL_TRANSPORT");
+  private static final Set<String> ILLUSTRATION_CODES = loadIllustrationCodes();
+  private static final Set<String> SAFETY_REVIEW_FIELDS =
+      Set.of("reliabilityStatus", "conflictSummary", "exceptionReason");
+
+  private static Set<String> loadIllustrationCodes() {
+    try (var input = new ClassPathResource("illustrations/catalog.json").getInputStream()) {
+      var codes = new HashSet<String>();
+      for (JsonNode entry : new JsonMapper().readTree(input)) {
+        var code = entry.path("code");
+        if (!code.isString() || !code.asString().matches("[A-Z][A-Z0-9_]{0,29}") || !codes.add(code.asString())) {
+          throw new IllegalStateException("삽화 목록에 잘못되거나 중복된 코드가 있습니다.");
+        }
+      }
+      if (codes.isEmpty()) throw new IllegalStateException("삽화 목록이 비어 있습니다.");
+      return Set.copyOf(codes);
+    } catch (IOException failure) {
+      throw new IllegalStateException("삽화 목록을 읽을 수 없습니다.", failure);
+    }
+  }
 
   public void validate(JsonNode draft) {
     objectFields(draft, DRAFT_FIELDS, "");
@@ -53,7 +75,16 @@ public class DraftWriteValidator {
     for (int i = 0; i < photos.size(); i++) {
       JsonNode photo = photos.get(i);
       String path = "/photos/" + i;
-      objectFields(photo, Set.of("photoAssetId", "displayOrder", "altText", "caption"), path);
+      objectFields(photo, Set.of("photoAssetId", "displayOrder", "altText", "caption"), Set.of("focusX", "focusY"), path);
+      if (photo.has("focusX") != photo.has("focusY")) invalid(path, "사진 초점 좌표를 함께 입력해 주세요.");
+      if (photo.has("focusX")) {
+        for (String axis : List.of("focusX", "focusY")) {
+          var coordinate = photo.get(axis);
+          if (!coordinate.isIntegralNumber() || !coordinate.canConvertToInt()
+              || coordinate.asInt() < 0 || coordinate.asInt() > 100)
+            invalid(path + "/" + axis, "초점은 0부터 100 사이의 정수로 입력해 주세요.");
+        }
+      }
       if (!assets.add(id(photo.get("photoAssetId"), path + "/photoAssetId")))
         invalid(path + "/photoAssetId", "사진이 중복됩니다.");
       if (!photoOrder.add(positiveInt(photo.get("displayOrder"), path + "/displayOrder")))
@@ -70,17 +101,22 @@ public class DraftWriteValidator {
     for (int i = 0; i < items.size(); i++) {
       JsonNode item = items.get(i);
       String path = "/contentItems/" + i;
-      objectFields(item, Set.of("id", "kind", "title", "body", "displayOrder", "isSelected", "sources"), path);
+      objectFields(item, Set.of("id", "kind", "title", "body", "displayOrder", "isSelected", "sources"),
+          Set.of("illustrationCode"), path);
       if (!item.get("id").isNull() && !itemIds.add(id(item.get("id"), path + "/id")))
         invalid(path + "/id", "콘텐츠 ID가 중복됩니다.");
       String kind = text(item.get("kind"), path + "/kind");
       if (!CONTENT_KINDS.contains(kind)) invalid(path + "/kind", "콘텐츠 종류를 확인해 주세요.");
+      if (item.has("illustrationCode")) {
+        if (!kind.equals("EXPERIENCE")) invalid(path + "/illustrationCode", "대표 경험에만 삽화를 지정할 수 있습니다.");
+        nullableEnum(item.get("illustrationCode"), ILLUSTRATION_CODES, path + "/illustrationCode");
+      }
       if (!item.get("isSelected").isBoolean()) invalid(path + "/isSelected", "선정 여부를 확인해 주세요.");
       if (!itemOrder.add(kind + ":" + positiveInt(item.get("displayOrder"), path + "/displayOrder")))
         invalid(path + "/displayOrder", "같은 종류의 표시 순서가 중복됩니다.");
       nullableText(item.get("title"), 200, path + "/title");
       nullableText(item.get("body"), 3000, path + "/body");
-      sources(item.get("sources"), path + "/sources");
+      sources(item.get("sources"), path + "/sources", false);
     }
   }
 
@@ -100,7 +136,13 @@ public class DraftWriteValidator {
       JsonNode item = items.get(i);
       String path = prefix + "/items/" + i;
       objectFields(item, Set.of("kind", "assessment", "officialLevel", "scopeType", "originalScopeText",
-          "cityCoverage", "cityScopeNote", "title", "body", "displayOrder", "effectiveFrom", "effectiveUntil", "sources"), path);
+          "cityCoverage", "cityScopeNote", "title", "body", "displayOrder", "effectiveFrom", "effectiveUntil", "sources"),
+          SAFETY_REVIEW_FIELDS, path);
+      if (item.has("reliabilityStatus") && !Set.of("ACTIVE", "RECHECKING", "CONFLICT", "ENDED")
+          .contains(text(item.get("reliabilityStatus"), path + "/reliabilityStatus")))
+        invalid(path + "/reliabilityStatus", "자료 상태를 확인해 주세요.");
+      if (item.has("conflictSummary")) nullableText(item.get("conflictSummary"), 2000, path + "/conflictSummary");
+      if (item.has("exceptionReason")) nullableText(item.get("exceptionReason"), 2000, path + "/exceptionReason");
       String kind = text(item.get("kind"), path + "/kind");
       String assessment = text(item.get("assessment"), path + "/assessment");
       String level = item.get("officialLevel").isNull() ? null : text(item.get("officialLevel"), path + "/officialLevel");
@@ -123,9 +165,12 @@ public class DraftWriteValidator {
       var until = instant(item.get("effectiveUntil"), path + "/effectiveUntil");
       if (from != null && until != null && !until.isAfter(from)) invalid(path + "/effectiveUntil", "종료 시각은 시작 시각보다 늦어야 합니다.");
       var links = item.get("sources");
-      sources(links, path + "/sources");
+      sources(links, path + "/sources", true);
       for (int j = 0; j < links.size(); j++) {
         JsonNode link = links.get(j);
+        if ("RECHECKING".equals(item.path("reliabilityStatus").asString(""))
+            && "CONFIRM".equals(link.get("reviewAction").asString()))
+          invalid(path + "/sources/" + j + "/reviewAction", "재확인 중인 출처는 이전 확인 기록을 유지해 주세요.");
         if (!evidence.add(SafetyEvidence.from(item, link))) {
           invalid(path + "/sources/" + j + "/sourceDocumentId", "같은 안전정보의 근거가 중복됩니다.");
         }
@@ -133,13 +178,15 @@ public class DraftWriteValidator {
     }
   }
 
-  private static void sources(JsonNode sourceList, String path) {
+  private static void sources(JsonNode sourceList, String path, boolean safety) {
     Set<Long> ids = new HashSet<>();
     JsonNode sources = array(sourceList, path);
     for (int i = 0; i < sources.size(); i++) {
       JsonNode source = sources.get(i);
       String entry = path + "/" + i;
-      objectFields(source, Set.of("sourceDocumentId", "evidenceNote", "reviewAction"), entry);
+      objectFields(source, Set.of("sourceDocumentId", "evidenceNote", "reviewAction"),
+          safety ? Set.of("evidenceExcerpt") : Set.of(), entry);
+      if (source.has("evidenceExcerpt")) nullableText(source.get("evidenceExcerpt"), 4000, entry + "/evidenceExcerpt");
       if (!ids.add(id(source.get("sourceDocumentId"), entry + "/sourceDocumentId")))
         invalid(entry + "/sourceDocumentId", "출처가 중복됩니다.");
       nullableText(source.get("evidenceNote"), 4000, entry + "/evidenceNote");
@@ -168,12 +215,16 @@ public class DraftWriteValidator {
   }
 
   private static void objectFields(JsonNode value, Set<String> fields, String path) {
+    objectFields(value, fields, Set.of(), path);
+  }
+
+  private static void objectFields(JsonNode value, Set<String> fields, Set<String> optional, String path) {
     if (value == null || !value.isObject()) invalid(path, "입력 항목을 확인해 주세요.");
     for (String field : fields.stream().sorted().toList()) {
       if (!value.has(field)) invalid(path + "/" + field, "필수 요청 항목이 누락되었습니다.");
     }
     for (String field : value.propertyNames().stream().sorted().toList()) {
-      if (!fields.contains(field)) invalid(path + "/" + field.replace("~", "~0").replace("/", "~1"), "지원하지 않는 입력 항목입니다.");
+      if (!fields.contains(field) && !optional.contains(field)) invalid(path + "/" + field.replace("~", "~0").replace("/", "~1"), "지원하지 않는 입력 항목입니다.");
     }
   }
 

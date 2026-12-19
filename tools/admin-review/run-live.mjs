@@ -101,6 +101,8 @@ try {
       title: `${prefix} 자체 검수 자료`,
       url: `https://example.com/admin-review/${Date.now()}`,
       publisher: '로컬 검수',
+      publisherType: 'GOVERNMENT',
+      channel: 'WEBSITE',
     },
   });
   const sourceId = (await a.request('/admin/source-documents?q=' + encodeURIComponent(prefix))).data
@@ -118,9 +120,10 @@ try {
     'base64',
   );
   const asset = await editor.upload(new Blob([bytes], { type: 'image/png' }), {
-    sourceUrl: 'https://example.com/admin-review-photo',
+    sourceKind: 'SELF',
+    sourceUrl: null,
     creatorName: '로컬 검수',
-    licenseName: '자체 생성 검수 fixture',
+    licenseName: null,
     licenseUrl: null,
     usageNote: '검수용 1픽셀 이미지',
     rightsConfirmed: true,

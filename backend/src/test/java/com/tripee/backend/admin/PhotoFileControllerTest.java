@@ -36,10 +36,10 @@ class PhotoFileControllerTest {
 
   @Test
   void treatsOnlyMatchingUnexpiredAuthenticatedSessionAsAdministrator() {
-    when(photos.read(anyLong(), anyBoolean())).thenReturn(new PhotoFileService.Image(new byte[]{1}, MediaType.IMAGE_PNG));
+    when(photos.read(anyLong(), anyBoolean(), anyBoolean())).thenReturn(new PhotoFileService.Image(new byte[]{1}, MediaType.IMAGE_PNG));
     var request = new MockHttpServletRequest();
     controller.image("1", request);
-    verify(photos).read(1, false);
+    verify(photos).read(1, false, false);
     var session = new MockHttpSession();
     request.setSession(session);
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
@@ -47,12 +47,12 @@ class PhotoFileControllerTest {
     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated("8", null, List.of()));
     session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
     controller.image("2", request);
-    verify(photos).read(2, false);
+    verify(photos).read(2, false, false);
     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated("7", null, List.of()));
     assertThat(controller.image("3", request).getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_PNG);
-    verify(photos).read(3, true);
+    verify(photos).read(3, true, false);
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now.minusSeconds(3600)));
     controller.image("4", request);
-    verify(photos).read(4, false);
+    verify(photos).read(4, false, false);
   }
 }

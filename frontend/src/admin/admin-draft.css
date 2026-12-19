@@ -1,0 +1,226 @@
+.adm-draft-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+.adm-draft-heading h2 {
+  margin: 0;
+  font-size: 24px;
+}
+.adm-draft-heading p {
+  color: #65715f;
+}
+.adm-draft-heading > button {
+  flex-shrink: 0;
+}
+.adm-draft-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: #65715f;
+  margin: 20px 0;
+}
+.adm-draft-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 20px 0;
+}
+.adm-safety-fields,
+.adm-safety-editor > form,
+.adm-safety-snapshot article,
+.adm-source-picker[open] {
+  display: grid;
+  gap: 12px;
+  margin-block: 12px;
+  min-width: 0;
+}
+.adm-safety-fields .adm-card,
+.adm-safety-snapshot article {
+  overflow-wrap: anywhere;
+}
+.adm-safety-snapshot article,
+.adm-source-result {
+  padding-block: 10px;
+  border-top: 1px solid #d9dfd4;
+}
+.adm-source-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.adm-safety-editor summary,
+.adm-source-picker summary {
+  padding-block: 8px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.admin-api-app .adm-draft-tabs [aria-selected='true'] {
+  color: white;
+  background: var(--adm-accent);
+}
+.admin-api-app .adm-draft-form {
+  display: block;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
+.adm-draft-form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.adm-draft-form fieldset:disabled {
+  opacity: 0.75;
+}
+.adm-draft-form [hidden] {
+  display: none;
+}
+.adm-draft-tags {
+  display: flex;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
+.adm-draft-tags label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-api-app .adm-draft-form input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  flex: none;
+}
+.adm-draft-source {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--adm-border);
+}
+.adm-draft-source a {
+  display: block;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.adm-draft-source small {
+  display: block;
+  color: #65715f;
+  margin-top: 8px;
+}
+.adm-draft-form summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.adm-draft-photo {
+  display: block;
+  width: min(100%, 520px);
+  max-height: 300px;
+  object-fit: contain;
+  border-radius: 8px;
+  margin-bottom: 20px;
+}
+.adm-draft-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 16px;
+  gap: 16px;
+  border: 1px solid var(--adm-border);
+  background: #fff;
+  border-radius: 8px;
+}
+.adm-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adm-draft-actions > button {
+  flex-shrink: 0;
+}
+.adm-draft :is(input, textarea, select) {
+  scroll-margin-block: 90px 140px;
+}
+@media (max-height: 540px) {
+  .adm-draft-footer {
+    position: static;
+  }
+}
+.adm-publication-preview {
+  overflow-wrap: anywhere;
+}
+.adm-publication-preview h3 {
+  scroll-margin-top: 100px;
+}
+.adm-publication-preview article {
+  border-top: 1px solid var(--adm-border);
+  padding: 20px 0;
+}
+.adm-publication-preview h4 {
+  margin: 10px 0;
+  font-size: 18px;
+}
+.adm-publication-body {
+  white-space: pre-wrap;
+}
+.adm-publication-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+.adm-publication-photos figure {
+  margin: 0;
+  min-width: 0;
+}
+.adm-publication-photos img {
+  width: 100%;
+  height: 180px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #f3f5f0;
+}
+.adm-publication-photos figcaption {
+  margin: 8px 0;
+}
+.adm-publication-preview .adm-actions {
+  flex-wrap: wrap;
+}
+.adm-draft .adm-message ul {
+  padding-left: 18px;
+  margin: 0;
+}
+@media (max-width: 650px) {
+  .adm-draft-heading h2 {
+    font-size: 22px;
+  }
+  .adm-draft-tabs {
+    flex-wrap: wrap;
+  }
+  .admin-api-app .adm-draft button {
+    min-height: 44px;
+  }
+  .admin-api-app .adm-draft input,
+  .admin-api-app .adm-draft textarea {
+    font-size: 16px;
+  }
+  .adm-draft-footer {
+    flex-direction: column;
+    align-items: stretch;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    font-size: 12px;
+  }
+  .adm-draft-actions > button {
+    flex: 1;
+  }
+  .adm-publication-preview .adm-actions > button {
+    width: 100%;
+  }
+}

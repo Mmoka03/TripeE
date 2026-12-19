@@ -59,10 +59,57 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
 
   @AfterAll
   static void removeEmptyPhotoRoot() throws Exception {
-    try (var files = Files.list(PHOTO_ROOT)) {
-      for (var file : files.toList()) Files.deleteIfExists(file);
+    try (var files = java.nio.file.Files.walk(PHOTO_ROOT)) {
+      for (var file : files.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(file);
     }
-    Files.deleteIfExists(PHOTO_ROOT);
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void countrySafetyRequiresEditorCsrfWholeCountryScopeAndCurrentVersionAndRetainsHistory() throws Exception {
+    String path = "/api/v1/admin/countries/JP/safety";
+    mvc.perform(get(path)).andExpect(status().isUnauthorized());
+    var session = AdminTestSessions.authenticated("1", "A");
+    var token = mvc.perform(get("/api/v1/admin/csrf").session(session)).andExpect(status().isOk()).andReturn();
+    String csrf = json.readTree(token.getResponse().getContentAsByteArray()).get("token").asString();
+    var original = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
+    String base = original.getResponse().getHeader("ETag");
+
+    var doc = mvc.perform(post("/api/v1/admin/source-documents").session(session).header("X-CSRF-TOKEN", csrf)
+        .contentType(MediaType.APPLICATION_JSON).content("""
+        {"url":"https://example.org/agency/notice","title":"전국 공지","publisher":"테스트 기관",
+         "publisherType":"GOVERNMENT","channel":"SNS"}
+        """)).andExpect(status().isCreated()).andReturn();
+    String sourceId = json.readTree(doc.getResponse().getContentAsByteArray()).get("id").asString();
+    String body = """
+        {"reviewState":"PARTIAL","items":[{"kind":"LOCAL_CAUTION","assessment":"CAUTION",
+        "officialLevel":null,"scopeType":"COUNTRY_WIDE","originalScopeText":"일본 전역",
+        "cityCoverage":"WHOLE_CITY","cityScopeNote":"일본 전체","title":"테스트 안내","body":"원문 확인",
+        "displayOrder":1,"effectiveFrom":null,"effectiveUntil":null,"sources":[{"sourceDocumentId":"%s",
+        "evidenceNote":"공식 계정에서 범위를 확인함","evidenceExcerpt":"원문 내부 대조","reviewAction":"CONFIRM"}]}]}
+        """.formatted(sourceId);
+    mvc.perform(put(path).session(session).header("If-Match", base)
+        .contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+    var first = mvc.perform(put(path).session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", base)
+        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+    String firstId = json.readTree(first.getResponse().getContentAsByteArray()).get("revisionId").asString();
+    String firstTag = first.getResponse().getHeader("ETag");
+    var next = mvc.perform(put(path).session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", firstTag)
+        .contentType(MediaType.APPLICATION_JSON).content(body.replace("테스트 안내", "수정한 안내")))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.baseRevisionId").value(firstId)).andReturn();
+    String currentTag = next.getResponse().getHeader("ETag");
+    mvc.perform(get(path + "/revisions/" + firstId).session(session)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].title").value("테스트 안내"))
+        .andExpect(jsonPath("$.items[0].sources[0].evidenceExcerpt").value("원문 내부 대조"));
+    mvc.perform(put(path).session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", firstTag)
+        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isPreconditionFailed())
+        .andExpect(jsonPath("$.code").value("SAFETY_VERSION_MISMATCH"));
+    mvc.perform(put(path).session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", currentTag)
+        .contentType(MediaType.APPLICATION_JSON).content(body.replace("COUNTRY_WIDE", "CITY")))
+        .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    mvc.perform(get(path).session(session)).andExpect(status().isOk()).andExpect(header().string("ETag", currentTag))
+        .andExpect(jsonPath("$.items[0].title").value("수정한 안내"));
   }
 
   private static final String BASIC_DRAFT = """
@@ -338,14 +385,24 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
     var content = draftWithContent(sourceId);
     content.withArray("photos").addObject().put("photoAssetId", photo.id()).put("displayOrder", 1)
         .put("altText", "교토").putNull("caption");
+    var experience = (ObjectNode) content.at("/contentItems/0");
+    experience.put("illustrationCode", "NOT_IN_CATALOG");
+    mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+        .header("X-Edit-Lock-Token", lease).header("If-Match", currentEtag)
+        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(content)))
+        .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    experience.put("illustrationCode", "MARKET");
     String revisionId = saveContentAndKeepReviews(currentEtag, content).revisionId();
     reviewAndPublish(revisionId, safetyRevision);
     verifyPublication(revisionId, photo.imageUrl());
+    String asset = path + "/photo-assets/" + photo.id();
+    byte[] bytes = pngFile().getBytes();
+    String proof = checkPhotoRights(session, csrf, path, asset, photo.imageUrl(), photoMetadata(), bytes);
 
     acquireLease();
     hideAndSetPreparing();
     discardNewDraft();
-    deleteCityAndVerifyCleanup();
+    deleteCityAndVerifyCleanup(asset, proof, bytes);
   }
 
   @Test
@@ -398,12 +455,12 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private MockMultipartFile photoMetadata() {
-    return photoMetadata("https://example.org/image", "CC0");
+    return photoMetadata("https://example.org/image", "CC0 1.0");
   }
 
   private MockMultipartFile photoMetadata(String url, String licenseName) {
-    var metadata = json.createObjectNode().put("sourceUrl", url).putNull("creatorName")
-        .put("licenseName", licenseName).putNull("licenseUrl").putNull("usageNote").put("rightsConfirmed", true);
+    var metadata = json.createObjectNode().put("sourceKind", "CC0").put("sourceUrl", url).putNull("creatorName")
+        .put("licenseName", licenseName).put("licenseUrl", "https://creativecommons.org/publicdomain/zero/1.0/").putNull("usageNote").put("rightsConfirmed", true);
     return new MockMultipartFile("metadata", "", "application/json", json.writeValueAsBytes(metadata));
   }
 
@@ -418,7 +475,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(photoId))
         .andExpect(jsonPath("$.items[0].rightsCheckedAt").isNotEmpty());
     mvc.perform(get(imageUrl)).andExpect(status().isNotFound());
-    mvc.perform(get(imageUrl).session(session)).andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG));
+    mvc.perform(get(imageUrl).session(session)).andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_JPEG));
     return new Photo(photoId, imageUrl);
   }
 
@@ -536,12 +593,14 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(jsonPath("$.afterData.schemaVersion").value(2));
     mvc.perform(get("/api/v1/cities/" + cityId))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.experiences[0].illustrationCode").value("MARKET"))
+        .andExpect(jsonPath("$.arrival[0].illustrationCode").doesNotHaveJsonPath())
         .andExpect(jsonPath("$.photos[0].imageUrl").value(imageUrl))
         .andExpect(jsonPath("$.experiences[0].sources[0].sourceDocumentId").isNotEmpty())
         .andExpect(jsonPath("$..storageKey").doesNotExist())
         .andExpect(jsonPath("$..evidenceNote").doesNotExist())
         .andExpect(jsonPath("$..checkedBy").doesNotExist());
-    mvc.perform(get(imageUrl)).andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG));
+    mvc.perform(get(imageUrl)).andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_JPEG));
   }
 
   private void hideAndSetPreparing() throws Exception {
@@ -581,7 +640,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DRAFT_NOT_FOUND"));
   }
 
-  private void deleteCityAndVerifyCleanup() throws Exception {
+  private void deleteCityAndVerifyCleanup(String asset, String proof, byte[] bytes) throws Exception {
     var city = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
     mvc.perform(delete(path).session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", city.getResponse().getHeader("ETag")))
@@ -590,8 +649,81 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
     mvc.perform(get("/api/v1/admin/audit-events").param("cityRefId", cityId).session(session))
         .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].action").value("DELETE"));
     cleanup.cleanup();
-    try (var files = Files.list(PHOTO_ROOT)) {
-      assertThat(files).isEmpty();
+    mvc.perform(get(asset + "/original").session(session)).andExpect(status().isNotFound());
+    mvc.perform(get(proof).session(session)).andExpect(status().isOk()).andExpect(content().bytes(bytes));
+    mvc.perform(put(asset + "/evidence/hold").session(session).header("X-CSRF-TOKEN", csrf)
+        .contentType(MediaType.APPLICATION_JSON).content("{\"retentionHold\":false}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].retentionHold").value(false))
+        .andExpect(jsonPath("$.items[0].lastPublicEndAt").isNotEmpty());
+    try (var files = java.nio.file.Files.walk(PHOTO_ROOT)) {
+      assertThat(files.filter(java.nio.file.Files::isRegularFile)).singleElement()
+          .satisfies(p -> assertThat(p.getParent()).isEqualTo(PHOTO_ROOT.resolve("evidence")));
     }
+  }
+
+  private String checkPhotoRights(MockHttpSession session, String csrf, String city, String asset, String image,
+                                  MockMultipartFile metadata, byte[] bytes) throws Exception {
+    mvc.perform(get(city + "/photo-assets/rights").session(session))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].publiclyVisible").value(true))
+        .andExpect(jsonPath("$.items[0].hasOriginal").value(true))
+        .andExpect(jsonPath("$.items[0].originalKey").doesNotHaveJsonPath());
+    mvc.perform(get(asset + "/original")).andExpect(status().isUnauthorized());
+    mvc.perform(get(asset + "/original").session(session)).andExpect(status().isOk())
+        .andExpect(header().string("Content-Disposition", "attachment")).andExpect(content().bytes(bytes));
+    mvc.perform(post(asset + "/release").session(session).header("X-CSRF-TOKEN", csrf))
+        .andExpect(status().is(428)).andExpect(jsonPath("$.code").value("PRECONDITION_REQUIRED"));
+    mvc.perform(post(asset + "/release").session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", "1"))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    var changedLicense = new MockMultipartFile("metadata", "", "application/json", """
+        {"sourceKind":"CC_BY","sourceUrl":"https://example.org/image","creatorName":"Tom",
+         "licenseName":"CC BY 2.5","licenseUrl":"https://creativecommons.org/licenses/by/2.5/",
+         "usageNote":null,"rightsConfirmed":true}
+        """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    mvc.perform(multipart(asset + "/review").file(changedLicense)
+        .file(new MockMultipartFile("evidence", "capture.png", "image/png", bytes)).session(session)
+        .header("X-CSRF-TOKEN", csrf).header("If-Match", "\"1\""))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PHOTO_BLOCK_REQUIRED"));
+    mvc.perform(post(asset + "/correct").session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", "\"1\"")
+        .contentType(MediaType.APPLICATION_JSON).content("{\"creatorName\":\"Tom\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.creatorName").value("Tom"))
+        .andExpect(jsonPath("$.rightsCheckedAt").isNotEmpty());
+    mvc.perform(post(asset + "/block").session(session)).andExpect(status().isForbidden());
+    mvc.perform(post(asset + "/block").session(session).header("X-CSRF-TOKEN", csrf))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.rightsCheckedAt").isEmpty())
+        .andExpect(jsonPath("$.blockedAt").isNotEmpty()).andExpect(jsonPath("$.rightsVersion").value("3"));
+    mvc.perform(get(image)).andExpect(status().isNotFound());
+    mvc.perform(get(image + "/large")).andExpect(status().isNotFound());
+    mvc.perform(get(city.replace("/admin/", "/"))).andExpect(status().isOk()).andExpect(jsonPath("$.photos").isEmpty());
+    mvc.perform(post(asset + "/release").session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", "\"3\""))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PHOTO_REVIEW_REQUIRED"));
+    mvc.perform(put(asset + "/evidence/hold").session(session).header("X-CSRF-TOKEN", csrf)
+        .contentType(MediaType.APPLICATION_JSON).content("{\"retentionHold\":true}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].lastPublicEndAt").isNotEmpty());
+    mvc.perform(multipart(asset + "/review").file(metadata).session(session)
+        .header("X-CSRF-TOKEN", csrf).header("If-Match", "\"3\""))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.blockedAt").isNotEmpty())
+        .andExpect(jsonPath("$.rightsCheckedAt").isNotEmpty()).andExpect(jsonPath("$.publiclyVisible").value(false));
+    mvc.perform(get(image)).andExpect(status().isNotFound());
+    mvc.perform(post(asset + "/block").session(session).header("X-CSRF-TOKEN", csrf))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.rightsCheckedAt").isEmpty());
+    mvc.perform(post(asset + "/release").session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", "\"4\""))
+        .andExpect(status().isPreconditionFailed());
+    mvc.perform(multipart(asset + "/review").file(changedLicense)
+        .file(new MockMultipartFile("evidence", "capture.png", "image/png", bytes)).session(session)
+        .header("X-CSRF-TOKEN", csrf).header("If-Match", "\"5\"")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.licenseName").value("CC BY 2.5")).andExpect(jsonPath("$.publiclyVisible").value(false));
+    mvc.perform(post(asset + "/release").session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", "\"6\""))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.publiclyVisible").value(true));
+    mvc.perform(get(image)).andExpect(status().isOk());
+    mvc.perform(get(image + "/large")).andExpect(status().isOk());
+    var history = mvc.perform(get(asset + "/evidence").session(session)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(3)).andExpect(jsonPath("$.items[0].hasFile").value(true))
+        .andExpect(jsonPath("$.items[0].checkedBy").value("1")).andExpect(jsonPath("$.items[0].retentionHold").value(true))
+        .andExpect(jsonPath("$.items[2].lastPublicEndAt").isEmpty()).andReturn();
+    String id = json.readTree(history.getResponse().getContentAsByteArray()).at("/items/0/id").asString();
+    String proof = asset + "/evidence/" + id + "/file";
+    mvc.perform(get(proof)).andExpect(status().isUnauthorized());
+    mvc.perform(get(proof).session(session)).andExpect(status().isOk()).andExpect(content().bytes(bytes));
+    return proof;
   }
 }

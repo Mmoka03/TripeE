@@ -162,7 +162,9 @@ try {
       await api(`${path}/edit-lock`, { method: 'POST', body: { editorInstanceId: randomUUID() } })
     ).data.leaseToken;
     const assets = (await api(`${path}/photo-assets`)).data.items;
-    let asset = assets.find((a) => a.sourceUrl === data.photo.sourceUrl);
+    let asset = assets.find(
+      (a) => a.sourceUrl === data.photo.sourceUrl && !a.blockedAt && a.rightsCheckedAt,
+    );
     if (!asset) {
       const bytes = await readFile(resolve(root, data.photo.file));
       if (createHash('sha256').update(bytes).digest('hex') !== data.photo.sha256)
@@ -180,6 +182,8 @@ try {
               licenseName,
               licenseUrl,
               usageNote,
+              sourceKind: data.photo.sourceKind,
+              workTitle: data.photo.workTitle,
               rightsConfirmed: true,
             }),
           ],
@@ -217,11 +221,14 @@ try {
               displayOrder: 1,
               altText: data.photo.altText,
               caption: data.photo.caption,
+              focusX: data.photo.focusX,
+              focusY: data.photo.focusY,
             },
           ],
           contentItems: data.contentItems.map((item) => ({
             id: null,
             kind: item.kind,
+            ...(item.illustrationCode ? { illustrationCode: item.illustrationCode } : {}),
             title: item.title,
             body: item.body,
             displayOrder: item.displayOrder,

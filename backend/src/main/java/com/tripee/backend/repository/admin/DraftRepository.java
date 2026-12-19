@@ -85,8 +85,8 @@ public class DraftRepository {
         SELECT :draft, tag_id FROM revision_tag WHERE revision_id=:published
         """).param("draft", draftRevisionId).param("published", publishedRevisionId).update();
     jdbc.sql("""
-        INSERT INTO revision_photo(revision_id, photo_asset_id, display_order, alt_text, caption)
-        SELECT :draft, photo_asset_id, display_order, alt_text, caption FROM revision_photo WHERE revision_id=:published
+        INSERT INTO revision_photo(revision_id, photo_asset_id, display_order, alt_text, caption, focus_x, focus_y)
+        SELECT :draft, photo_asset_id, display_order, alt_text, caption, focus_x, focus_y FROM revision_photo WHERE revision_id=:published
         """).param("draft", draftRevisionId).param("published", publishedRevisionId).update();
   }
 
@@ -95,8 +95,8 @@ public class DraftRepository {
         .param("published", publishedRevisionId).query(Long.class).list();
     for (long sourceItemId : sourceItemIds) {
       long copiedItemId = jdbc.sql("""
-          INSERT INTO content_item(revision_id, kind, title, body, display_order, is_selected)
-          SELECT :revision, kind, title, body, display_order, is_selected FROM content_item WHERE id=:sourceItemId
+          INSERT INTO content_item(revision_id, kind, title, body, display_order, is_selected, illustration_code)
+          SELECT :revision, kind, title, body, display_order, is_selected, illustration_code FROM content_item WHERE id=:sourceItemId
           RETURNING id
           """).param("revision", draftRevisionId).param("sourceItemId", sourceItemId).query(Long.class).single();
       jdbc.sql("""
@@ -144,6 +144,10 @@ public class DraftRepository {
 
   public long createPublishedSafety(long cityId, long actorId, Long previousRevision, JsonNode input) {
     return safetyStore.createPublishedSafety(cityId, actorId, previousRevision, input);
+  }
+
+  public long createPublishedCountrySafety(long countryId, long actorId, Long previousRevision, JsonNode input) {
+    return safetyStore.createPublishedCountrySafety(countryId, actorId, previousRevision, input);
   }
 
   public void auditSafety(long cityId, long actorId, long safetyId, JsonNode before, JsonNode after) {
