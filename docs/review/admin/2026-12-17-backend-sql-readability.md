@@ -65,31 +65,31 @@ record CreatedCityIds(long cityId, long draftRevisionId) {}
 
 ### S1. 권한 설명과 실제 부여 범위
 
-[프로비저닝 SQL](../../../infra/provision-backend.sql#L23)의 기존 설명은 저장 키와 근거 메모가 DB 권한에서 제외된다고 명시하였다. 실제로 [42~45행](../../../infra/provision-backend.sql#L42)은 같은 앱 역할에 해당 데이터의 조회 권한을 부여한다. 공개 API와 관리자 작업이 하나의 역할을 공유하며 공개 응답을 구성할 때 내부 필드를 제외한다는 설명으로 정정하였다. 사진 소속을 검사하는 [트리거](../../../backend/db/schema.sql#L367) 이름과 함수의 오류 제약 이름도 구분하였다.
+[프로비저닝 SQL](../../../infra/provision-backend.sql#L23)의 기존 설명은 저장 키와 근거 메모가 DB 권한에서 제외된다고 명시하였다. 실제로 [42~45행](../../../infra/provision-backend.sql#L42)은 같은 앱 역할에 해당 데이터의 조회 권한을 부여한다. 공개 API와 관리자 작업이 하나의 역할을 공유하며 공개 응답을 구성할 때 내부 필드를 제외한다는 설명으로 정정하였다. 사진 소속을 검사하는 [트리거](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L367) 이름과 함수의 오류 제약 이름도 구분하였다.
 
 [권한 검사](../../../backend/src/test/java/com/tripee/backend/admin/AdminCityRepositoryPostgresTest.java)로 앱 역할의 저장 키·근거 메모 조회 및 감사 이력 수정·삭제 제한을 확인하였다. [공개 상세 응답 검사](../../../backend/src/test/java/com/tripee/backend/admin/DraftWorkflowPostgresTest.java)에서 사진과 검토 출처가 있는 도시의 응답에 `storageKey`, `evidenceNote`, `checkedBy`가 없는지 확인하였다. 권한 부여문은 변경하지 않았다.
 
 ### S2. 초기 스키마 구성과 제약의 적용 시점
 
-[schema.sql](../../../backend/db/schema.sql)은 470행에 테이블 17개, 명시적 인덱스 16개, 함수 4개, 트리거 10개를 정의한다. [Compose](../../../infra/compose.yaml#L15), [격리 DB 테스트](../../../backend/src/test/java/com/tripee/backend/PostgresIntegrationTestBase.java#L31), [PGlite 검사](../../../tools/db-validation/validate.mjs#L5)가 단일 파일을 읽는다. 현재 파일과 선언 순서를 유지하고 주요 제약의 이유와 검사 시점을 설명하는 주석을 추가하였다.
+[schema.sql](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql)은 470행에 테이블 17개, 명시적 인덱스 16개, 함수 4개, 트리거 10개를 정의한다. [Compose](../../../infra/compose.yaml#L15), [격리 DB 테스트](../../../backend/src/test/java/com/tripee/backend/PostgresIntegrationTestBase.java#L31), [PGlite 검사](../../../tools/db-validation/validate.mjs#L5)가 단일 파일을 읽는다. 현재 파일과 선언 순서를 유지하고 주요 제약의 이유와 검사 시점을 설명하는 주석을 추가하였다.
 
-| 위치                                             | 추가한 설명                                                                                                                                             |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [8~14행](../../../backend/db/schema.sql#L8)      | 사진 정리 작업의 `next_attempt_at`이 NULL이면 수동 점검 대상으로 보존함. [기존 DB 보완 SQL](../../../infra/provision-backend.sql#L32)과 의미를 일치시킴 |
-| [65~164행](../../../backend/db/schema.sql#L65)   | 도시가 버전을 가리키고 버전도 도시를 참조하므로 두 버전 테이블 생성 후 도시의 복합 외래 키를 추가함                                                     |
-| [108~110행](../../../backend/db/schema.sql#L108) | 세 안전 버전 ID를 각각 편집 기준, 편집 중인 안전 초안, 일반 게시 당시의 안전 기록으로 구분함                                                            |
-| [153~155행](../../../backend/db/schema.sql#L153) | 도시별 미게시 초안 한 건과 안전 초안의 단일 소속을 강제하는 고유 인덱스임. 334행 이후 조회 인덱스와 목적이 다름                                         |
-| [282~332행](../../../backend/db/schema.sql#L282) | 편집권의 5분 만료 관계는 DB가 검사하고 실제 유효 여부는 요청 시 서비스가 검사함. 감사 참조 ID는 도시 삭제 후에도 유지함                                 |
-| [388~451행](../../../backend/db/schema.sql#L388) | 같은 트랜잭션에서 게시 표시와 도시 참조를 차례로 변경할 수 있도록 최종 참조 상태 검사를 기본적으로 커밋까지 미룸                                        |
+| 위치                                                                                                                    | 추가한 설명                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [8~14행](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L8)      | 사진 정리 작업의 `next_attempt_at`이 NULL이면 수동 점검 대상으로 보존함. [기존 DB 보완 SQL](../../../infra/provision-backend.sql#L32)과 의미를 일치시킴 |
+| [65~164행](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L65)   | 도시가 버전을 가리키고 버전도 도시를 참조하므로 두 버전 테이블 생성 후 도시의 복합 외래 키를 추가함                                                     |
+| [108~110행](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L108) | 세 안전 버전 ID를 각각 편집 기준, 편집 중인 안전 초안, 일반 게시 당시의 안전 기록으로 구분함                                                            |
+| [153~155행](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L153) | 도시별 미게시 초안 한 건과 안전 초안의 단일 소속을 강제하는 고유 인덱스임. 334행 이후 조회 인덱스와 목적이 다름                                         |
+| [282~332행](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L282) | 편집권의 5분 만료 관계는 DB가 검사하고 실제 유효 여부는 요청 시 서비스가 검사함. 감사 참조 ID는 도시 삭제 후에도 유지함                                 |
+| [388~451행](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L388) | 같은 트랜잭션에서 게시 표시와 도시 참조를 차례로 변경할 수 있도록 최종 참조 상태 검사를 기본적으로 커밋까지 미룸                                        |
 
 SQL 소스의 설명은 한국어로 통일하였다. DB 메타데이터를 변경하는 `COMMENT ON`과 프로그램이 참조하는 제약 이름, 예외 문자열은 유지하였다.
 
 ### S3. 상태 조합과 지연 트리거
 
-- [ck_revision_publication_shape](../../../backend/db/schema.sql#L131)는 초안과 게시본 두 분기를 각각 괄호로 구분하고 게시 필수 필드를 한 줄씩 둔다.
-- [ck_safety_assessment_shape](../../../backend/db/schema.sql#L253)는 공식 발령, 공식 미발령, 현지 주의의 3개 조합을 같은 들여쓰기로 표시한다.
-- [ck_audit_action_data](../../../backend/db/schema.sql#L316)는 생성·게시의 변경 후 데이터 필수, 삭제·폐기의 변경 전 데이터만 허용, 수정·노출 변경의 전후 데이터 필수를 구분한다. 생성·게시에서 변경 전 데이터를 금지하는 조건을 추가하지 않는다.
-- [check_city_pointer_states](../../../backend/db/schema.sql#L390)는 대상 도시 결정, 도시 삭제 시 종료, 일반 게시본, 현 초안, 연결되지 않은 초안, 안전 게시본 검사로 구간을 나눈다. `IF`와 `RETURN`을 별도 행에 두고 비교 연산자 앞뒤 공백을 통일한다.
+- [ck_revision_publication_shape](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L131)는 초안과 게시본 두 분기를 각각 괄호로 구분하고 게시 필수 필드를 한 줄씩 둔다.
+- [ck_safety_assessment_shape](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L253)는 공식 발령, 공식 미발령, 현지 주의의 3개 조합을 같은 들여쓰기로 표시한다.
+- [ck_audit_action_data](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L316)는 생성·게시의 변경 후 데이터 필수, 삭제·폐기의 변경 전 데이터만 허용, 수정·노출 변경의 전후 데이터 필수를 구분한다. 생성·게시에서 변경 전 데이터를 금지하는 조건을 추가하지 않는다.
+- [check_city_pointer_states](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L390)는 대상 도시 결정, 도시 삭제 시 종료, 일반 게시본, 현 초안, 연결되지 않은 초안, 안전 게시본 검사로 구간을 나눈다. `IF`와 `RETURN`을 별도 행에 두고 비교 연산자 앞뒤 공백을 통일한다.
 
 조건식, NULL 처리, 순서, 예외 코드와 `DEFERRABLE` 설정은 유지한다. [제약 검사](../../../tools/db-validation/validate.mjs)와 격리 PostgreSQL 테스트에서 정상·거절 결과 및 실패 제약 이름을 비교한다.
 

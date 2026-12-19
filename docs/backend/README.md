@@ -10,6 +10,7 @@ API·DB 설계, 실행 환경, 평가 자료를 모은다. 실행 명령은 [백
 | [ERD](erd-v2.md)                                  | 도시·버전·안전정보·편집권·감사 데이터 모델                                |
 | [DB 제약조건](db-constraints-v1.md)               | PostgreSQL 제약과 DB/서비스의 책임                                        |
 | [데이터 접근 결정](backend-database-access.md)    | JPA·Querydsl·JDBC의 사용 기준과 검증                                      |
+| [Flyway와 브랜치 작업](flyway.md)                 | 새 DB 설치, 기존 볼륨 전환, 동시 변경과 검수 절차                         |
 | [개발 DB 실행](docker-development.md)             | Compose DB 실행·앱 계정 준비·볼륨 관리                                    |
 | [프로젝트 평가](project-assessment-2026-11-20.md) | 백엔드 구조·테스트·명세·성능·운영 준비 평가                               |
 | [테스트 명세 모음](testing/README.md)             | 동등 분할·조건/분기·보안·배포·법령 검증 초안                              |

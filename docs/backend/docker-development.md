@@ -2,7 +2,7 @@
 
 ## 목적
 
-기본 Compose 구성은 PostgreSQL 18과 앱 계정 준비를 담당함. Spring Boot는 호스트에서 실행하거나 아래 예시처럼 별도 컨테이너로 실행할 수 있음. 프론트는 Vite에서 실행하며 `/api` 요청을 `127.0.0.1:8080`으로 전달함.
+기본 Compose 구성은 PostgreSQL 18, Flyway, 앱 계정 준비를 담당함. 새 DB와 기존 DB의 최초 실행이 다르므로 [전환 안내](flyway.md)를 먼저 확인함. Spring Boot는 호스트에서 실행하거나 아래 예시처럼 별도 컨테이너로 실행할 수 있음. 프론트는 Vite에서 실행하며 `/api` 요청을 `127.0.0.1:8080`으로 전달함.
 
 ## 시작 전 준비
 
@@ -13,15 +13,17 @@
 
 ## 실행
 
-저장소 루트에서 아래 명령으로 시작함. 이후 이 문서의 Compose 명령은 모두 `infra/`에서 실행함.
+저장소 루트에서 아래 명령으로 시작함. 아래 예시는 새 DB 또는 Flyway 전환 완료 후 기준임. 기존 수동 관리 DB는 [전환 안내](flyway.md)를 따름. 이후 이 문서의 Compose 명령은 `infra/`에서 실행함.
 
 ```sh
 cd infra
 cp -n .env.example .env
 # 처음 만들었다면 .env에서 로컬 비밀번호를 설정한 뒤 실행함.
-docker compose up -d --wait db
+cd ..
+pnpm db:setup
+pnpm db:info
+cd infra
 docker compose ps
-docker compose logs -f db
 ```
 
 호스트는 `127.0.0.1:5433`으로 제한하며, 컨테이너 내부 PostgreSQL 포트는 `5432`임. 로컬 DB 관리 도구의 연결 정보는 아래와 같음.
@@ -53,22 +55,22 @@ PowerShell에서는 `infra/`에서 최초 한 번 `Copy-Item .env.example .env`�
 `POSTGRES_USER`는 DB를 초기화한 관리용 슈퍼유저임. Spring Boot에는 별도 로그인 `tripee_backend`를 사용함. 기존 볼륨과 새 볼륨 모두 위 단계로 DB가 준비된 뒤 아래 순서로 설정함.
 
 1. `infra/.env`의 `TRIPEE_DB_PASSWORD`에 앱 전용 비밀번호를 입력함. 기존 환경 파일이면 이 키를 추가함.
-2. `infra/`에서 `docker compose run --rm --no-deps db-provision`을 실행함. 일회성 컨테이너가 관리 계정으로 앱 로그인을 준비하고, 마지막에 앱 계정으로 새 TCP 연결을 열어 도시 테이블 읽기를 확인함.
+2. 저장소 루트의 `pnpm db:setup`은 DB 기동, 변경 적용·검증, 계정 준비와 도시 테이블 조회를 순서대로 실행함. 앱 비밀번호를 바꾸지 않음.
 3. Spring Boot에서 같은 앱 비밀번호를 사용함. 서버 설정과 검증 명령은 [백엔드 안내](../../backend/README.md)를 참고함.
 
 앱 계정은 `tripee` 스키마에서 지도 핀·검색·태그·도시 상세에 필요한 데이터를 읽을 수 있음. 상세 조회에는 게시본의 사진 메타데이터, 콘텐츠, 안전정보와 공개 출처가 포함됨. 기존 계정은 위 준비 명령을 다시 실행해 새 조회 권한을 적용함. 허용 열은 [계정 설정 SQL](../../infra/provision-backend.sql)에서 확인함.
 
 같은 계정 준비 명령을 다시 실행하면 기존 비밀번호를 유지하고 권한과 로그인을 재확인함. 비밀번호를 교체할 때는 관리자로 `psql`에 접속해 `\password tripee_backend`로 바꾼 후 `infra/.env`와 백엔드 실행 환경의 값을 맞춤.
 
-기존 볼륨은 `db-provision`이 안전정보(002), 대표 경험 삽화(003), [사진 권리·초점·증빙(004)](../../backend/db/migrations/004-photo-rights.sql)을 차례로 적용한 뒤 앱 권한을 갱신함. 새 볼륨은 DB 초기화 시 같은 SQL을 적용함. 이미 적용한 버전은 건너뜀. 아래 결과에서 버전 2·3·4가 각 한 행씩 있는지 확인함.
+적용 이력은 저장소 루트에서 `pnpm db:info` 또는 아래 SQL로 확인함.
 
-```sh
-docker compose exec db psql -U tripee_app -d tripee -c 'SELECT version, applied_at FROM tripee.schema_migration ORDER BY version'
+```sql
+SELECT version, description, type, success FROM tripee.flyway_schema_history ORDER BY installed_rank;
 ```
 
 004는 기존 사진의 파일 키·권리 확인 시각·노출 순서를 유지하고 초점을 (50, 50)으로 설정함. 기존 업로드 시각은 NULL로 남겨 24시간 미연결 정리에서 제외함. 이미 연결된 사진은 이관 시각을 최초 관측 시각으로 기록함. 이후 초안에 처음 저장한 사진은 연결을 해제해도 최초 연결 시각이 유지됨.
 
-현재 프로비저닝은 기존 개발 DB에 사진 정리 대기 테이블 `tripee.photo_cleanup_job`도 생성함. 도시 삭제 시 사진 파일 정리 요청이 이 테이블에 저장되며 백엔드가 정리 실패 항목을 재시도함. 기존 볼륨에서는 새 백엔드 기동 전 이 명령을 다시 실행해 테이블과 권한을 적용함.
+사진 정리 대기열은 V1에서 생성하고 V5에서 실패 횟수와 재시도 시각을 추가함. 순수 권한 변경도 `pnpm db:setup`으로 다시 적용함.
 
 기존 작업은 유지하며 실패 횟수(`failure_count`)와 다음 실행 시각(`next_attempt_at`) 두 열만 갱신할 수 있게 함. 첫 실패 이후 1분부터 64분까지 두 배씩 재시도 간격을 늘림. 8회 연속 실패하거나 경로가 유효하지 않으면 다음 실행 시각을 NULL로 두어 자동 삭제를 중단함. 관리자는 원인을 점검하고 파일 경로와 참조 여부를 확인한 뒤 해당 작업만 실패 횟수 0과 현재 시각으로 되돌려 재개할 수 있음.
 
@@ -88,11 +90,9 @@ docker run --rm --name tripee-local-api --network tripee_default -p 127.0.0.1:80
 
 기존 호스트 사진을 계속 쓰려면 위 명령의 `-v tripee-photo-data:/data/photos`를 `-v "${PWD}/../backend/data/photos:/data/photos"`로 교체함. 프로젝트명을 변경했다면 네트워크도 해당 프로젝트의 기본 네트워크로 맞춤. API를 다시 시작한 뒤 같은 공개 도시의 첫 사진과 확대 사진이 열리는지 확인함.
 
-## 초기 DDL 동작
+## 변경 파일 관리
 
-[초기 DDL](../../backend/db/schema.sql)은 새 PostgreSQL 데이터 볼륨이 만들어질 때 한 번만 실행됨. 이는 해당 파일이 비어 있는 전용 DB의 초기 DDL이기 때문임. 이미 초기화된 볼륨에 DDL을 다시 실행하거나 기존 데이터를 지우지 않음.
-
-후속 변경은 `backend/db/migrations/`의 버전 파일로 관리함. 기존 볼륨은 위의 계정 준비 명령으로 갱신함.
+[마이그레이션 폴더](../../backend/db/migrations/)의 SQL을 Flyway가 버전순으로 실행함. 기존 파일 수정과 개별 SQL 수동 실행은 피하고 [새 버전 추가 절차](flyway.md)를 따름.
 
 ## 중지와 데이터 보존
 

@@ -2,11 +2,11 @@
 
 수정일: 2026-09-28. 논리 설계 문서이며 구현/DDL 검증 완료를 뜻하지 않는다. 현재 논리 모델임.
 
-> PostgreSQL 채택 확정. 물리 자료형·제약조건·DB/서비스 책임의 최신 기준은 [제약조건 정의 v1](db-constraints-v1.md)과 [초기 DDL](../../backend/db/schema.sql)을 따른다. DDL은 메모리 내 PostgreSQL 엔진으로 검증했으며 서비스 및 네이티브 서버 검증은 별도다.
+> PostgreSQL 채택 확정. 물리 자료형·제약조건·DB/서비스 책임의 최신 기준은 [제약조건 정의 v1](db-constraints-v1.md)과 [초기 DDL](../../backend/db/migrations/V1__initial_schema.sql)을 따른다. DDL은 메모리 내 PostgreSQL 엔진으로 검증했으며 서비스 및 네이티브 서버 검증은 별도다.
 
 ## 사진 관리 DB 변경 초안
 
-2026-12-17 [사진 게시·보존 정책](../city-detail-policy.md)을 [004 마이그레이션](../../backend/db/migrations/004-photo-rights.sql)에 반영함. 아래 관계도는 변경 전 기준임. [사진 DB 상세 설계와 검수 기준](../photo-db-design.md)에 컬럼·제약조건·전환 절차를 정리함.
+2026-12-17 [사진 게시·보존 정책](../city-detail-policy.md)을 [004 마이그레이션](../../backend/db/migrations/V4__photo_rights.sql)에 반영함. 아래 관계도는 변경 전 기준임. [사진 DB 상세 설계와 검수 기준](../photo-db-design.md)에 컬럼·제약조건·전환 절차를 정리함.
 
 | 대상                           | 변경 내용                                                                                                                                                             |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -378,7 +378,7 @@ erDiagram
 - PHOTO_ASSET은 한 도시 소유다. REVISION_PHOTO는 버전별 순서/대체 텍스트/설명이다. 다른 도시 자산 연결 불가.
 - CONTENT_ITEM.kind는 EXPERIENCE / CONSIDERATION / VISIT_PERIOD / ARRIVAL / LOCAL_TRANSPORT이다.
 - CONTENT_ITEM.is_selected=true인 EXPERIENCE를 순서대로 최대 3개 표시한다. 다른 유형은 선정된 항목을 순서대로 표시한다.
-- `illustration_code`는 경험에 연결한 공통 SVG의 식별자다. 순서를 바꿔도 같은 경험에 남으며 지정하지 않으면 NULL이다. [003 마이그레이션](../../backend/db/migrations/003-content-illustration.sql)으로 추가한다.
+- `illustration_code`는 경험에 연결한 공통 SVG의 식별자다. 순서를 바꿔도 같은 경험에 남으며 지정하지 않으면 NULL이다. [003 마이그레이션](../../backend/db/migrations/V3__content_illustration.sql)으로 추가한다.
 - SOURCE_DOCUMENT는 공용 원본 문서 메타데이터다. CONTENT_SOURCE/SAFETY_SOURCE에 항목별 근거·확인일·확인자를 둔다.
 - 실제 사진/자료 이용권 확인 및 게시 필수 조건은 v1과 동일하다.
 - 게시된 본문과 참조 메타데이터는 삭제 작업 외에는 변경하지 않는다. 새로운 자료 상태는 새 레코드로 만든다.
@@ -427,7 +427,7 @@ erDiagram
 
 ## 10. 미구현 및 후속 결정
 
-- 현재 물리 구조는 [초기 DDL](../../backend/db/schema.sql)과 [후속 SQL](../../backend/db/migrations/)로 확인한다. [API 구현 범위](backend-api-scope.md)와 [PostgreSQL 통합 테스트](../../backend/README.md)를 참고한다.
+- 현재 물리 구조는 [초기 DDL](../../backend/db/migrations/V1__initial_schema.sql)과 [후속 SQL](../../backend/db/migrations/)로 확인한다. [API 구현 범위](backend-api-scope.md)와 [PostgreSQL 통합 테스트](../../backend/README.md)를 참고한다.
 - 자동 로그아웃 활동 통지 주기와 만료 전 알림의 세부 표현은 구현 단계에서 확정한다. 잠금 연결 확인 1분/만료 5분, 사용자 비활동 로그아웃 1시간 및 화면 내 미저장 입력 유지 정책은 확정 사항이다.
 - 안전 충돌 화면은 최신 내용을 보고 재검토하는 최소 동작으로 시작한다. 자동 병합은 하지 않는다.
 - 삭제 이력에 사진 원본 바이너리까지 보관하는 요구는 현재 없다. 텍스트·메타데이터 중심 이력이다.

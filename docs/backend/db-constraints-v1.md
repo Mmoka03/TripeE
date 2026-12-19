@@ -3,7 +3,7 @@
 작성일: 2026-09-28. PostgreSQL 채택 확정. 사용자 검수를 반영한 정책 기준이다. 정책 승인과 구현·통합 검증 완료는 구분한다.
 
 - 논리 모델: [ERD v2](erd-v2.md)
-- 실행 가능한 초기 DDL: [backend/db/schema.sql](../../backend/db/schema.sql)
+- 실행 가능한 초기 DDL: [backend/db/migrations/V1\_\_initial_schema.sql](../../backend/db/migrations/V1__initial_schema.sql)
 - 검증 코드: [validate.mjs](../../tools/db-validation/validate.mjs)
 - PostgreSQL 18의 초기 DDL에 [변경 SQL](../../backend/db/migrations/)을 순서대로 적용한다. 기존 볼륨의 갱신 절차는 [Docker 개발 DB](docker-development.md)를 따른다.
 - `pnpm test:db`는 PGlite에서 기존 자료 보존, 재실행과 제약조건을 검사한다. 다중 연결과 앱 권한은 [백엔드 통합 테스트](../../backend/README.md)에서 확인한다.
@@ -172,7 +172,7 @@ DDL이 자료형과 기본값의 최종 명세다. 별도 ID는 bigint GENERATED
 
 물리 삭제는 서비스 트랜잭션에서 다음 순서로 수행한다.
 
-현재 schema.sql은 구조/제약 DDL이다. 아래 전체 삭제 업무 SQL과 완전한 스냅샷 작성 로직은 서비스 구현 단계에 작성한다. validate.mjs에는 최소 테스트 스냅샷 INSERT와 실제 DELETE를 한 트랜잭션에 실행하는 검증 SQL이 있으나, 이를 운영용 삭제 구현 완료로 간주하지 않는다. 'DB 자동 작성 아님'은 이력 저장을 생략한다는 뜻이 아니라 서비스가 이력 INSERT와 삭제 SQL을 명시적으로 함께 실행한다는 뜻이다.
+현재 V1은 구조/제약 DDL이다. 아래 전체 삭제 업무 SQL과 완전한 스냅샷 작성 로직은 서비스 구현 단계에 작성한다. validate.mjs에는 최소 테스트 스냅샷 INSERT와 실제 DELETE를 한 트랜잭션에 실행하는 검증 SQL이 있으나, 이를 운영용 삭제 구현 완료로 간주하지 않는다. 'DB 자동 작성 아님'은 이력 저장을 생략한다는 뜻이 아니라 서비스가 이력 INSERT와 삭제 SQL을 명시적으로 함께 실행한다는 뜻이다.
 
 1. CITY 행 잠금, 관리자 세션/편집권 확인, 모든 이력 스냅샷 준비.
 2. DELETE 감사 이벤트 저장. 실패하면 전체 롤백.
@@ -256,27 +256,6 @@ WHERE id = :revision_id AND edit_version = :expected_version
 
 `:...`는 설명용 매개변수이며 그대로 실행하는 SQL 파일이 아니다. 애플리케이션에서 바인딩한다.
 
-## 8. 검증 결과와 남은 검증
+## 8. 검증 절차
 
-- PGlite의 PostgreSQL 18.3 WASM 엔진에서 schema.sql을 실제 실행했다.
-- 72개 사례 통과: 정상 초안/포인터 게시, PK·FK·CHECK 오류, 다른 도시 사진, 지연 순서 교환, 잘못된 안전 단계, 감사 변경 금지, 초안 폐기, 공개 버전과 안전 기반 참조를 포함한 도시 삭제 후 이력 보존, 태그 영문명 제약, 두 본문 필드의 3,000자 경계 등.
-- 일부 테스트는 의도적으로 최소 구조만 게시한다. 서비스 게시 검증이 아직 없으므로 테스트 fixture를 실제 게시 가능한 콘텐츠로 간주하지 않는다.
-- PGlite의 엔진 버전은 검증 환경일 뿐 실제 배포 패치 버전 추천이 아니다.
-- 네이티브 PostgreSQL 18 Docker 적용/덤프·복원, 여러 연결의 잠금 경합, 서비스 권한·게시 완성도·스냅샷 내용·API 롤백 검증은 미실행이다.
-- 새 스키마에 한 번 적용하도록 작성했다. 기존 데이터베이스를 DROP하거나 기존 스키마를 수정하지 않는다. 향후 첫 마이그레이션으로 편입할 수 있다.
-
-실행:
-
-```sh
-# 네이티브 PostgreSQL을 별도로 준비한 경우, 새 전용 DB에 실행
-psql -v ON_ERROR_STOP=1 -d tripee -f backend/db/schema.sql
-psql -v ON_ERROR_STOP=1 -d tripee -f backend/db/migrations/002-safety-reliability.sql
-psql -v ON_ERROR_STOP=1 -d tripee -f backend/db/migrations/003-content-illustration.sql
-
-# Node.js와 pnpm이 있는 환경에서 메모리 내 검증
-cd tools/db-validation
-pnpm install --frozen-lockfile --ignore-scripts
-node validate.mjs
-```
-
-검증 도구는 매번 별도의 메모리 DB를 만들어 종료한다. 실제 사용자 데이터베이스를 연결하거나 삭제하지 않는다.
+저장소 루트에서 `pnpm test:db`로 메모리 DB의 제약조건과 기존 데이터 보존을 확인한다. [Flyway 전환](flyway.md)은 실제 PostgreSQL을 사용한다. 다중 연결과 앱 권한은 [백엔드 통합 검사](../../backend/README.md)에서 확인한다.

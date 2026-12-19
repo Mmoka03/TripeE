@@ -82,7 +82,7 @@
 
 ## DB와 API 변경 범위
 
-아래 표는 최초 논의의 저장 위치 후보임. 실제 DB 정의는 [002 마이그레이션](../backend/db/migrations/002-safety-reliability.sql)에 있음.
+아래 표는 최초 논의의 저장 위치 후보임. 실제 DB 정의는 [002 마이그레이션](../backend/db/migrations/V2__safety_reliability.sql)에 있음.
 
 | 대상                | 재사용할 정보                      | 추가 검토할 정보                                                                                   |
 | ------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -195,7 +195,7 @@ DB 마이그레이션은 기존 데이터를 보존하면서 구조를 다음 �
 ## 관련 문서
 
 - [프로젝트 진행 상태](project-status.md)
-- [현재 DDL](../backend/db/schema.sql) · [ERD](backend/erd-v2.md) · [DB 제약조건](backend/db-constraints-v1.md)
+- [현재 DDL](../backend/db/migrations/V1__initial_schema.sql) · [ERD](backend/erd-v2.md) · [DB 제약조건](backend/db-constraints-v1.md)
 - [API 정책](backend/api-v1.md) · [OpenAPI](backend/openapi-v1.json)
 - [Docker 개발 DB](backend/docker-development.md)
 - [교토 검수본](kyoto-content-draft.md) · [개발 데이터 등록](../tools/dev-data/README.md)
