@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
+import ExperienceList from './ExperienceList';
 import { safeLink } from './publicApi';
 import { emptySafetyMessage, guideTabFromHash } from './cityGuide';
 import {
@@ -149,31 +150,164 @@ function SafetyItems({ title, safety }) {
   );
 }
 
-export function CityHeading({ city, showCountry }) {
+export function CityHeading({ city, showCountry = true }) {
+  const english = city.nameEn && city.nameEn !== city.nameKo;
   return (
     <div className="guide-heading">
-      {showCountry && <span className="guide-country">{city.country.nameKo}</span>}
       <h2>{city.nameKo}</h2>
-      {city.nameEn && city.nameEn !== city.nameKo && <span lang="en">{city.nameEn}</span>}
+      {(showCountry || english) && (
+        <span>
+          {showCountry && city.country.nameKo}
+          {showCountry && english && ' · '}
+          {english && <span lang="en">{city.nameEn}</span>}
+        </span>
+      )}
     </div>
   );
 }
 
-function PhotoGallery({ photos, hidden, onCredit }) {
-  const [index, setIndex] = useState(0);
-  const [failedSource, setFailedSource] = useState(null);
+function PhotoCredit({ photo }) {
+  const source = safeLink(photo.sourceUrl);
+  const license = safeLink(photo.licenseUrl);
+  const terms = !photo.sourceUrl && !photo.licenseName ? '직접 촬영' : photo.licenseName;
+  return (
+    <div className="photo-credit-info">
+      {photo.workTitle && <strong>{photo.workTitle}</strong>}
+      {photo.caption && photo.caption !== photo.workTitle && <p>{photo.caption}</p>}
+      <p>
+        {photo.creatorName || '저작자 미확인'}
+        {source && (
+          <>
+            {' · '}
+            <a href={source} target="_blank" rel="noreferrer">
+              사진 원문
+            </a>
+          </>
+        )}
+        {license ? (
+          <>
+            {' · '}
+            <a href={license} target="_blank" rel="noreferrer">
+              {terms || '이용 조건'}
+            </a>
+          </>
+        ) : terms ? (
+          ' · ' + terms
+        ) : null}
+      </p>
+      <p>웹용으로 축소·압축하고 화면 비율에 맞춰 일부를 잘라 표시했어요.</p>
+    </div>
+  );
+}
+
+// 첫 실패 시 동일한 공개 주소로 한 번만 다시 요청함. 서명된 주소도 변경하지 않음.
+function PhotoImage({ photo, large = false, thumbnail = false, onOpen }) {
+  const [failures, setFailures] = useState(0);
+  const failed = failures >= 2;
+  const image = !failed && (
+    <img
+      key={failures}
+      src={large ? photo.largeImageUrl || photo.imageUrl : photo.imageUrl}
+      alt={photo.altText}
+      style={
+        large ? undefined : { objectPosition: `${photo.focusX ?? 50}% ${photo.focusY ?? 50}%` }
+      }
+      onError={() => setFailures(failures + 1)}
+    />
+  );
+  if (failed && !thumbnail) {
+    return (
+      <p className="photo-error" role="status">
+        사진을 불러오지 못했어요.
+        <button type="button" onClick={() => setFailures(0)}>
+          다시 시도
+        </button>
+      </p>
+    );
+  }
+  if (large) return image;
+  return (
+    <button
+      type="button"
+      className={thumbnail ? 'guide-thumbnail' : 'guide-photo-open'}
+      aria-label={failed ? '사진 재시도' : '사진 크게 보기'}
+      aria-description={failed ? undefined : photo.altText}
+      aria-haspopup={failed ? undefined : 'dialog'}
+      onClick={failed ? () => setFailures(0) : onOpen}
+    >
+      {failed ? '사진 재시도' : image}
+    </button>
+  );
+}
+
+function PhotoViewer({ photo, thumbnail = false }) {
+  const dialog = useRef(null);
+  const trigger = useRef(null);
+  const scrollTop = useRef(0);
+  const [open, setOpen] = useState(false);
+
+  function openPhoto(event) {
+    trigger.current = event.currentTarget;
+    scrollTop.current = trigger.current.closest('.detail').scrollTop;
+    setOpen(true);
+    dialog.current.showModal();
+  }
+
+  function restorePanel() {
+    if (!dialog.current || dialog.current.open) return;
+    setOpen(false);
+    // close 이벤트는 비동기로 도착하므로 이미 다른 탭으로 옮긴 초점은 유지함.
+    const button = trigger.current;
+    if (!button.isConnected || ![button, document.body].includes(document.activeElement)) return;
+    button.focus({ preventScroll: true });
+    button.closest('.detail').scrollTop = scrollTop.current;
+  }
+
+  return (
+    <>
+      <PhotoImage photo={photo} thumbnail={thumbnail} onOpen={openPhoto} />
+      <dialog
+        ref={dialog}
+        className="guide-photo-dialog"
+        aria-label="사진 크게 보기"
+        onKeyDown={(event) => {
+          // 기본 Esc 닫기는 유지하고 지도의 상세 닫기까지 전파되지 않게 함.
+          if (event.key === 'Escape') event.stopPropagation();
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+        onClose={restorePanel}
+      >
+        {open && <PhotoImage photo={photo} large />}
+        <div className="photo-dialog-footer">
+          {open && <PhotoCredit photo={photo} />}
+          <button type="button" aria-label="사진 닫기" onClick={() => dialog.current.close()}>
+            <Icon name="close" />
+          </button>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+function PhotoGallery({ photos, current, onSelect }) {
+  const [showCredit, setShowCredit] = useState(false);
   const touch = useRef(null);
-  const current = Math.min(index, photos.length - 1);
   const photo = photos[current];
   function move(direction) {
-    setIndex((current + direction + photos.length) % photos.length);
-    setFailedSource(null);
+    onSelect(photos[(current + direction + photos.length) % photos.length].assetId);
+    setShowCredit(false);
   }
   return (
-    <figure className="city-photo" hidden={hidden}>
+    <figure className="city-photo">
       <div
         className="city-photo-frame"
         onTouchStart={(event) => {
+          if (event.target.closest('dialog') || event.touches.length !== 1) {
+            touch.current = null;
+            return;
+          }
           const finger = event.touches[0];
           touch.current = [finger.clientX, finger.clientY];
         }}
@@ -191,21 +325,7 @@ function PhotoGallery({ photos, hidden, onCredit }) {
           touch.current = null;
         }}
       >
-        {failedSource === photo.imageUrl ? (
-          <p role="status">
-            사진을 불러오지 못했어요.
-            <button type="button" onClick={() => setFailedSource(null)}>
-              다시 시도
-            </button>
-          </p>
-        ) : (
-          <img
-            key={photo.imageUrl}
-            src={photo.imageUrl}
-            alt={photo.altText}
-            onError={() => setFailedSource(photo.imageUrl)}
-          />
-        )}
+        <PhotoViewer key={photo.imageUrl} photo={photo} />
         {photos.length > 1 && (
           <div className="photo-controls">
             <button type="button" aria-label="이전 사진" onClick={() => move(-1)}>
@@ -224,12 +344,16 @@ function PhotoGallery({ photos, hidden, onCredit }) {
           type="button"
           aria-label="사진 출처와 이용 조건 보기"
           title="사진 출처와 이용 조건 보기"
-          aria-controls="guide-photo-record"
-          onClick={() => onCredit(current)}
+          aria-controls="guide-photo-terms"
+          aria-expanded={showCredit}
+          onClick={() => setShowCredit(!showCredit)}
         >
-          <Icon name="camera" />
+          사진 출처
         </button>
       </div>
+      <figcaption id="guide-photo-terms" hidden={!showCredit}>
+        <PhotoCredit photo={photo} />
+      </figcaption>
     </figure>
   );
 }
@@ -241,17 +365,17 @@ const travelGroups = [
   ['considerations', '알아둘 점'],
 ];
 
-function GuideSources({ city, container, photoRecord }) {
+function GuideSources({ city }) {
   const citedItems = [
     ...city.experiences,
     ...travelGroups.flatMap(([field]) => city[field]),
   ].filter((item) => item.sources?.length);
   if (!city.photos.length && !citedItems.length) return null;
   return (
-    <details className="guide-references" ref={container}>
+    <details className="guide-references">
       <DisclosureLabel>자료와 출처</DisclosureLabel>
       {city.photos.length > 0 && (
-        <details id="guide-photo-record" ref={photoRecord}>
+        <details id="guide-photo-record">
           <DisclosureLabel>사진과 이용 조건</DisclosureLabel>
           {city.photos.map((photo, index) => (
             <article
@@ -265,17 +389,7 @@ function GuideSources({ city, container, photoRecord }) {
                   사진 {index + 1} · {photo.altText}
                 </h4>
               )}
-              {photo.caption && <p>{photo.caption}</p>}
-              <p>
-                {photo.creatorName || '저작자 미확인'} ·{' '}
-                <a href={safeLink(photo.sourceUrl)} target="_blank" rel="noreferrer">
-                  사진 원본
-                </a>
-                {' · '}
-                <a href={safeLink(photo.licenseUrl)} target="_blank" rel="noreferrer">
-                  {photo.licenseName || '이용 조건'}
-                </a>
-              </p>
+              <PhotoCredit photo={photo} />
             </article>
           ))}
         </details>
@@ -296,30 +410,28 @@ function GuideSources({ city, container, photoRecord }) {
 }
 
 const sections = [
-  ['experiences', '대표 경험'],
+  ['experiences', '둘러보기'],
   ['travel', '여행 준비'],
   ['safety', '안전정보'],
 ];
 
-export default function PublicCityGuide({ city, preview, showCountry }) {
+export default function PublicCityGuide({ city, preview }) {
   const [active, setActive] = useState(() => guideTabFromHash(window.location.hash));
+  const [photoId, setPhotoId] = useState(null);
+  const photoIndex = Math.max(
+    0,
+    city.photos.findIndex((photo) => photo.assetId === photoId),
+  );
+  const photo = city.photos[photoIndex];
   const guide = useRef(null);
   const tabs = useRef({});
-  const references = useRef(null);
-  const photoRecord = useRef(null);
-  function showPhotoCredit(index) {
-    references.current.open = true;
-    photoRecord.current.open = true;
-    const record = photoRecord.current.querySelectorAll('[data-photo-credit]')[index];
-    record.focus({ preventScroll: true });
-    record.scrollIntoView({ block: 'center' });
-  }
   useEffect(() => {
     const sync = () => setActive(guideTabFromHash(window.location.hash));
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
   function choose(key, focus = false) {
+    if (key === active) return;
     const url = new URL(window.location.href);
     if (key === 'safety') {
       url.searchParams.set('city', city.id);
@@ -359,15 +471,12 @@ export default function PublicCityGuide({ city, preview, showCountry }) {
   );
   return (
     <div ref={guide} className="city-guide" data-section={active}>
-      <CityHeading city={city} showCountry={showCountry} />
-      {city.photos.length > 0 && (
-        <PhotoGallery
-          key={city.revisionId}
-          photos={city.photos}
-          hidden={active !== 'experiences'}
-          onCredit={showPhotoCredit}
-        />
-      )}
+      <div className="guide-title" data-has-photo={Boolean(photo)}>
+        <CityHeading city={city} />
+        {photo && active !== 'experiences' && (
+          <PhotoViewer key={photo.imageUrl} photo={photo} thumbnail />
+        )}
+      </div>
       <div className="guide-tabs" role="tablist" aria-label="도시 상세 항목">
         {sections.map(([key, text], index) => (
           <button
@@ -407,7 +516,10 @@ export default function PublicCityGuide({ city, preview, showCountry }) {
         >
           {active === key && key === 'experiences' && (
             <>
-              <p className="guide-tagline">{city.tagline}</p>
+              {photo && (
+                <PhotoGallery photos={city.photos} current={photoIndex} onSelect={setPhotoId} />
+              )}
+              <ExperienceList items={city.experiences.slice(0, 3)} />
               {city.tags.length > 0 && (
                 <ul className="guide-tags" aria-label="도시 특징">
                   {city.tags.map((tag) => (
@@ -417,14 +529,6 @@ export default function PublicCityGuide({ city, preview, showCountry }) {
                   ))}
                 </ul>
               )}
-              <div className="guide-experiences">
-                {city.experiences.map((item, index) => (
-                  <details key={item.id} open={index === 0}>
-                    <DisclosureLabel>{item.title}</DisclosureLabel>
-                    <p>{item.body}</p>
-                  </details>
-                ))}
-              </div>
             </>
           )}
           {active === key && key === 'travel' && (
@@ -474,7 +578,7 @@ export default function PublicCityGuide({ city, preview, showCountry }) {
           )}
         </section>
       ))}
-      <GuideSources city={city} container={references} photoRecord={photoRecord} />
+      <GuideSources city={city} />
     </div>
   );
 }

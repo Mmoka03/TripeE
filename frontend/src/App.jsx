@@ -1,11 +1,11 @@
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import MapView from './MapView';
 import Icon from './Icon';
-import { safetyPreviewConfig } from './cityGuide';
 import ClusterCard from './ClusterCard';
 import { mapThemes, getInitialTheme, themeVariables } from './mapThemes';
 import { cities as demoCities, countries, nearbyFixtures, worldCityFixtures } from './data';
 import CityDetail from './CityDetail';
+import { safetyPreviewConfig } from './cityGuide';
 import { getJson, mapCity, mapSearchResult, onPublicMapReturn } from './publicApi';
 import './layout.css';
 import './travel-theme.css';
@@ -20,17 +20,6 @@ const RECENT_CITIES_KEY = demoMode ? 'tripee.recent-cities.v1' : 'tripee.recent-
 const EXPLORATION_KEY = demoMode ? 'tripee.exploration.v1' : 'tripee.api-exploration.v1';
 const demoKnownCities = [...demoCities, ...nearbyFixtures, ...worldCityFixtures];
 
-function readRecentCities() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(RECENT_CITIES_KEY) || '[]');
-    return Array.isArray(saved)
-      ? [...new Set(saved)].filter((id) => typeof id === 'string').slice(0, 3)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 function updateCityLink(id) {
   if (demoMode) return;
   const url = new URL(window.location.href);
@@ -40,6 +29,17 @@ function updateCityLink(id) {
   else url.searchParams.delete('city');
   if (!sameCity && url.hash === '#safety') url.hash = '';
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+}
+
+function readRecentCities() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RECENT_CITIES_KEY) || '[]');
+    return Array.isArray(saved)
+      ? [...new Set(saved)].filter((id) => typeof id === 'string').slice(0, 3)
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function readExploration() {
@@ -243,12 +243,12 @@ export default function App() {
     setSearching(false);
   };
   const openGroup = (items) => {
+    updateCityLink(null);
     setNotice('');
     groupTrigger.current = document.activeElement;
     setSelected(null);
     setSearching(false);
     setSearchOpen(false);
-    updateCityLink(null);
     setGroup(items);
     if (!demoMode) setListRetry((version) => version + 1);
   };
@@ -356,9 +356,9 @@ export default function App() {
     setNavigation({ ...item, serial: Date.now() });
     if (item.type === 'city') open(item, false, trigger);
     else {
+      updateCityLink(null);
       setNotice('');
       setSelected(null);
-      updateCityLink(null);
       searchToggle.current?.focus({ preventScroll: true });
     }
   };

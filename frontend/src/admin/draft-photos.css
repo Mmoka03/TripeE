@@ -1,0 +1,338 @@
+body:has(.adm-photo-upload[open]) {
+  overflow: hidden;
+}
+.photo-row .photo-focus > button:first-child {
+  display: block;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  cursor: crosshair;
+  overflow: visible;
+}
+.photo-focus > button:first-child span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 20px;
+  height: 20px;
+  border: 3px solid white;
+  border-radius: 50%;
+  outline: 2px solid #163f36;
+  box-shadow: 0 0 0 2px #163f36 inset;
+  pointer-events: none;
+}
+.photo-focus > button img.adm-draft-photo {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 310px;
+  margin: 0;
+}
+.photo-focus > label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.photo-focus input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--adm-accent);
+}
+.photo-focus output {
+  min-width: 45px;
+  text-align: right;
+}
+.photo-focus summary {
+  padding: 12px 0;
+  cursor: pointer;
+}
+.admin-app .photo-license {
+  display: inline-block;
+  margin-bottom: 12px;
+  color: #265c50;
+}
+.photo-right {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.photo-right h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.photo-right-main {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+.photo-right-main img {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  max-height: 155px;
+  object-fit: contain;
+  background: #faf9f6;
+  border-radius: 6px;
+}
+.photo-right .photo-actions {
+  margin: 15px 0 0;
+}
+.admin-app .photo-stop,
+.photo-right [role='alert'] {
+  color: #9a3321;
+}
+.admin-app .photo-right-form {
+  display: block;
+  margin-top: 16px;
+  padding: 16px;
+  box-shadow: none;
+}
+.photo-records > div {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--adm-border);
+}
+.photo-records {
+  margin-top: 14px;
+}
+.photo-records a {
+  margin-right: 12px;
+}
+@media (max-width: 650px) {
+  .photo-right-main {
+    grid-template-columns: 1fr;
+  }
+  .photo-right .photo-actions {
+    gap: 7px;
+  }
+  .photo-right .photo-actions button {
+    margin: 0;
+    flex: 1;
+    white-space: nowrap;
+  }
+  .photo-right-form .adm-field input,
+  .adm-photo-upload .adm-field input {
+    font-size: 16px;
+  }
+}
+.adm-photo-upload {
+  width: min(820px, calc(100% - 32px));
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 20px 80px #0c251e24;
+  color: #243c34;
+  --photo-pad: 26px;
+}
+.adm-photo-upload::backdrop {
+  background: rgb(8 28 24 / 43%);
+}
+.adm-photo-upload form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  max-height: 94dvh;
+  margin: 0;
+}
+.adm-photo-upload fieldset {
+  margin: 0;
+  min-width: 0;
+  padding: 20px var(--photo-pad);
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.photo-bar,
+.photo-submit,
+.photo-actions,
+.photo-credits {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.adm-photo-upload .photo-bar,
+.photo-submit {
+  padding: 14px var(--photo-pad);
+  border-bottom: 1px solid var(--adm-border);
+}
+.adm-card.photo-bar h3,
+.adm-photo-upload .photo-bar h3,
+.photo-bar p {
+  margin: 0;
+}
+.adm-card.photo-bar h3,
+.adm-photo-upload .photo-bar h3 {
+  font-size: 19px;
+  letter-spacing: -0.035em;
+  line-height: 1.5;
+}
+.photo-bar p {
+  margin-top: 6px;
+  font-size: 14px;
+  color: #52655f;
+  word-break: keep-all;
+}
+.admin-app .photo-bar button,
+.admin-app .photo-submit button {
+  min-height: 44px;
+  flex: none;
+  font-size: 15px;
+  font-weight: 600;
+}
+.admin-app .adm-photo-upload .photo-bar button {
+  width: 44px;
+  border: 0;
+  font-size: 26px;
+  line-height: 1;
+  font-weight: 400;
+  padding: 0;
+  margin-right: -10px;
+}
+.photo-submit {
+  border: 0;
+  border-top: 1px solid var(--adm-border);
+  background: #f8faf7;
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.photo-submit [role='alert'] {
+  color: #9b392e;
+}
+.photo-input-grid,
+.photo-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.photo-row {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  overflow-wrap: anywhere;
+}
+.photo-row .adm-draft-photo,
+.photo-preview {
+  display: block;
+  width: 100%;
+  background: #f3f5f0;
+  border-radius: 9px;
+  object-fit: contain;
+  height: 215px;
+  margin: 0 0 14px;
+}
+.photo-preview {
+  height: 160px;
+}
+.photo-actions,
+.photo-credits {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.photo-actions {
+  margin-bottom: 16px;
+  color: #425e54;
+}
+.photo-actions button:last-child {
+  margin-left: auto;
+}
+.photo-row .adm-field,
+.photo-input-grid .adm-field {
+  font-size: 14px;
+  color: #345044;
+  margin: 0 0 14px;
+}
+.photo-row .adm-field:last-child {
+  margin-bottom: 0;
+}
+.photo-input-grid input[type='file'] {
+  padding: 6px;
+}
+.photo-input-grid input::file-selector-button {
+  border: none;
+  border-radius: 5px;
+  background: #e6efea;
+  color: #24483d;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+.photo-input-grid textarea {
+  min-height: 68px;
+}
+.photo-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  background: #f2f6f1;
+  font-size: 14px;
+  cursor: pointer;
+  border-radius: 9px;
+  word-break: keep-all;
+}
+.photo-confirm small {
+  display: block;
+  color: #52655f;
+  margin-top: 4px;
+}
+.photo-confirm input {
+  margin: 2px 0 0;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--adm-accent);
+}
+@media (max-width: 730px) {
+  .photo-row,
+  .photo-input-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .photo-row > .photo-actions,
+  .photo-row > div + div {
+    margin-top: 18px;
+  }
+  .adm-photo-upload {
+    margin: auto 0 0;
+    width: 100%;
+    --photo-pad: 16px;
+    border-radius: 16px 16px 0 0;
+  }
+  .adm-photo-upload form {
+    max-height: 97dvh;
+  }
+  .adm-photo-upload .photo-bar {
+    padding-block: 9px;
+  }
+  .adm-card.photo-bar {
+    align-items: start;
+    flex-direction: column;
+  }
+  .adm-card.photo-bar button {
+    width: 100%;
+  }
+  .photo-submit {
+    font-size: 12px;
+  }
+  .photo-actions button:last-child {
+    margin-left: 0;
+  }
+}
+@media (max-height: 440px) {
+  .adm-photo-upload form {
+    overflow: auto;
+    display: block;
+  }
+  .adm-photo-upload fieldset {
+    overflow: visible;
+  }
+}
