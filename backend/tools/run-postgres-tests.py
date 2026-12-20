@@ -37,6 +37,7 @@ try:
         INSERT INTO tripee.admin_account(id,login_id,password_hash,display_name) OVERRIDING SYSTEM VALUE
           VALUES (1,'test-a','test-placeholder','A'),(2,'test-b','test-placeholder','B');
         INSERT INTO tripee.country(id,code,name_ko,name_en) OVERRIDING SYSTEM VALUE VALUES (1,'JP','일본','Japan');
+        INSERT INTO tripee.tag(code,label_ko,label_en) VALUES ('HISTORY','역사','History');
         INSERT INTO tripee.city(id,country_id) OVERRIDING SYSTEM VALUE VALUES (1,1);
         SELECT setval(pg_get_serial_sequence('tripee.city','id'), 1, true);
     """

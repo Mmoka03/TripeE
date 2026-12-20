@@ -28,6 +28,19 @@ async function migrate(version) {
   });
 }
 await db.exec('CREATE SCHEMA tripee');
+// Audit looks up HISTORY by code, while Draft uses tag ID 1. Roll back even the test sequences.
+await db.transaction(async (tx) => {
+  const runner = new URL('../../backend/tools/run-postgres-tests.py', import.meta.url);
+  const seed = (await readFile(runner, 'utf8')).match(/\bseed\s*=\s*"""([\s\S]*?)"""/)?.[1];
+  assert.ok(seed, 'Missing Python PostgreSQL test seed');
+  for (const version of [...migrations.keys()].sort((a, b) => a - b)) {
+    await tx.exec(await readFile(new URL(migrations.get(version), dir), 'utf8'));
+  }
+  await tx.exec(seed);
+  const tags = await tx.query('SELECT code, label_ko, label_en FROM tripee.tag WHERE id = 1');
+  assert.deepEqual(tags.rows, [{ code: 'HISTORY', label_ko: '역사', label_en: 'History' }]);
+  await tx.rollback();
+});
 await migrate(1);
 await db.exec('SET search_path = tripee, public');
 const version = (await db.query('SELECT version()')).rows[0].version;
