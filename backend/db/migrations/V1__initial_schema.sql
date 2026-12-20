@@ -1,16 +1,11 @@
--- PostgreSQL 기준 스키마임. 빈 DB에 한 번 적용하고 migrations/의 후속 SQL을 순서대로 적용함.
+-- Flyway가 tripee 스키마와 트랜잭션을 준비한다.
 -- 인증·게시·삭제 트랜잭션은 서비스에서 처리해야 함. docs/backend/db-constraints-v1.md를 참고함.
-BEGIN;
-CREATE SCHEMA tripee;
 SET LOCAL search_path = tripee, public;
 
 -- 1. 사진 정리 대기열. 도시 삭제 후에도 파일 정리 요청을 보존함.
 CREATE TABLE photo_cleanup_job (
     storage_key varchar(512) PRIMARY KEY,
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    failure_count integer NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
-    -- next_attempt_at이 NULL인 작업은 자동 재시도를 중지하고 수동 점검 대상으로 보존함.
-    next_attempt_at timestamptz DEFAULT CURRENT_TIMESTAMP
+    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 2. 관리자 계정과 국가·태그·출처 기준 정보
@@ -467,4 +462,3 @@ CREATE TRIGGER audit_no_truncate BEFORE TRUNCATE ON audit_event
 COMMENT ON TABLE audit_event IS 'Historical snapshots. city_ref_id and revision refs intentionally have no FK.';
 COMMENT ON COLUMN city_revision.edit_version IS 'Service must use compare-and-swap and increment on every draft mutation.';
 COMMENT ON TABLE city_edit_lock IS '1-minute heartbeat / 5-minute lease. Expiry and session validity checked at request time, not by a time-dependent CHECK.';
-COMMIT;

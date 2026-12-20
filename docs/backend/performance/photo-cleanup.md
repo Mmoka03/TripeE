@@ -8,7 +8,7 @@
 
 - **적용 시점 및 근거** — 2026-12-16 · 관리자 보완 작업 기록 기준. 해당 변경의 개별 커밋 작성자는 확인되지 않았다.
 - **처리 주체 및 대상** — 사진 정리 작업이 DB에 남은 삭제 요청과 파일 시스템을 처리한다.
-- **구현 위치** — [PhotoCleanupService.java](../../../backend/src/main/java/com/tripee/backend/service/admin/PhotoCleanupService.java), [JpaPhotoCleanupRepository.java](../../../backend/src/main/java/com/tripee/backend/repository/admin/jpa/JpaPhotoCleanupRepository.java), [PhotoCleanupJobJpaRepository.java](../../../backend/src/main/java/com/tripee/backend/repository/admin/jpa/PhotoCleanupJobJpaRepository.java), [PhotoCleanupJobEntity.java](../../../backend/src/main/java/com/tripee/backend/entity/admin/PhotoCleanupJobEntity.java), [schema.sql](../../../backend/db/schema.sql), [provision-backend.sql](../../../infra/provision-backend.sql)
+- **구현 위치** — [PhotoCleanupService.java](../../../backend/src/main/java/com/tripee/backend/service/admin/PhotoCleanupService.java), [JpaPhotoCleanupRepository.java](../../../backend/src/main/java/com/tripee/backend/repository/admin/jpa/JpaPhotoCleanupRepository.java), [PhotoCleanupJobJpaRepository.java](../../../backend/src/main/java/com/tripee/backend/repository/admin/jpa/PhotoCleanupJobJpaRepository.java), [PhotoCleanupJobEntity.java](../../../backend/src/main/java/com/tripee/backend/entity/admin/PhotoCleanupJobEntity.java), [schema.sql](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql), [provision-backend.sql](../../../infra/provision-backend.sql)
 
 ## 2. 추진 배경 및 문제점
 
@@ -18,7 +18,7 @@
 
 신규 스키마와 기존 DB용 프로비저닝 SQL에 실패 횟수와 다음 시각을 추가하였다. 기존 DB는 [provision-backend.sql](../../../infra/provision-backend.sql)으로 열과 갱신 권한을 먼저 적용해야 한다.
 
-[schema.sql](../../../backend/db/schema.sql#L8) 8~14행 발췌(주석 생략)
+[schema.sql](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L8) 8~14행 발췌(주석 생략)
 
 ```sql
 CREATE TABLE photo_cleanup_job (

@@ -61,7 +61,7 @@
 
 **재현 1건** — 게시본이 없는 도시를 이름과 좌표가 있는 상태에서 `PREPARING`으로 전환했다. 공개 목록에 있던 도시의 초안에서 좌표만 NULL로 저장하자 관리자 상태는 그대로였고 공개 목록 조회에서는 빠졌다.
 
-[상태 전환](../../../backend/src/main/java/com/tripee/backend/service/admin/AdminCityService.java#L64)에서는 표시 가능 여부를 확인한다. [초안 교체](../../../backend/src/main/java/com/tripee/backend/service/admin/DraftService.java#L122)는 이 조건을 다시 검사하지 않는다. [DB 제약](../../../backend/db/schema.sql#L75)은 버전 참조의 존재를 확인하며 [공개 목록](../../../backend/src/main/java/com/tripee/backend/repository/city/querydsl/QuerydslCityListRepository.java#L32)은 국·영문명과 좌표가 모두 있어야 반환한다.
+[상태 전환](../../../backend/src/main/java/com/tripee/backend/service/admin/AdminCityService.java#L64)에서는 표시 가능 여부를 확인한다. [초안 교체](../../../backend/src/main/java/com/tripee/backend/service/admin/DraftService.java#L122)는 이 조건을 다시 검사하지 않는다. [DB 제약](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L75)은 버전 참조의 존재를 확인하며 [공개 목록](../../../backend/src/main/java/com/tripee/backend/repository/city/querydsl/QuerydslCityListRepository.java#L32)은 국·영문명과 좌표가 모두 있어야 반환한다.
 
 **제안** — 도시 행을 잠그고 편집권과 버전을 확인한 뒤, `PREPARING`이고 일반 게시본이 없을 때만 저장 예정인 이름과 좌표를 검사한다. 비어 있으면 기존 `409 PREPARING_REQUIRES_REVISION`의 적용 범위를 저장에도 명시하고 먼저 비공개로 전환하도록 안내한다. [표시 정보 검증 책임](../../backend/db-constraints-v1.md#L98)을 상태 전환과 초안 저장에서 공유한다.
 
@@ -77,7 +77,7 @@
 
 ### 5. 안전정보 유효기간 검증
 
-**재현 1건** — 같은 초의 시작과 종료를 각각 `.0000001Z`, `.0000002Z`로 입력하면 [Java 시간 비교](../../../backend/src/main/java/com/tripee/backend/service/admin/DraftWriteValidator.java#L97)를 통과한 뒤 [DB 제약](../../../backend/db/schema.sql#L264)에서 `ck_safety_effective` 오류가 났다. [PostgreSQL 18의 타임스탬프 정밀도](https://www.postgresql.org/docs/18/datatype-datetime.html)는 1마이크로초다. [공통 예외 처리](../../../backend/src/main/java/com/tripee/backend/common/exception/ApiProblems.java#L75)상 500으로 처리될 수 있다. 이 사례의 HTTP 응답은 직접 측정하지 않았다.
+**재현 1건** — 같은 초의 시작과 종료를 각각 `.0000001Z`, `.0000002Z`로 입력하면 [Java 시간 비교](../../../backend/src/main/java/com/tripee/backend/service/admin/DraftWriteValidator.java#L97)를 통과한 뒤 [DB 제약](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L264)에서 `ck_safety_effective` 오류가 났다. [PostgreSQL 18의 타임스탬프 정밀도](https://www.postgresql.org/docs/18/datatype-datetime.html)는 1마이크로초다. [공통 예외 처리](../../../backend/src/main/java/com/tripee/backend/common/exception/ApiProblems.java#L75)상 500으로 처리될 수 있다. 이 사례의 HTTP 응답은 직접 측정하지 않았다.
 
 **제안** — 소수 초 6자리를 초과한 입력은 해당 필드에 422로 반환하도록 계약에 명시한다. 동일 시각·시간대 차이·정상 1마이크로초 간격·7자리 이상 입력을 함께 검사한다. 초안·독립 게시·재검토에 맞는 오류 경로를 유지한다.
 
@@ -85,7 +85,7 @@
 
 **재현 1건** — 임시 디렉터리에 삭제에 실패하는 항목 100개와 삭제 가능한 파일 1개를 시간순으로 준비했다. 정리 작업을 두 번 실행해도 101번째 파일이 남았다. [대상 조회](../../../backend/src/main/java/com/tripee/backend/repository/admin/jpa/PhotoCleanupJobJpaRepository.java#L14)는 생성 시각순이고 [조회 한도](../../../backend/src/main/java/com/tripee/backend/repository/admin/jpa/JpaPhotoCleanupRepository.java#L19)는 100건이다. [실패 처리](../../../backend/src/main/java/com/tripee/backend/service/admin/PhotoCleanupService.java#L28)는 실패 건을 다음 조회에서 미루지 않는다.
 
-**제안** — `photo_cleanup_job`에 시도 횟수와 다음 시도 시각을 추가해 실패한 작업의 재시도 간격을 늘린다. 영구 실패는 별도 확인 대상으로 남긴다. [초기 스키마](../../../backend/db/schema.sql#L8)와 기존 DB 적용 절차, [앱 계정 권한](../../../infra/provision-backend.sql#L28)을 함께 검토한다. 현재 권한에는 이 테이블의 UPDATE가 없다. 정상 파일은 다음 실행에서 처리되고 참조 중인 파일은 계속 제외돼야 한다.
+**제안** — `photo_cleanup_job`에 시도 횟수와 다음 시도 시각을 추가해 실패한 작업의 재시도 간격을 늘린다. 영구 실패는 별도 확인 대상으로 남긴다. [초기 스키마](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L8)와 기존 DB 적용 절차, [앱 계정 권한](../../../infra/provision-backend.sql#L28)을 함께 검토한다. 현재 권한에는 이 테이블의 UPDATE가 없다. 정상 파일은 다음 실행에서 처리되고 참조 중인 파일은 계속 제외돼야 한다.
 
 ### 7. 편집권의 DB 상태와 세션 정보 정리
 

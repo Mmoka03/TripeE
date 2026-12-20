@@ -12,16 +12,37 @@ services:
       - '127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432'
     volumes:
       - tripee-postgres-data:/var/lib/postgresql
-      - ../backend/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ../backend/db/migrations/002-safety-reliability.sql:/docker-entrypoint-initdb.d/02-safety-reliability.sql:ro
-      - ../backend/db/migrations/003-content-illustration.sql:/docker-entrypoint-initdb.d/03-content-illustration.sql:ro
-      - ../backend/db/migrations/004-photo-rights.sql:/docker-entrypoint-initdb.d/04-photo-rights.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
       retries: 12
       start_period: 10s
+
+  flyway:
+    profiles: [setup]
+    image: redgate/flyway:12.4.0
+    platform: linux/amd64
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      FLYWAY_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      FLYWAY_SCHEMAS: tripee
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_VALIDATE_MIGRATION_NAMING: 'true'
+      FLYWAY_VALIDATE_ON_MIGRATE: 'true'
+      FLYWAY_IGNORE_MIGRATION_PATTERNS: ''
+      FLYWAY_PLACEHOLDER_REPLACEMENT: 'false'
+      FLYWAY_BASELINE_ON_MIGRATE: 'false'
+      FLYWAY_OUT_OF_ORDER: 'false'
+      FLYWAY_CLEAN_DISABLED: 'true'
+      FLYWAY_CONNECT_RETRIES: '10'
+    volumes:
+      - ../backend/db/migrations:/flyway/sql:ro
+    command: [migrate, validate]
 
   db-provision:
     profiles: [setup]
@@ -34,9 +55,6 @@ services:
       TRIPEE_DB_PASSWORD: ${TRIPEE_DB_PASSWORD:-}
     volumes:
       - ./provision-backend.sql:/provision-backend.sql:ro
-      - ../backend/db/migrations/002-safety-reliability.sql:/migrations/002-safety-reliability.sql:ro
-      - ../backend/db/migrations/003-content-illustration.sql:/migrations/003-content-illustration.sql:ro
-      - ../backend/db/migrations/004-photo-rights.sql:/migrations/004-photo-rights.sql:ro
     depends_on:
       db:
         condition: service_healthy
@@ -44,9 +62,6 @@ services:
     command:
       - |
         : "$${TRIPEE_DB_PASSWORD:?Set TRIPEE_DB_PASSWORD in infra/.env}"
-        psql -X --no-password -v ON_ERROR_STOP=1 -f /migrations/002-safety-reliability.sql
-        psql -X --no-password -v ON_ERROR_STOP=1 -f /migrations/003-content-illustration.sql
-        psql -X --no-password -v ON_ERROR_STOP=1 -f /migrations/004-photo-rights.sql
         psql -X --no-password --single-transaction -v ON_ERROR_STOP=1 -f /provision-backend.sql
         export PGUSER=tripee_backend PGPASSWORD="$$TRIPEE_DB_PASSWORD"
         exec psql -X --no-password -c 'SELECT id FROM tripee.city LIMIT 0'

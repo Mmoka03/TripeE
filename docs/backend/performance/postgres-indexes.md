@@ -8,7 +8,7 @@
 
 - **적용 시점 및 근거** — 2026-11-01 · `Mmoka03`의 초기 커밋 `1e791aa`. 11월 23일 `f82ed1e`에서 백엔드 경로로 옮겨졌다.
 - **처리 주체 및 대상** — PostgreSQL이 도시·자료 연결·안전 리비전·이력·편집권 조회 계획을 선택할 때 참조한다.
-- **구현 위치** — [schema.sql](../../../backend/db/schema.sql)의 일반 인덱스 구간 · 초기 위치 `db/schema.sql`
+- **구현 위치** — [schema.sql](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql)의 일반 인덱스 구간 · 초기 위치 `db/schema.sql`
 
 ## 2. 추진 배경 및 문제점
 
@@ -18,7 +18,7 @@
 
 전체 정의를 역할별로 읽으면 첫 2개는 도시, 다음 5개는 태그·사진·출처 관계, 3개는 안전 리비전 참조, 2개는 감사 이력, 마지막 1개는 만료 시각이다.
 
-[schema.sql](../../../backend/db/schema.sql#L335) 335~347행 발췌
+[schema.sql](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L335) 335~347행 발췌
 
 ```sql
 CREATE INDEX ix_city_country ON city(country_id);

@@ -26,7 +26,7 @@ pnpm dev
 디자인 시연은 Docker 없이 실행 가능함. 실제 도시 정보는 개발 DB와 백엔드가 필요하며 `/api` 요청을 Vite가 백엔드 8080 포트로 전달함. 지도는 인터넷 연결이 필요하며, 소개 페이지의 사진·영상·Pretendard 글꼴은 저장소에 포함함.
 지도 스타일을 바꾸려면 `frontend/.env.example`을 `frontend/.env.local`로 복사해 수정함.
 
-PostgreSQL 개발 DB는 Docker Compose로 선택 실행할 수 있음. 설정과 초기화 주의점은 [Docker 개발 DB 실행](docs/backend/docker-development.md)을 따름.
+PostgreSQL은 Docker Compose에서 실행함. 새 DB는 `pnpm db:setup`, 기존 수동 관리 DB는 최초 1회 [Flyway 전환 절차](docs/backend/flyway.md)를 따름. [Docker 설정](docs/backend/docker-development.md)
 
 Spring Boot 서버 실행과 TDD 개발 방법은 [백엔드 안내](backend/README.md)를 따름.
 교토 데이터 등록과 실제 화면 확인은 [개발 데이터 안내](tools/dev-data/README.md)를 따름.
@@ -43,8 +43,7 @@ Spring Boot 서버 실행과 TDD 개발 방법은 [백엔드 안내](backend/REA
 
 ```text
 backend/          Spring Boot 서버와 JUnit 테스트
-  db/schema.sql   PostgreSQL 초기 DDL
-  db/migrations/  초기 DDL 이후에 적용하는 버전별 SQL
+  db/migrations/  Flyway V1부터 시작하는 PostgreSQL 변경 이력
 frontend/         React 사용자·관리자 화면과 Vite 환경 설정
 docs/             기획·화면 정책, 조사 자료와 검수 기록
   backend/        API 계약, ERD, 개발 DB와 테스트 명세

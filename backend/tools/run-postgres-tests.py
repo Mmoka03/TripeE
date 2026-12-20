@@ -23,9 +23,12 @@ try:
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             break
         time.sleep(1)
-    for script in [root / "backend/db/schema.sql", *sorted((root / "backend/db/migrations").glob("*.sql"))]:
-        run(["docker", "exec", "-i", name, "psql", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1"],
-            input=script.read_text(encoding="utf-8"), stdout=subprocess.DEVNULL)
+    run(["docker", "run", "--rm", "--platform", "linux/amd64", "--network", f"container:{name}",
+         "-v", f"{root / 'backend/db/migrations'}:/flyway/sql:ro",
+         "-e", "FLYWAY_PASSWORD", "redgate/flyway:12.4.0",
+         "-url=jdbc:postgresql://127.0.0.1:5432/tripee", "-user=postgres", "-schemas=tripee",
+         "-validateMigrationNaming=true", "-placeholderReplacement=false", "-connectRetries=10",
+         "migrate", "validate"], env=os.environ | {"FLYWAY_PASSWORD": admin_password})
     run(["docker", "exec", "-i", "-e", "TRIPEE_DB_PASSWORD", name,
          "psql", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-1"],
         input=(root / "infra/provision-backend.sql").read_text(), stdout=subprocess.DEVNULL,
@@ -34,6 +37,7 @@ try:
         INSERT INTO tripee.admin_account(id,login_id,password_hash,display_name) OVERRIDING SYSTEM VALUE
           VALUES (1,'test-a','test-placeholder','A'),(2,'test-b','test-placeholder','B');
         INSERT INTO tripee.country(id,code,name_ko,name_en) OVERRIDING SYSTEM VALUE VALUES (1,'JP','일본','Japan');
+        INSERT INTO tripee.tag(code,label_ko,label_en) VALUES ('HISTORY','역사','History');
         INSERT INTO tripee.city(id,country_id) OVERRIDING SYSTEM VALUE VALUES (1,1);
         SELECT setval(pg_get_serial_sequence('tripee.city','id'), 1, true);
     """

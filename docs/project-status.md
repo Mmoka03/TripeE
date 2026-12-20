@@ -48,6 +48,6 @@ AI 입력은 등록한 출처와 사람이 제공한 본문을 사용하며 URL 
 
 ## 설계 기준
 
-- DB 구조는 [초기 DDL](../backend/db/schema.sql)에 [버전별 변경](../backend/db/migrations/)을 순서대로 적용해 확인함. [DB 제약조건](backend/db-constraints-v1.md) · [기존 볼륨 갱신](backend/docker-development.md)
+- DB 구조는 [초기 DDL](../backend/db/migrations/V1__initial_schema.sql)에 [버전별 변경](../backend/db/migrations/)을 순서대로 적용해 확인함. [DB 제약조건](backend/db-constraints-v1.md) · [기존 볼륨 갱신](backend/docker-development.md)
 - API를 변경할 때는 [API 정책](backend/api-v1.md)과 [생성기](../tools/api-contract/build.mjs)를 수정하고 `pnpm api:generate`로 [OpenAPI](backend/openapi-v1.json)를 갱신함.
 - 디자인 원본과 자산 출처는 [디자인 자료](design-assets.md)에서 확인함.

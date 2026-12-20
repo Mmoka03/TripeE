@@ -53,7 +53,7 @@ R1~R3은 기존 테이블로 구현할 수 있다. 개별 SQL 호출 감소량�
 
 - **조건부 요청** — [도시 노출 변경·삭제](../../../backend/src/main/java/com/tripee/backend/service/admin/AdminCityService.java#L54), [초안](../../../backend/src/main/java/com/tripee/backend/service/admin/DraftService.java#L186), [안전정보](../../../backend/src/main/java/com/tripee/backend/service/admin/SafetyService.java#L53)의 네 곳에 동일한 If-Match 누락·형식 검사가 있다. 공통 검사는 428과 400을 처리하고 버전 불일치의 412 오류 코드는 각 도메인에서 유지한다. 검증 순서 변경으로 편집권 오류가 다른 응답으로 바뀌지 않도록 한다.
 - **ID 변환** — 관리자 컨트롤러와 서비스에서 양의 정수 형식과 bigint 범위를 반복 검사한다. 값 변환만 공유하고 경로·쿼리·본문별 오류 코드와 JSON Pointer는 호출자가 결정한다. 0이 유효한 편집 버전은 별도로 처리한다.
-- **편집권** — [서비스](../../../backend/src/main/java/com/tripee/backend/service/admin/EditLockService.java#L65)의 응답·갱신 계산과 [저장소](../../../backend/src/main/java/com/tripee/backend/repository/admin/EditLockRepository.java#L59)의 만료 계산에서 300초가 반복된다. 서버에서 한 번 계산한 만료 시각을 저장과 응답에 공유하고 [DB의 5분 제약](../../../backend/db/schema.sql#L292) 및 API의 60초 갱신 주기와 일치하는지 검사한다.
+- **편집권** — [서비스](../../../backend/src/main/java/com/tripee/backend/service/admin/EditLockService.java#L65)의 응답·갱신 계산과 [저장소](../../../backend/src/main/java/com/tripee/backend/repository/admin/EditLockRepository.java#L59)의 만료 계산에서 300초가 반복된다. 서버에서 한 번 계산한 만료 시각을 저장과 응답에 공유하고 [DB의 5분 제약](https://github.com/Mmoka03/TripeE/blob/9c80b7166e986c4ea7e15f7c2207eee5318e1bd0/backend/db/schema.sql#L292) 및 API의 60초 갱신 주기와 일치하는지 검사한다.
 
 ### R5. 추가 측정 후 판단할 조회 경로
 
