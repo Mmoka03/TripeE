@@ -23,7 +23,7 @@ try:
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             break
         time.sleep(1)
-    run(["docker", "run", "--rm", "--network", f"container:{name}",
+    run(["docker", "run", "--rm", "--platform", "linux/amd64", "--network", f"container:{name}",
          "-v", f"{root / 'backend/db/migrations'}:/flyway/sql:ro",
          "-e", "FLYWAY_PASSWORD", "redgate/flyway:12.4.0",
          "-url=jdbc:postgresql://127.0.0.1:5432/tripee", "-user=postgres", "-schemas=tripee",

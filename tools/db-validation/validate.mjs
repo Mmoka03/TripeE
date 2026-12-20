@@ -2,7 +2,9 @@ import { PGlite } from '@electric-sql/pglite';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { checkPhotoRights } from './photo-rights.mjs';
+import { checkFlywayPlatform } from './flyway-platform.mjs';
 
+await checkFlywayPlatform();
 const db = new PGlite();
 // PGlite checks SQL effects. Testcontainers and Compose verify Flyway history.
 const dir = new URL('../../backend/db/migrations/', import.meta.url);

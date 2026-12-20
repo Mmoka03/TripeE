@@ -22,6 +22,7 @@ services:
   flyway:
     profiles: [setup]
     image: redgate/flyway:12.4.0
+    platform: linux/amd64
     depends_on:
       db:
         condition: service_healthy

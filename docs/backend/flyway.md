@@ -4,6 +4,8 @@ A(Windows)와 B(Mac)는 각자 로컬 PostgreSQL을 유지한다. SQL과 검증 
 
 ## B가 처음 받을 때
 
+**Apple Silicon Mac**에서는 Docker Desktop이 Flyway 12.4.0을 `linux/amd64`로 에뮬레이션한다. Compose와 `backend/tools/run-postgres-tests.py`에 이미 지정돼 있으므로 별도 설정 파일이나 전역 `DOCKER_DEFAULT_PLATFORM` 지정은 필요 없다. PostgreSQL은 Mac의 기본 아키텍처로 실행한다.
+
 1. 진행 중인 변경은 개인 브랜치에 보존한다. 이 PR이 병합되면 깨끗한 작업 폴더에서 `git switch develop`, `git pull --ff-only origin develop`을 실행한다. 병합 전 검수는 PR 브랜치와 별도 Compose 프로젝트를 사용한다.
 2. [Docker 설정](docker-development.md)에 따라 `infra/.env`를 준비한다. 기존 볼륨은 프로젝트명과 DB 이름, 관리 계정, 앱 비밀번호를 유지한다. 기본 프로젝트명은 `tripee`이다. 다른 이름으로 사용했다면 같은 터미널에서 `COMPOSE_PROJECT_NAME`을 지정한다.
 3. 새 DB 또는 Flyway 전환을 완료한 DB는 `pnpm db:setup`을 실행한다. 예전 SQL로 만든 DB는 아래 절차로 **한 번만** 전환한다.

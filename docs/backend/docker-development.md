@@ -7,6 +7,7 @@
 ## 시작 전 준비
 
 - Docker Desktop 또는 Docker Engine과 Docker Compose v2가 필요함.
+- Apple Silicon Mac에서는 Flyway 12.4.0에만 `linux/amd64`가 지정돼 있음. `no matching manifest for linux/arm64/v8` 오류가 나면 최신 [Compose 설정](../../infra/compose.yaml)의 `flyway.platform`이 적용됐는지 확인함. 기존 PostgreSQL 볼륨은 그대로 유지함.
 - Compose 설정과 PostgreSQL 환경 파일은 `infra/`에 모아 둠. 기존에 루트 `.env`를 사용했다면 PostgreSQL 설정값을 `infra/.env`로 옮겨 기존 접속 정보를 유지함.
 - 기본 Compose 프로젝트명은 기존과 같은 `tripee`임. 예전에 다른 프로젝트명으로 DB를 시작했다면 같은 이름을 `-p`로 지정해 기존 볼륨에 연결함.
 - `.env`는 Git에 올리지 않음.
