@@ -559,13 +559,74 @@ add(
     visibility,
     nameKo: nullable(nonblank(150)),
     nameEn: nullable(nonblank(150)),
+    coordinates: {
+      ...editable.coordinates,
+      description: 'From the same revision as the displayed city names.',
+    },
     publishedRevisionId: nullable(ref('Id')),
     draftRevisionId: nullable(ref('Id')),
     draftEditVersion: nullable(ref('EditVersion')),
     publishedSafetyRevisionId: nullable(ref('Id')),
   }),
 );
-add('CityCreate', obj({ countryId: ref('Id'), ...editable }));
+const cityInput = { countryId: ref('Id'), ...editable };
+add('CityDuplicateQuery', obj(cityInput));
+add('CityDuplicateCandidate', {
+  ...obj({
+    id: ref('Id'),
+    nameKo: editable.nameKo,
+    nameEn: editable.nameEn,
+    visibility,
+    coordinates: editable.coordinates,
+    nameMatch: bool,
+    coordinateMatch: bool,
+  }),
+  description: 'Both flags and the displayed fields belong to a single matching revision.',
+  anyOf: [
+    { properties: { nameMatch: { const: true } } },
+    { properties: { coordinateMatch: { const: true } } },
+  ],
+  allOf: [
+    {
+      if: { properties: { coordinateMatch: { const: true } } },
+      then: { properties: { coordinates: ref('Coordinates') } },
+    },
+    {
+      if: { properties: { nameMatch: { const: true } } },
+      then: {
+        anyOf: [
+          { properties: { nameKo: { type: 'string' } } },
+          { properties: { nameEn: { type: 'string' } } },
+        ],
+      },
+    },
+  ],
+});
+add(
+  'CityCreate',
+  obj(
+    {
+      ...cityInput,
+      confirmedCityIds: arr(ref('Id'), {
+        uniqueItems: true,
+        description: 'IDs of all candidates explicitly confirmed as separate cities.',
+      }),
+    },
+    ['confirmedCityIds'],
+  ),
+);
+add('CityCreateConflict', {
+  allOf: [
+    ref('Problem'),
+    {
+      type: 'object',
+      properties: {
+        status: { const: 409 },
+        code: en('CITY_DUPLICATE', 'CITY_COORDINATES_REQUIRED', 'CITY_CONFIRM_REQUIRED'),
+      },
+    },
+  ],
+});
 add('CityCreated', obj({ city: ref('CityAdmin'), draftRevisionId: ref('Id') }));
 add(
   'LockView',
@@ -706,6 +767,7 @@ add(
 );
 for (const [name, item] of [
   ['CityList', 'CitySummary'],
+  ['CityDuplicateList', 'CityDuplicateCandidate'],
   ['CountryList', 'Country'],
   ['TagList', 'Tag'],
   ['PhotoAssetList', 'PhotoAsset'],
@@ -962,16 +1024,28 @@ op('/admin/cities', 'get', 'listAdminCities', '관리자 도시 목록', {
   ],
   description: 'Sort id DESC. Cursor filter-bound. No draft body or lease token returned.',
 });
-op('/admin/cities', 'post', 'createCity', '도시와 최초 초안 생성', {
+op('/admin/cities/duplicates', 'post', 'findCityDuplicates', '같은 국가의 중복 도시 후보 조회', {
+  auth: true,
+  request: 'CityDuplicateQuery',
+  output: 'CityDuplicateList',
+  errors: [422],
+  description:
+    'Read-only check against current drafts and publications in the same country. Compare nonempty names across languages after NFKC normalization, lowercasing and whitespace removal. Compare coordinates rounded to six decimal places (HALF_UP). Return one revision per city, preferring both matches, then name, then coordinates. Never combine flags across revisions. This check does not reserve a city or grant an edit lease.',
+});
+const createCity = op('/admin/cities', 'post', 'createCity', '도시와 최초 초안 생성', {
   auth: true,
   status: 201,
   request: 'CityCreate',
   output: 'CityCreated',
   location: true,
-  errors: [422],
+  errors: [409, 422],
   description:
-    'Atomically create HIDDEN city and initial draft; no automatic edit lease. Returns Location for /admin/cities/{id}. Client then acquires a lease. Creates no public content.',
+    'Lock the country row FOR UPDATE and recheck current drafts and publications. Reject matching name and coordinates in the same revision (CITY_DUPLICATE) or a matching name without input coordinates (CITY_COORDINATES_REQUIRED). Otherwise confirmedCityIds must match the current candidate ID set, including when candidates disappear (CITY_CONFIRM_REQUIRED). Omission means an empty set. Reject malformed or repeated IDs with 400 MALFORMED_REQUEST. Atomically create a HIDDEN city and its initial draft. Returns Location for /admin/cities/{id}. Acquire an edit lease separately.',
 });
+createCity.responses[409] = {
+  description: 'City creation blocked by a duplicate or a missing or stale confirmation.',
+  content: { 'application/problem+json': { schema: ref('CityCreateConflict') } },
+};
 op('/admin/cities/{cityId}', 'get', 'getAdminCity', '도시 관리 상태', {
   auth: true,
   output: 'CityAdmin',
@@ -1135,25 +1209,27 @@ op('/admin/cities/{cityId}/safety', 'put', 'publishSafety', '안전정보 독립
   description:
     'Replaces current safety representation with a new immutable version after review. If-Match requires newest safety GET. Valid session+CSRF always; NO general edit lease requirement. On stale ETag 412, preserve client input and review again. Does not change visibility or general draft.',
 });
-add(
-  'SafetySourceChecks',
-  obj({
-    items: arr(
-      obj({
-        sourceDocumentId: ref('Id'),
-        title: nonblank(500),
-        url,
-        outcome: en('FAILED', 'CHANGED', 'DUE'),
-        checkedAt: instant,
-        cityId: nullable(ref('Id')),
-        countryCode: nullable(en('JP')),
-      }),
-    ),
+add('SafetySourceCheck', {
+  ...obj({
+    sourceDocumentId: ref('Id'),
+    title: nonblank(500),
+    url,
+    outcome: en('FAILED', 'CHANGED', 'DUE'),
+    checkedAt: instant,
+    cityId: nullable(ref('Id')),
+    cityName: nullable(nonblank(150)),
+    countryCode: nullable(en('JP')),
   }),
-);
+  if: { properties: { cityId: { type: 'null' } } },
+  then: { properties: { cityName: { type: 'null' }, countryCode: { const: 'JP' } } },
+  else: { properties: { cityName: { type: 'string' }, countryCode: { type: 'null' } } },
+});
+add('SafetySourceChecks', obj({ items: arr(ref('SafetySourceCheck')) }));
 op('/admin/safety-source-checks', 'get', 'listSafetySourceChecks', '안전 원문 재검토 목록', {
   auth: true,
   output: 'SafetySourceChecks',
+  description:
+    'City checks include a display name from the publication or draft, falling back to 이름 미등록. National checks have null cityId and cityName.',
 });
 op('/admin/countries/JP/safety', 'get', 'getJapanSafety', '일본 전국 공지 조회', {
   auth: true,

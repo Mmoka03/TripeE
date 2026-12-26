@@ -3,6 +3,8 @@ package com.tripee.backend.service.admin;
 import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.model.admin.CityId;
 import com.tripee.backend.model.admin.CityModels.City;
+import com.tripee.backend.model.admin.CityModels.Coordinates;
+import com.tripee.backend.model.admin.CityModels.Duplicate;
 import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.AdminCityRepository;
 import jakarta.servlet.http.HttpSession;
@@ -11,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.context.annotation.Profile;
@@ -60,10 +63,33 @@ public class AdminCityService {
     });
   }
 
+  @Transactional(readOnly = true)
+  public Duplicates duplicates(JsonNode input) {
+    return new Duplicates(candidates(parseCreation(input, false), false));
+  }
+
   @Transactional
   public Created create(JsonNode input, long actorId) {
+    Creation request = parseCreation(input, true);
+    // 국가 행을 먼저 잠그고 다음 SELECT에서 앞선 생성 트랜잭션의 커밋 결과까지 확인함.
+    var matches = candidates(request, true);
+    CityDuplicates.requireConfirmation(matches, request.coordinates(), request.confirmedCityIds());
+    var created = cities.create(request.countryId(), actorId, request.nameKo(), request.nameEn(), request.tagline(),
+        request.coordinates() == null ? null : request.coordinates().latitude(),
+        request.coordinates() == null ? null : request.coordinates().longitude());
+    return new Created(cities.find(created.cityId()), Long.toString(created.draftRevisionId()));
+  }
+
+  private List<Duplicate> candidates(Creation request, boolean forUpdate) {
+    cities.requireCountry(request.countryId(), forUpdate);
+    return CityDuplicates.match(cities.currentRevisions(request.countryId()),
+        request.nameKo(), request.nameEn(), request.coordinates());
+  }
+
+  private static Creation parseCreation(JsonNode input, boolean allowConfirmation) {
     var fields = Set.of("countryId", "nameKo", "nameEn", "coordinates", "tagline");
-    if (!input.isObject() || input.size() != fields.size()
+    boolean confirmed = allowConfirmation && input.has("confirmedCityIds");
+    if (!input.isObject() || input.size() != fields.size() + (confirmed ? 1 : 0)
         || fields.stream().anyMatch(field -> !input.has(field))
         || !input.get("countryId").isString()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "도시 입력을 확인해 주세요.");
@@ -96,9 +122,20 @@ public class AdminCityService {
             ? "/coordinates/latitude" : "/coordinates/longitude", "좌표 범위를 확인해 주세요.");
       }
     }
-    var created = cities.create(countryId, actorId, nameKo, nameEn, tagline, latitude, longitude);
-    City city = findById(created.cityId()).value();
-    return new Created(city, Long.toString(created.draftRevisionId()));
+    Set<String> confirmedIds = new HashSet<>();
+    if (confirmed) {
+      JsonNode ids = input.get("confirmedCityIds");
+      if (!ids.isArray()) throw invalidConfirmation();
+      for (JsonNode id : ids) {
+        if (!id.isString() || !confirmedIds.add(id.asString())) throw invalidConfirmation();
+        CityId.parse(id.asString());
+      }
+    }
+    return new Creation(countryId, nameKo, nameEn, tagline, Coordinates.stored(latitude, longitude), confirmedIds);
+  }
+
+  private static ApiException invalidConfirmation() {
+    return new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "확인한 도시 ID 목록을 확인해 주세요.");
   }
 
   private static String optionalText(JsonNode value, int maxLength, String path) {
@@ -167,4 +204,7 @@ public class AdminCityService {
   public record Page(List<City> items, String nextCursor) {}
   public record Cursor(long before, String query, String visibility) {}
   public record Created(City city, String draftRevisionId) {}
+  public record Duplicates(List<Duplicate> items) {}
+  private record Creation(long countryId, String nameKo, String nameEn, String tagline,
+                          Coordinates coordinates, Set<String> confirmedCityIds) {}
 }

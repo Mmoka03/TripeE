@@ -33,6 +33,34 @@ const photoMessages = {
 const photoPath = (cityId, id) =>
   '/cities/' + encodeURIComponent(cityId) + '/photo-assets/' + encodeURIComponent(id);
 
+function validId(value) {
+  return (
+    typeof value === 'string' &&
+    /^[1-9]\d{0,18}$/.test(value) &&
+    BigInt(value) <= 9223372036854775807n
+  );
+}
+
+function validCountry(country) {
+  return (
+    validId(country?.id) &&
+    typeof country.code === 'string' &&
+    /^[A-Z]{2}$/.test(country.code) &&
+    typeof country.nameKo === 'string' &&
+    country.nameKo.trim() !== '' &&
+    typeof country.nameEn === 'string' &&
+    country.nameEn.trim() !== ''
+  );
+}
+
+function invalidResponse() {
+  return new AdminApiError(
+    502,
+    'INVALID_RESPONSE',
+    '서버 응답을 확인하지 못했어요. 다시 시도해주세요.',
+  );
+}
+
 function photoBody(metadata, file) {
   const body = new FormData();
   if (file) body.set('file', file);
@@ -109,13 +137,8 @@ export function createAdminApi(fetchImpl = globalThis.fetch) {
       );
     }
     if (response.status === 204) return null;
-    if (!response.headers.get('content-type')?.includes('application/json')) {
-      throw new AdminApiError(
-        502,
-        'INVALID_RESPONSE',
-        '서버 응답을 확인하지 못했어요. 다시 시도해주세요.',
-      );
-    }
+    if (!response.headers.get('content-type')?.includes('application/json'))
+      throw invalidResponse();
     try {
       const data = await response.json();
       if (!versioned) return data;
@@ -124,15 +147,14 @@ export function createAdminApi(fetchImpl = globalThis.fetch) {
       return { data, etag };
     } catch (error) {
       if (signal?.aborted || error.name === 'AbortError') throw error;
-      throw new AdminApiError(
-        502,
-        'INVALID_RESPONSE',
-        '서버 응답을 확인하지 못했어요. 다시 시도해주세요.',
-      );
+      throw invalidResponse();
     }
   }
 
   return {
+    resetCsrf() {
+      csrf = null;
+    },
     session: (signal) => request('/session', { signal }),
     async login(loginId, password, signal) {
       const session = await request('/session', {
@@ -150,6 +172,47 @@ export function createAdminApi(fetchImpl = globalThis.fetch) {
     },
     activity: (event, signal) =>
       request('/session/activity', { method: 'POST', body: { event }, signal }),
+    async countries(signal) {
+      const data = await request('/countries', { signal });
+      if (!Array.isArray(data?.items) || !data.items.every(validCountry)) throw invalidResponse();
+      return data;
+    },
+    async cityDuplicates(body, signal) {
+      const data = await request('/cities/duplicates', { method: 'POST', body, signal });
+      if (!Array.isArray(data?.items)) throw invalidResponse();
+      const ids = new Set();
+      for (const item of data.items) {
+        if (
+          !validId(item?.id) ||
+          ids.has(item.id) ||
+          !['PUBLIC', 'HIDDEN', 'PREPARING'].includes(item.visibility) ||
+          ![item.nameKo, item.nameEn].every((name) => name === null || typeof name === 'string') ||
+          typeof item.nameMatch !== 'boolean' ||
+          typeof item.coordinateMatch !== 'boolean' ||
+          !(item.nameMatch || item.coordinateMatch) ||
+          (item.coordinateMatch && (!body.coordinates || !item.coordinates)) ||
+          (item.coordinates !== null &&
+            (!Number.isFinite(item.coordinates?.latitude) ||
+              !Number.isFinite(item.coordinates?.longitude)))
+        )
+          throw invalidResponse();
+        ids.add(item.id);
+      }
+      return data.items;
+    },
+    async createCity(body, signal) {
+      const data = await request('/cities', { method: 'POST', body, signal });
+      const city = data?.city;
+      if (
+        !validId(city?.id) ||
+        !validCountry(city.country) ||
+        city.country.id !== body.countryId ||
+        !validId(data.draftRevisionId) ||
+        city.draftRevisionId !== data.draftRevisionId
+      )
+        throw invalidResponse();
+      return data;
+    },
     cities({ q = '', visibility = '', cursor, signal } = {}) {
       const query = new URLSearchParams({ limit: '20' });
       if (q.trim()) query.set('q', q.trim());

@@ -17,6 +17,12 @@ const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
 ajv.addSchema({ ...spec, $id: 'urn:tripee:integration' });
 const seen = new Set();
+const missingItems = new Set(['도시 중복 후보', '도시 안전 점검', '국가 안전 점검']);
+const missingCityConflicts = new Set([
+  'CITY_DUPLICATE',
+  'CITY_COORDINATES_REQUIRED',
+  'CITY_CONFIRM_REQUIRED',
+]);
 const missingSafetyConflicts = new Set([
   'put /admin/cities/{cityId}/draft',
   'post /admin/cities/{cityId}/draft/publications',
@@ -24,15 +30,20 @@ const missingSafetyConflicts = new Set([
 ]);
 const failures = [];
 const escape = (value) => value.replaceAll('~', '~0').replaceAll('/', '~1');
-for (const response of responses) {
-  const path = Object.keys(spec.paths).find((candidate) => {
+function resolvePath(path) {
+  // /admin/cities/duplicates 같은 고정 경로가 /admin/cities/{cityId}보다 우선함.
+  if (Object.hasOwn(spec.paths, path)) return path;
+  const actual = path.split('/');
+  return Object.keys(spec.paths).find((candidate) => {
     const parts = candidate.split('/');
-    const actual = response.path.split('/');
     return (
       parts.length === actual.length &&
       parts.every((p, i) => /^\{[^}]+\}$/.test(p) || p === actual[i])
     );
   });
+}
+for (const response of responses) {
+  const path = resolvePath(response.path);
   const label = `${response.method.toUpperCase()} ${response.path} ${response.status}`;
   try {
     assert.ok(path, '명세에 없는 경로');
@@ -61,12 +72,27 @@ for (const response of responses) {
     if (response.status === 409 && response.body?.code === 'SAFETY_CHANGED') {
       missingSafetyConflicts.delete(`${response.method} ${path}`);
     }
+    if (response.method === 'post' && path === '/admin/cities' && response.status === 409) {
+      missingCityConflicts.delete(response.body.code);
+    }
+    if (path === '/admin/cities/duplicates' && response.status === 200) {
+      const ids = response.body.items.map((candidate) => candidate.id);
+      assert.equal(new Set(ids).size, ids.length, '도시별 중복 후보는 한 건만 반환해야 함');
+      if (ids.length) missingItems.delete('도시 중복 후보');
+    }
+    if (path === '/admin/safety-source-checks' && response.status === 200) {
+      for (const item of response.body.items) {
+        missingItems.delete(item.cityId === null ? '국가 안전 점검' : '도시 안전 점검');
+      }
+    }
     seen.add(`${response.method} ${path} ${response.status}`);
   } catch (error) {
     failures.push(`${label}: ${error.message}`);
   }
 }
 for (const route of missingSafetyConflicts) failures.push(`SAFETY_CHANGED 검증 누락: ${route}`);
+for (const code of missingCityConflicts) failures.push(`도시 생성 충돌 검증 누락: ${code}`);
+for (const item of missingItems) failures.push(`응답 항목 검증 누락: ${item}`);
 for (const required of [
   'get /cities 200',
   'get /tags 200',

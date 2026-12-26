@@ -123,27 +123,69 @@ PUBLIC은 사진·태그·경험(최대 3개)·방문 시기·접근·현지 이
 
 ### 도시·잠금·초안
 
-| Method | 경로                                           | 성공 | 조건                                                              |
-| ------ | ---------------------------------------------- | ---- | ----------------------------------------------------------------- |
-| GET    | `/admin/cities`                                | 200  | 목록, 커서·검색·상태 필터                                         |
-| POST   | `/admin/cities`                                | 201  | HIDDEN 도시+초안 생성; countryId 필수, 나머지 기본 내용 null 가능 |
-| GET    | `/admin/cities/{cityId}`                       | 200  | 관리 상태와 ETag, 초안 본문 없음                                  |
-| PATCH  | `/admin/cities/{cityId}`                       | 200  | HIDDEN/PREPARING만; 편집권+If-Match                               |
-| DELETE | `/admin/cities/{cityId}`                       | 204  | 편집권+If-Match; 이력과 삭제를 함께 처리                          |
-| GET    | `/admin/cities/{cityId}/edit-lock`             | 200  | 소유자·만료 시각 조회, 토큰 비공개                                |
-| POST   | `/admin/cities/{cityId}/edit-lock`             | 201  | editorInstanceId로 새 편집권 획득                                 |
-| POST   | `/admin/cities/{cityId}/edit-lock/heartbeats`  | 200  | 토큰으로 1분 간격 생존 확인                                       |
-| POST   | `/admin/cities/{cityId}/edit-lock/resumptions` | 200  | 본인 편집 재개; 확인한 편집 창 ID와 새 편집 창 ID 필요            |
-| DELETE | `/admin/cities/{cityId}/edit-lock`             | 204  | 본인 편집권 반납                                                  |
-| POST   | `/admin/cities/{cityId}/draft`                 | 201  | 편집권 필요; 공개본을 복사해 초안 생성                            |
-| GET    | `/admin/cities/{cityId}/draft`                 | 200  | 본인 편집권 필요; 다른 관리자는 초안 진입 불가                    |
-| PUT    | `/admin/cities/{cityId}/draft`                 | 200  | 편집권+If-Match; 전체 초안 저장                                   |
-| DELETE | `/admin/cities/{cityId}/draft`                 | 204  | 편집권+If-Match; 초안 폐기, 공개본 유지                           |
-| POST   | `/admin/cities/{cityId}/draft/preview`         | 200  | expectedRevisionId/editVersion 확인, 게시 준비 상태 반환          |
-| POST   | `/admin/cities/{cityId}/draft/publications`    | 201  | 게시 요건 재검사, 전체 게시, 편집권 반납                          |
-| POST   | `/admin/cities/{cityId}/draft/safety-reviews`  | 200  | 최신 안전정보와 수정 내용을 재검토하여 초안에 저장                |
+| Method | 경로                                           | 성공 | 조건                                                     |
+| ------ | ---------------------------------------------- | ---- | -------------------------------------------------------- |
+| GET    | `/admin/cities`                                | 200  | 목록, 커서·검색·상태 필터                                |
+| POST   | `/admin/cities/duplicates`                     | 200  | 같은 국가의 중복 후보 조회. 도시와 초안을 저장하지 않음  |
+| POST   | `/admin/cities`                                | 201  | 중복 후보를 재검사한 뒤 HIDDEN 도시와 최초 초안 생성     |
+| GET    | `/admin/cities/{cityId}`                       | 200  | 관리 상태와 ETag, 초안 본문 없음                         |
+| PATCH  | `/admin/cities/{cityId}`                       | 200  | HIDDEN/PREPARING만; 편집권+If-Match                      |
+| DELETE | `/admin/cities/{cityId}`                       | 204  | 편집권+If-Match; 이력과 삭제를 함께 처리                 |
+| GET    | `/admin/cities/{cityId}/edit-lock`             | 200  | 소유자·만료 시각 조회, 토큰 비공개                       |
+| POST   | `/admin/cities/{cityId}/edit-lock`             | 201  | editorInstanceId로 새 편집권 획득                        |
+| POST   | `/admin/cities/{cityId}/edit-lock/heartbeats`  | 200  | 토큰으로 1분 간격 생존 확인                              |
+| POST   | `/admin/cities/{cityId}/edit-lock/resumptions` | 200  | 본인 편집 재개; 확인한 편집 창 ID와 새 편집 창 ID 필요   |
+| DELETE | `/admin/cities/{cityId}/edit-lock`             | 204  | 본인 편집권 반납                                         |
+| POST   | `/admin/cities/{cityId}/draft`                 | 201  | 편집권 필요; 공개본을 복사해 초안 생성                   |
+| GET    | `/admin/cities/{cityId}/draft`                 | 200  | 본인 편집권 필요; 다른 관리자는 초안 진입 불가           |
+| PUT    | `/admin/cities/{cityId}/draft`                 | 200  | 편집권+If-Match; 전체 초안 저장                          |
+| DELETE | `/admin/cities/{cityId}/draft`                 | 204  | 편집권+If-Match; 초안 폐기, 공개본 유지                  |
+| POST   | `/admin/cities/{cityId}/draft/preview`         | 200  | expectedRevisionId/editVersion 확인, 게시 준비 상태 반환 |
+| POST   | `/admin/cities/{cityId}/draft/publications`    | 201  | 게시 요건 재검사, 전체 게시, 편집권 반납                 |
+| POST   | `/admin/cities/{cityId}/draft/safety-reviews`  | 200  | 최신 안전정보와 수정 내용을 재검토하여 초안에 저장       |
 
-POST 도시 생성은 DB 트랜잭션으로 초안까지 생성한다. 편집 잠금은 별도로 획득하므로 생성 응답만으로 수정 권한이 생기지 않는다. 기존 초안이 있을 때 POST draft는 409 DRAFT_ALREADY_EXISTS를 반환하며 GET으로 이어서 편집한다.
+관리자 도시 목록의 각 항목, 상세와 생성 응답의 도시 객체에는 `coordinates` 키가 항상 있다. 표시 이름과 같은 버전의 위도·경도 객체를 반환하며 좌표가 없으면 null이다. 게시본이 있으면 게시본을, 없으면 현재 초안을 표시한다.
+
+#### 도시 중복 확인과 생성
+
+두 POST 모두 관리자 세션과 `X-CSRF-TOKEN`이 필요하다. 요청에 `countryId`(문자열 ID), `nameKo`, `nameEn`, `coordinates`, `tagline` 다섯 키를 모두 보낸다. 국가 외에는 값이 없으면 null을 보낸다. 좌표는 위도와 경도를 모두 숫자로 보내거나 객체 전체를 null로 보낸다.
+
+`POST /admin/cities/duplicates`는 같은 국가에서 현재 초안과 게시본의 이름 또는 좌표가 일치하는 후보를 조회한다. 후보가 없으면 `{"items":[]}`를 반환한다. 각 후보는 아래 일곱 키를 모두 포함한다. 이름과 좌표는 null일 수 있다.
+
+한글명과 영문명은 유니코드 NFKC 정규화, 소문자 변환, 공백 제거를 거쳐 언어 구분 없이 대조한다. 빈 이름은 제외한다. 좌표는 저장할 때와 같이 소수점 여섯 자리로 반올림해 비교한다.
+
+도시별로 이름·좌표 모두 일치, 이름만 일치, 좌표만 일치 순으로 실제 버전 한 건을 반환한다. 예를 들어 게시본은 이름만 같고 초안은 좌표만 같다면 게시본을 반환한다. 두 버전의 일치 여부를 합치면 별도 도시로 확인할 수 있는 후보가 중복으로 잘못 차단된다.
+
+```json
+{
+  "items": [
+    {
+      "id": "101",
+      "nameKo": "교토",
+      "nameEn": null,
+      "visibility": "HIDDEN",
+      "coordinates": null,
+      "nameMatch": true,
+      "coordinateMatch": false
+    }
+  ]
+}
+```
+
+생성 요청에만 별도 도시로 확인한 후보 ID를 `"confirmedCityIds": ["101"]`처럼 문자열 배열로 추가할 수 있다. 생략과 빈 배열은 같다. ID 중복 또는 형식 오류는 400 `MALFORMED_REQUEST`다.
+
+조회 시 도시를 예약하지 않는다. 서버는 도시 생성 시 국가 행을 `FOR UPDATE`로 잠그고 후보를 다시 조회한다. 확인한 후보가 사라져도 ID 집합이 달라지므로 재확인이 필요하다. 아래 순서로 판단하며 충돌 시 도시와 초안을 만들지 않는다. 이 검사는 도시 생성에만 적용한다.
+
+| 조건                                                                        | 생성 결과                                                             |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 같은 버전에서 이름과 좌표가 모두 일치                                       | 확인 ID를 보내도 409 `CITY_DUPLICATE`                                 |
+| 동명 후보가 있고 새 도시의 좌표가 없음                                      | 409 `CITY_COORDINATES_REQUIRED`                                       |
+| 그 밖의 동명 또는 동일 좌표 후보와 확인한 ID 집합이 다름                    | 409 `CITY_CONFIRM_REQUIRED`. 후보를 다시 조회하고 관리자에게 확인받음 |
+| 후보가 없고 확인 ID도 없거나, 별도 도시로 확인한 ID 집합이 현재 후보와 일치 | 201 `{city, draftRevisionId}`와 `Location` 반환                       |
+
+도시와 최초 초안은 한 트랜잭션에서 생성한다. 생성 후에는 `city.id`로 편집권을 별도 획득하고 `GET /admin/cities/{cityId}/draft`로 초안과 ETag를 읽는다. 기존 초안에 POST draft를 반복하면 409 `DRAFT_ALREADY_EXISTS`를 반환한다.
+
+#### 편집권과 초안
 
 편집 토큰은 X-Edit-Lock-Token 헤더로 전송하고 URL에 넣지 않는다. 만료 기준은 서버 시각이며 응답의 serverTime/expiresAt은 화면 안내에만 사용한다. 다른 관리자의 잠금을 가져오는 API는 없다.
 
@@ -156,6 +198,7 @@ POST 도시 생성은 DB 트랜잭션으로 초안까지 생성한다. 편집 �
 | Method     | 경로                                                  | 역할                                                           |
 | ---------- | ----------------------------------------------------- | -------------------------------------------------------------- |
 | GET        | `/admin/cities/{cityId}/safety`                       | 현재 공개 안전정보와 ETag. 아직 없으면 revisionId:null         |
+| GET        | `/admin/safety-source-checks`                         | 안전 원문 점검 후 재검토가 필요한 도시·국가 목록               |
 | PUT        | `/admin/cities/{cityId}/safety`                       | If-Match로 검증하고 새 안전 버전 독립 게시. 일반 편집권 불필요 |
 | GET        | `/admin/cities/{cityId}/photo-assets`                 | 본인 편집권으로 도시 소유 사진 목록                            |
 | POST       | `/admin/cities/{cityId}/photo-assets`                 | multipart 사진 업로드 및 출처·권리 메타데이터 등록             |
@@ -165,6 +208,8 @@ POST 도시 생성은 DB 트랜잭션으로 초안까지 생성한다. 편집 �
 | GET        | `/admin/cities/{cityId}/revisions/{revisionId}`       | 게시된 과거 일반 버전과 당시 안전정보 조회                     |
 | GET        | `/admin/audit-events?cityRefId=1`                     | 삭제된 도시 포함 감사 이력 목록                                |
 | GET        | `/admin/audit-events/{eventId}`                       | 독립된 이력 스냅샷 조회                                        |
+
+안전 점검 대기열의 각 항목에는 `cityId`, `cityName`, `countryCode`가 모두 있다. 도시 점검은 도시 ID와 표시 이름을 반환하고 국가 코드는 null이다. 게시본, 초안 순으로 한글명 또는 영문명을 찾고 둘 다 없으면 `이름 미등록`을 표시한다. 일본 전국 점검은 `countryCode`가 `JP`이고 도시 ID와 이름은 모두 null이다.
 
 도시 삭제 후에도 `/admin/audit-events`와 보존 중인 사진 증빙의 목록·파일·폐기 보류 경로를 사용할 수 있다. 나머지 도시 하위 경로는 404를 반환한다. 일반 이력에는 게시 당시 안전정보, 독립 안전 게시 이력에는 해당 변경 시점 안전정보가 나타난다. 복원/과거 포인터 되돌리기 API는 없다.
 
@@ -309,6 +354,9 @@ about:blank 사용 시 title은 HTTP 상태의 일반 명칭이다. 사용자 �
 | 401       | AUTH_REQUIRED / SESSION_EXPIRED / INVALID_CREDENTIALS    | 로그인. 입력은 화면에 유지                   |
 | 403       | FORBIDDEN / CSRF_INVALID                                 | 권한 확인 또는 CSRF 재발급                   |
 | 404       | CITY_NOT_FOUND / DRAFT_NOT_FOUND / RESOURCE_NOT_FOUND    | 존재 여부 확인. 공개 HIDDEN은 존재 정보 숨김 |
+| 409       | CITY_DUPLICATE                                           | 이름과 좌표가 같은 기존 도시 확인            |
+| 409       | CITY_COORDINATES_REQUIRED                                | 동명 도시를 구분할 새 도시 좌표 입력         |
+| 409       | CITY_CONFIRM_REQUIRED                                    | 현재 중복 후보를 다시 조회하고 확인          |
 | 409       | EDIT_LOCK_HELD / EDIT_LOCK_EXPIRED / EDIT_LOCK_NOT_OWNED | 재획득 또는 편집 중 안내                     |
 | 409       | DRAFT_ALREADY_EXISTS / DRAFT_VERSION_MISMATCH            | 최신 초안 조회, 입력 자동 덮어쓰기 금지      |
 | 409       | SAFETY_CHANGED / SAFETY_DRAFT_CANNOT_BE_DROPPED          | 안전정보 재검토                              |

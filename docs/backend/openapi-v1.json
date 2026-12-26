@@ -1133,7 +1133,7 @@
       "post": {
         "operationId": "createCity",
         "summary": "도시와 최초 초안 생성",
-        "description": "Atomically create HIDDEN city and initial draft; no automatic edit lease. Returns Location for /admin/cities/{id}. Client then acquires a lease. Creates no public content.",
+        "description": "Lock the country row FOR UPDATE and recheck current drafts and publications. Reject matching name and coordinates in the same revision (CITY_DUPLICATE) or a matching name without input coordinates (CITY_COORDINATES_REQUIRED). Otherwise confirmedCityIds must match the current candidate ID set, including when candidates disappear (CITY_CONFIRM_REQUIRED). Omission means an empty set. Reject malformed or repeated IDs with 400 MALFORMED_REQUEST. Atomically create a HIDDEN city and its initial draft. Returns Location for /admin/cities/{id}. Acquire an edit lease separately.",
         "tags": [
           "Admin"
         ],
@@ -1169,6 +1169,134 @@
                   "type": "string"
                 },
                 "description": "Created resource URI."
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or CSRF failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "City creation blocked by a duplicate or a missing or stale confirmation.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CityCreateConflict"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed; violations identify invalid fields using JSON Pointer paths.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CityCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/cities/duplicates": {
+      "post": {
+        "operationId": "findCityDuplicates",
+        "summary": "같은 국가의 중복 도시 후보 조회",
+        "description": "Read-only check against current drafts and publications in the same country. Compare nonempty names across languages after NFKC normalization, lowercasing and whitespace removal. Compare coordinates rounded to six decimal places (HALF_UP). Return one revision per city, preferring both matches, then name, then coordinates. Never combine flags across revisions. This check does not reserve a city or grant an edit lease.",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-TOKEN",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token obtained from /admin/csrf; mandatory for every state-changing admin request."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CityDuplicateList"
+                }
               }
             }
           },
@@ -1248,7 +1376,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CityCreate"
+                "$ref": "#/components/schemas/CityDuplicateQuery"
               }
             }
           }
@@ -3611,7 +3739,7 @@
       "get": {
         "operationId": "listSafetySourceChecks",
         "summary": "안전 원문 재검토 목록",
-        "description": "",
+        "description": "City checks include a display name from the publication or draft, falling back to 이름 미등록. National checks have null cityId and cityName.",
         "tags": [
           "Admin"
         ],
@@ -9826,6 +9954,17 @@
               }
             ]
           },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinates"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the same revision as the displayed city names."
+          },
           "publishedRevisionId": {
             "anyOf": [
               {
@@ -9873,6 +10012,7 @@
           "visibility",
           "nameKo",
           "nameEn",
+          "coordinates",
           "publishedRevisionId",
           "draftRevisionId",
           "draftEditVersion",
@@ -9880,7 +10020,7 @@
         ],
         "additionalProperties": false
       },
-      "CityCreate": {
+      "CityDuplicateQuery": {
         "type": "object",
         "properties": {
           "countryId": {
@@ -9944,6 +10084,232 @@
           "tagline"
         ],
         "additionalProperties": false
+      },
+      "CityDuplicateCandidate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "nameKo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nameEn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "HIDDEN",
+              "PREPARING",
+              "PUBLIC"
+            ]
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nameMatch": {
+            "type": "boolean"
+          },
+          "coordinateMatch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "nameKo",
+          "nameEn",
+          "visibility",
+          "coordinates",
+          "nameMatch",
+          "coordinateMatch"
+        ],
+        "additionalProperties": false,
+        "description": "Both flags and the displayed fields belong to a single matching revision.",
+        "anyOf": [
+          {
+            "properties": {
+              "nameMatch": {
+                "const": true
+              }
+            }
+          },
+          {
+            "properties": {
+              "coordinateMatch": {
+                "const": true
+              }
+            }
+          }
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "coordinateMatch": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "coordinates": {
+                  "$ref": "#/components/schemas/Coordinates"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "nameMatch": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "nameKo": {
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "nameEn": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "CityCreate": {
+        "type": "object",
+        "properties": {
+          "countryId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "nameKo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nameEn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tagline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmedCityIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "uniqueItems": true,
+            "description": "IDs of all candidates explicitly confirmed as separate cities."
+          }
+        },
+        "required": [
+          "countryId",
+          "nameKo",
+          "nameEn",
+          "coordinates",
+          "tagline"
+        ],
+        "additionalProperties": false
+      },
+      "CityCreateConflict": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Problem"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": 409
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "CITY_DUPLICATE",
+                  "CITY_COORDINATES_REQUIRED",
+                  "CITY_CONFIRM_REQUIRED"
+                ]
+              }
+            }
+          }
+        ]
       },
       "CityCreated": {
         "type": "object",
@@ -10519,6 +10885,21 @@
         ],
         "additionalProperties": false
       },
+      "CityDuplicateList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CityDuplicateCandidate"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
       "CountryList": {
         "type": "object",
         "properties": {
@@ -10672,76 +11053,120 @@
         ],
         "additionalProperties": false
       },
+      "SafetySourceCheck": {
+        "type": "object",
+        "properties": {
+          "sourceDocumentId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 4096,
+            "format": "uri",
+            "pattern": "^https?://\\S+$"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "FAILED",
+              "CHANGED",
+              "DUE"
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "cityId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cityName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "countryCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "JP"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sourceDocumentId",
+          "title",
+          "url",
+          "outcome",
+          "checkedAt",
+          "cityId",
+          "cityName",
+          "countryCode"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "cityId": {
+              "type": "null"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "cityName": {
+              "type": "null"
+            },
+            "countryCode": {
+              "const": "JP"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "cityName": {
+              "type": "string"
+            },
+            "countryCode": {
+              "type": "null"
+            }
+          }
+        }
+      },
       "SafetySourceChecks": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "sourceDocumentId": {
-                  "$ref": "#/components/schemas/Id"
-                },
-                "title": {
-                  "type": "string",
-                  "maxLength": 500,
-                  "minLength": 1,
-                  "pattern": "\\S"
-                },
-                "url": {
-                  "type": "string",
-                  "maxLength": 4096,
-                  "format": "uri",
-                  "pattern": "^https?://\\S+$"
-                },
-                "outcome": {
-                  "type": "string",
-                  "enum": [
-                    "FAILED",
-                    "CHANGED",
-                    "DUE"
-                  ]
-                },
-                "checkedAt": {
-                  "type": "string",
-                  "format": "date-time",
-                  "pattern": "Z$"
-                },
-                "cityId": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Id"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "countryCode": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "JP"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "sourceDocumentId",
-                "title",
-                "url",
-                "outcome",
-                "checkedAt",
-                "cityId",
-                "countryCode"
-              ],
-              "additionalProperties": false
+              "$ref": "#/components/schemas/SafetySourceCheck"
             }
           }
         },

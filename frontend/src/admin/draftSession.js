@@ -1,4 +1,4 @@
-import { draftToForm, draftToWrite, safetyToWrite, validateDraftForm } from './draftModel.js';
+import { draftToForm, draftToWrite, safetyToWrite, draftIssues } from './draftModel.js';
 
 const lostCodes = new Set(['EDIT_LOCK_EXPIRED', 'EDIT_LOCK_NOT_OWNED', 'EDIT_LOCK_CHANGED']);
 
@@ -39,6 +39,7 @@ export class DraftSession {
   snapshot = () => this.state;
   update(patch) {
     if (!this.active) return;
+    if (patch.errors && !patch.invalidField) patch.invalidField = null;
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((listener) => listener());
   }
@@ -100,7 +101,7 @@ export class DraftSession {
     });
   }
   change(edit) {
-    if (this.running || !this.state.form) return;
+    if (this.running || !this.state.form || this.state.publicationUncertain) return;
     const form = edit(this.state.form);
     this.update({
       form,
@@ -135,15 +136,23 @@ export class DraftSession {
     this.heartbeatTimer = this.schedule(() => this.heartbeat(), 60_000);
   }
   async heartbeat() {
-    if (!this.active || !this.lease || this.state.blocked) return;
+    if (!this.active || !this.lease || this.state.blocked || this.state.publicationUncertain)
+      return;
     const token = this.lease.leaseToken;
     try {
       const heartbeat = await this.api.heartbeat(this.cityId, token);
-      if (!this.active || token !== this.lease?.leaseToken || this.state.blocked) return;
+      if (
+        !this.active ||
+        token !== this.lease?.leaseToken ||
+        this.state.blocked ||
+        this.state.publicationUncertain
+      )
+        return;
       this.armLease(heartbeat);
       if (this.state.connectionError) this.update({ connectionError: false, errors: [] });
     } catch (error) {
-      if (!this.active || token !== this.lease?.leaseToken) return;
+      if (!this.active || token !== this.lease?.leaseToken || this.state.publicationUncertain)
+        return;
       this.fail(error, this.state.phase);
       this.update({ connectionError: true });
       if (!this.state.blocked) this.heartbeatTimer = this.schedule(() => this.heartbeat(), 60_000);
@@ -229,9 +238,13 @@ export class DraftSession {
       !this.state.dirty
     )
       return false;
-    const errors = validateDraftForm(this.state.form);
-    if (errors.length) {
-      this.update({ errors });
+    const issues = draftIssues(this.state.form);
+    if (issues.length) {
+      this.update({
+        errors: [...new Set(issues.map((issue) => issue.message))],
+        invalidField: issues[0].field,
+        message: '',
+      });
       return false;
     }
     this.running = true;
@@ -363,6 +376,10 @@ export class DraftSession {
         this.lease.leaseToken,
         this.expectedVersion(),
       );
+      if (city?.id !== this.cityId || city.visibility !== 'PUBLIC') {
+        this.publicationUnknown();
+        return false;
+      }
       // 게시 트랜잭션에서 편집 잠금도 해제됨. 성공 후에는 heartbeat나 재게시를 보내지 않음.
       this.lease = null;
       this.cancel(this.heartbeatTimer);
@@ -378,15 +395,29 @@ export class DraftSession {
       });
       return true;
     } catch (error) {
+      // 응답 유실은 게시 실패와 다름. 목록 확인 전까지 편집과 재전송을 멈춤.
+      if (error.status >= 500 || !error.status) {
+        this.publicationUnknown();
+        return false;
+      }
       this.fail(error);
       this.update({ preview: null });
       if (error.code === 'DRAFT_VERSION_MISMATCH') this.update({ uncertain: true });
-      // 응답 유실은 게시 실패와 다름. 재시도·초안 자동 생성 대신 목록에서 결과를 확인함.
-      if (error.status >= 500) this.update({ publicationUncertain: true });
       return false;
     } finally {
       this.running = false;
     }
+  }
+  publicationUnknown() {
+    this.cancel(this.heartbeatTimer);
+    this.cancel(this.expiryTimer);
+    this.update({
+      phase: 'editing',
+      publicationUncertain: true,
+      preview: null,
+      errors: [],
+      message: '게시 결과를 확인하지 못했어요.',
+    });
   }
   async close() {
     if (this.running) return false;

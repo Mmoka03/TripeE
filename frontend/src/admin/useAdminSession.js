@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createActivityReporter, sessionDeadline } from './sessionActivity';
+import { flushSync } from 'react-dom';
+import { createActivityReporter, verifiedSession, watchSessionChanges } from './sessionActivity';
 
 export function useAdminSession(api) {
   const [state, setState] = useState({ status: 'checking', session: null, deadline: 0 });
@@ -7,6 +8,8 @@ export function useAdminSession(api) {
   const [busy, setBusy] = useState(false);
   const epoch = useRef(0);
   const mounted = useRef(true);
+  const changes = useRef(null);
+  const identity = useRef(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -16,39 +19,44 @@ export function useAdminSession(api) {
     };
   }, []);
 
-  const accept = useCallback((session, generation) => {
-    if (!mounted.current || generation !== epoch.current) return;
-    setState((previous) => {
-      // 다른 탭 확인 요청과 활동 보고가 엇갈려도 이전 만료 시간으로 되돌리지 않음.
-      if (
-        previous.session?.admin.id === session.admin.id &&
-        Date.parse(previous.session.lastActivityAt) > Date.parse(session.lastActivityAt)
-      )
-        return previous;
-      return { status: 'authenticated', session, deadline: sessionDeadline(session) };
-    });
-    setNotice('');
-  }, []);
+  const accept = useCallback(
+    (session, generation, restoring = false) => {
+      if (!mounted.current || generation !== epoch.current) return;
+      const sameAdmin = identity.current === session.admin.id;
+      if (identity.current && !sameAdmin) {
+        epoch.current++;
+        api.resetCsrf();
+      }
+      identity.current = session.admin.id;
+      const now = Date.now();
+      setState((previous) => verifiedSession(previous, session, now));
+      setNotice('');
+      if (restoring && sameAdmin) window.dispatchEvent(new Event('tripee:session-restored'));
+    },
+    [api],
+  );
 
   const requireLogin = useCallback((message = '') => {
     epoch.current++;
+    identity.current = null;
     setState({ status: 'anonymous', session: null, deadline: 0 });
     setNotice(message);
     setBusy(false);
   }, []);
 
   const check = useCallback(
-    async (signal, initial = false) => {
+    async (signal, initial = false, restoring = false) => {
       const generation = epoch.current;
       try {
-        accept(await api.session(signal), generation);
+        const session = await api.session(signal);
+        if (!signal?.aborted) accept(session, generation, restoring);
       } catch (error) {
         if (signal?.aborted || !mounted.current || generation !== epoch.current) return;
         if (error.status === 401) requireLogin(initial ? '' : error.message);
         else {
-          // 인증 여부를 확인할 수 없으면 관리자 데이터를 계속 노출하지 않음.
+          // 일시적인 조회 실패에는 편집기를 유지하고 인증을 다시 확인할 때까지 가림.
           epoch.current++;
-          setState({ status: 'error', session: null, deadline: 0 });
+          setState((previous) => ({ ...previous, status: 'error' }));
           setNotice(error.message);
         }
       }
@@ -58,17 +66,35 @@ export function useAdminSession(api) {
 
   useEffect(() => {
     const controller = new AbortController();
+    changes.current = watchSessionChanges(() => {
+      // 새 로그인은 같은 계정이라도 별도 세션임. 이전 입력과 늦게 도착한 응답을 폐기함.
+      epoch.current++;
+      identity.current = null;
+      api.resetCsrf();
+      flushSync(() => {
+        setState({ status: 'checking', session: null, deadline: 0 });
+        setBusy(false);
+        setNotice('');
+      });
+      check(controller.signal, true);
+    });
     check(controller.signal, true);
-    return () => controller.abort();
-  }, [check]);
+    return () => {
+      changes.current.close();
+      changes.current = null;
+      controller.abort();
+    };
+  }, [api, check]);
 
   useEffect(() => {
     if (state.status !== 'authenticated') return;
     const controller = new AbortController();
     const generation = epoch.current;
     const reporter = createActivityReporter(async (event) => {
+      if (generation !== epoch.current) return;
       try {
-        accept(await api.activity(event, controller.signal), generation);
+        const session = await api.activity(event, controller.signal);
+        if (!controller.signal.aborted) accept(session, generation);
       } catch (error) {
         if (controller.signal.aborted || generation !== epoch.current) return;
         if (error.status === 401) requireLogin(error.message);
@@ -79,13 +105,22 @@ export function useAdminSession(api) {
       if (!event.isTrusted) return;
       reporter.report(event.type === 'click' ? 'CLICK' : 'INPUT');
     }
-    const visible = () => {
-      if (document.visibilityState === 'visible') check(controller.signal);
+    let checking = false;
+    const visible = async () => {
+      if (document.visibilityState !== 'visible' || checking || generation !== epoch.current)
+        return;
+      checking = true;
+      try {
+        await check(controller.signal);
+      } finally {
+        checking = false;
+      }
     };
     document.addEventListener('click', activity);
     document.addEventListener('input', activity);
     document.addEventListener('keydown', activity);
     document.addEventListener('visibilitychange', visible);
+    window.addEventListener('focus', visible);
     return () => {
       controller.abort();
       reporter.dispose();
@@ -93,8 +128,9 @@ export function useAdminSession(api) {
       document.removeEventListener('input', activity);
       document.removeEventListener('keydown', activity);
       document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('focus', visible);
     };
-  }, [api, state.status, accept, check, requireLogin]);
+  }, [api, state.status, state.session?.admin.id, accept, check, requireLogin]);
 
   useEffect(() => {
     if (state.status !== 'authenticated') return;
@@ -115,7 +151,9 @@ export function useAdminSession(api) {
     setBusy(true);
     setNotice('');
     try {
-      accept(await api.login(loginId, password), generation);
+      const session = await api.login(loginId, password);
+      changes.current?.notify();
+      accept(session, generation);
     } catch (error) {
       if (mounted.current && generation === epoch.current) setNotice(error.message);
     } finally {
@@ -131,6 +169,7 @@ export function useAdminSession(api) {
     setNotice('');
     try {
       await api.logout();
+      changes.current?.notify();
       if (mounted.current && generation === epoch.current) requireLogin();
     } catch (error) {
       if (!mounted.current || generation !== epoch.current) return;
@@ -146,8 +185,8 @@ export function useAdminSession(api) {
 
   const onUnauthorized = useCallback((error) => requireLogin(error.message), [requireLogin]);
   const retry = () => {
-    setState({ status: 'checking', session: null, deadline: 0 });
-    check();
+    setState((previous) => ({ ...previous, status: 'checking' }));
+    check(undefined, false, true);
   };
   return { ...state, notice, busy, login, logout, retry, onUnauthorized };
 }

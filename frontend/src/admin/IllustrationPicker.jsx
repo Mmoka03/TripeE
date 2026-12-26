@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { artworkUrl, experienceArt, searchArt } from '../experienceArt';
-import { publicPreviewItems } from './draftModel';
+import { contentItemKey, publicPreviewItems } from './draftModel';
 import './illustrations.css';
 
 function Thumbnail({ code }) {
@@ -153,7 +153,7 @@ export function IllustrationSummary({ items, onChange, disabled }) {
   const [attempt, setAttempt] = useState(0);
   const shown = publicPreviewItems(items).filter((item) => item.kind === 'EXPERIENCE');
   const { count, complete, duplicates } = experienceArt(shown);
-  const chosen = shown.find((item) => item.id === editing);
+  const chosen = shown.find((item) => contentItemKey(item) === editing);
   useEffect(() => {
     const request = new AbortController();
     fetch('/illustrations/catalog.json', { signal: request.signal })
@@ -197,10 +197,10 @@ export function IllustrationSummary({ items, onChange, disabled }) {
           return (
             <button
               type="button"
-              key={item.id}
+              key={contentItemKey(item)}
               data-empty={!code}
               disabled={disabled || !catalog?.length}
-              onClick={() => setEditing(item.id)}
+              onClick={() => setEditing(contentItemKey(item))}
               aria-label={title + ' 삽화 ' + (code ? '변경' : '선택')}
             >
               <Thumbnail key={code} code={code} />
@@ -253,7 +253,7 @@ export function IllustrationSummary({ items, onChange, disabled }) {
         <Picker
           entries={catalog}
           item={chosen}
-          others={shown.filter((i) => i.id !== editing)}
+          others={shown.filter((item) => item !== chosen)}
           onChange={(code) => onChange(items.indexOf(chosen), 'illustrationCode', code)}
           onClose={() => setEditing(null)}
         />

@@ -6,6 +6,11 @@ import java.util.List;
 
 public interface AdminCityRepository {
   record CreatedCityIds(long cityId, long draftRevisionId) {}
+  record CurrentRevision(long cityId, String nameKo, String nameEn, String visibility,
+                         BigDecimal latitude, BigDecimal longitude) {}
+
+  void requireCountry(long countryId, boolean forUpdate);
+  List<CurrentRevision> currentRevisions(long countryId);
 
   CreatedCityIds create(
       long countryId, long actorId, String nameKo, String nameEn, String tagline,

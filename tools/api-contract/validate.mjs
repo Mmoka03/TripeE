@@ -126,26 +126,56 @@ for (const field of ['evidenceExcerpt', 'evidenceNote', 'checkedBy', 'exceptionR
     false,
   );
 }
+const cityCheck = {
+  sourceDocumentId: '1',
+  title: '도시 안내',
+  url: publicSource.url,
+  outcome: 'DUE',
+  checkedAt: now,
+  countryCode: null,
+  cityId: '1',
+  cityName: '교토',
+};
 for (const outcome of ['FAILED', 'CHANGED', 'DUE']) {
   dataCheck(
     '관리자 안전정보 목록 ' + outcome,
     'SafetySourceChecks',
     {
       items: [
+        { ...cityCheck, outcome },
         {
-          sourceDocumentId: '1',
+          ...cityCheck,
           title: '전국 공지',
-          url: publicSource.url,
           outcome,
-          checkedAt: now,
           countryCode: 'JP',
           cityId: null,
+          cityName: null,
         },
       ],
     },
     true,
   );
 }
+for (const cityName of [undefined, null, '', 1]) {
+  dataCheck(
+    '도시 점검 이름 오류 ' + String(cityName),
+    'SafetySourceChecks',
+    { items: [{ ...cityCheck, cityName }] },
+    false,
+  );
+}
+dataCheck(
+  '도시 점검 이름 미등록 표시',
+  'SafetySourceChecks',
+  { items: [{ ...cityCheck, cityName: '이름 미등록' }] },
+  true,
+);
+dataCheck(
+  '국가 점검에 도시명 거부',
+  'SafetySourceChecks',
+  { items: [{ ...cityCheck, cityId: null, countryCode: 'JP' }] },
+  false,
+);
 const publicCity = {
   id: '1',
   country,
@@ -509,6 +539,154 @@ dataCheck('문자열 ID 유지', 'Id', '9007199254740993', true);
 dataCheck('숫자 ID 전송 차단', 'Id', 9007199254740992, false);
 dataCheck('음수 ID 차단', 'Id', '-1', false);
 dataCheck('선행 0 ID 차단', 'Id', '01', false);
+const cityInput = {
+  countryId: '1',
+  nameKo: '교토',
+  nameEn: null,
+  coordinates: null,
+  tagline: null,
+};
+const confirmed = { ...cityInput, confirmedCityIds: ['9007199254740993', '2'] };
+const adminCity = {
+  id: '2',
+  country,
+  visibility: 'HIDDEN',
+  nameKo: cityInput.nameKo,
+  nameEn: null,
+  coordinates: null,
+  publishedRevisionId: null,
+  draftRevisionId: '3',
+  draftEditVersion: '0',
+  publishedSafetyRevisionId: null,
+};
+for (const [schema, wrap] of [
+  ['CityAdmin', (city) => city],
+  ['AdminCityPage', (city) => ({ items: [city], nextCursor: null })],
+  ['CityCreated', (city) => ({ city, draftRevisionId: city.draftRevisionId })],
+]) {
+  for (const [label, coordinates, valid] of [
+    ['좌표 없음', null, true],
+    ['좌표 있음', readyDraft.coordinates, true],
+    ['좌표 키 누락', undefined, false],
+    ['불완전한 좌표', { latitude: 0 }, false],
+    ['위도 범위 초과', { latitude: 91, longitude: 0 }, false],
+  ]) {
+    dataCheck(schema + ' ' + label, schema, wrap({ ...adminCity, coordinates }), valid);
+  }
+}
+for (const schema of ['CityCreate', 'CityDuplicateQuery']) {
+  dataCheck(schema + ' 기존 다섯 필드 허용', schema, cityInput, true);
+  for (const key of Object.keys(cityInput)) {
+    const incomplete = { ...cityInput };
+    delete incomplete[key];
+    dataCheck(schema + ' 필드 누락 거부 ' + key, schema, incomplete, false);
+  }
+  dataCheck(
+    schema + ' 좌표 한쪽 누락 거부',
+    schema,
+    { ...cityInput, coordinates: { latitude: 0 } },
+    false,
+  );
+}
+dataCheck('생성 시 확인한 후보 ID 전달', 'CityCreate', confirmed, true);
+dataCheck('생성 시 빈 확인 목록 허용', 'CityCreate', { ...cityInput, confirmedCityIds: [] }, true);
+dataCheck('중복 조회에는 확인 ID 거부', 'CityDuplicateQuery', confirmed, false);
+for (const confirmedCityIds of [null, '1', [1], ['01'], [null], ['2', '2']]) {
+  dataCheck(
+    '잘못된 확인 ID 거부 ' + JSON.stringify(confirmedCityIds),
+    'CityCreate',
+    { ...cityInput, confirmedCityIds },
+    false,
+  );
+}
+const candidate = {
+  id: '9007199254740993',
+  nameKo: '교토',
+  nameEn: null,
+  visibility: 'HIDDEN',
+  coordinates: null,
+  nameMatch: true,
+  coordinateMatch: false,
+};
+dataCheck('중복 후보 없음', 'CityDuplicateList', { items: [] }, true);
+dataCheck(
+  '좌표 없이 좌표가 일치하는 후보 거부',
+  'CityDuplicateList',
+  { items: [{ ...candidate, coordinateMatch: true }] },
+  false,
+);
+dataCheck(
+  '두 이름 없이 이름이 일치하는 후보 거부',
+  'CityDuplicateList',
+  { items: [{ ...candidate, nameKo: null }] },
+  false,
+);
+dataCheck(
+  '두 조건 모두 불일치하는 후보 거부',
+  'CityDuplicateList',
+  { items: [{ ...candidate, nameMatch: false }] },
+  false,
+);
+dataCheck(
+  '이름과 좌표가 모두 일치하는 후보',
+  'CityDuplicateList',
+  { items: [{ ...candidate, coordinates: readyDraft.coordinates, coordinateMatch: true }] },
+  true,
+);
+dataCheck(
+  '이름 일치와 좌표 일치 후보의 nullable 필드',
+  'CityDuplicateList',
+  {
+    items: [
+      candidate,
+      {
+        ...candidate,
+        id: '2',
+        nameKo: null,
+        coordinates: readyDraft.coordinates,
+        nameMatch: false,
+        coordinateMatch: true,
+      },
+    ],
+  },
+  true,
+);
+for (const key of Object.keys(candidate)) {
+  const incomplete = { ...candidate };
+  delete incomplete[key];
+  dataCheck('후보 필드 누락 거부 ' + key, 'CityDuplicateList', { items: [incomplete] }, false);
+}
+for (const key of ['nameMatch', 'coordinateMatch']) {
+  dataCheck(
+    '후보 일치 여부의 문자열 거부 ' + key,
+    'CityDuplicateList',
+    { items: [{ ...candidate, [key]: 'false' }] },
+    false,
+  );
+}
+const cityConflict = {
+  type: 'about:blank',
+  title: 'Conflict',
+  status: 409,
+  detail: '같은 국가의 도시를 확인해 주세요.',
+  instance: '/api/v1/admin/cities',
+  code: 'CITY_CONFIRM_REQUIRED',
+  traceId: 'test',
+};
+for (const code of ['CITY_DUPLICATE', 'CITY_COORDINATES_REQUIRED', 'CITY_CONFIRM_REQUIRED'])
+  dataCheck('도시 생성 충돌 ' + code, 'CityCreateConflict', { ...cityConflict, code }, true);
+dataCheck(
+  '다른 충돌 코드 거부',
+  'CityCreateConflict',
+  { ...cityConflict, code: 'EDIT_LOCK_HELD' },
+  false,
+);
+dataCheck(
+  '도시 생성 충돌 상태 검사',
+  'CityCreateConflict',
+  { ...cityConflict, status: 422 },
+  false,
+);
 dataCheck('준비 중 공개 DTO', 'CityDetail', preparing, true);
 dataCheck('준비 중 초안 노출 차단', 'CityDetail', { ...preparing, draft: readyDraft }, false);
 dataCheck('공개 도시 DTO', 'CityDetail', publicCity, true);
@@ -761,6 +939,34 @@ for (const [path, methods] of Object.entries(spec.paths))
 check('operationId 중복 없음', () =>
   assert.equal(new Set(operations.map((x) => x.operation.operationId)).size, operations.length),
 );
+for (const [path, request, status, response] of [
+  ['/admin/cities/duplicates', 'CityDuplicateQuery', 200, 'CityDuplicateList'],
+  ['/admin/cities', 'CityCreate', 201, 'CityCreated'],
+]) {
+  check(path + ' 요청과 응답 계약, 편집권 불필요', () => {
+    const op = spec.paths[path].post;
+    assert.equal(
+      op.requestBody.content['application/json'].schema.$ref,
+      '#/components/schemas/' + request,
+    );
+    assert.equal(
+      op.responses[status].content['application/json'].schema.$ref,
+      '#/components/schemas/' + response,
+    );
+    assert.deepEqual(
+      op.parameters.map((p) => p.name),
+      ['X-CSRF-TOKEN'],
+    );
+    assert.equal(Boolean(op.responses[status].headers?.Location), status === 201);
+  });
+}
+check('도시 생성 충돌 응답 계약', () => {
+  const conflict = spec.paths['/admin/cities'].post.responses[409];
+  assert.equal(
+    conflict.content['application/problem+json'].schema.$ref,
+    '#/components/schemas/CityCreateConflict',
+  );
+});
 check('안전 독립 게시 잠금 예외', () =>
   assert.ok(
     !spec.paths['/admin/cities/{cityId}/safety'].put.parameters.some(

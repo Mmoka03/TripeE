@@ -4,8 +4,10 @@ import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.model.admin.CityModels.City;
 import com.tripee.backend.model.admin.CityModels.Country;
 import com.tripee.backend.repository.admin.AdminCityRepository;
+import com.tripee.backend.repository.admin.AdminCityRepository.CurrentRevision;
 import com.tripee.backend.service.admin.AdminCityService;
 import com.tripee.backend.service.admin.EditLockService;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Tag;
@@ -28,7 +30,76 @@ class AdminCityServiceTest {
 
   private City city(String id, String visibility) {
     return new City(id, new Country("1", "JP", "일본", "Japan"),
-        visibility, "교토", "Kyoto", null, "1", "0", null);
+        visibility, "교토", "Kyoto", null, null, "1", "0", null);
+  }
+
+  private static final String INPUT = """
+      {"countryId":"1","nameKo":"교토","nameEn":"ＫｙＯ　Ｔｏ","tagline":null,
+       "coordinates":{"latitude":35.1234565,"longitude":-135.1234565}}
+      """;
+
+  private CurrentRevision revision(long id, String nameKo, String nameEn, String lat, String lon) {
+    return new CurrentRevision(id, nameKo, nameEn, "HIDDEN", new BigDecimal(lat), new BigDecimal(lon));
+  }
+
+  @Test
+  void previewComparesOnlyRealRevisionsAndPrefersTheStrongestMatchPerCity() {
+    var point = revision(7, "다른 이름", null, "35.123457", "-135.123457");
+    var name = revision(7, "교 토", "Other", "11", "12");
+    var both = revision(7, "다른 이름", "Kyoto", "35.123457", "-135.123457");
+    var unrelated = revision(8, "교토시", "Kyoto East", "0", "12");
+    when(repository.currentRevisions(1)).thenReturn(List.of(point, name, unrelated), List.of(name, both, point));
+    var input = json.readTree(INPUT);
+    assertThat(cities.duplicates(input).items()).singleElement().satisfies(candidate -> {
+      assertThat(candidate.id()).isEqualTo("7");
+      assertThat(candidate.nameMatch()).isTrue();
+      assertThat(candidate.coordinateMatch()).isFalse();
+      assertThat(candidate.coordinates().latitude()).isEqualByComparingTo("11");
+    });
+    assertThat(cities.duplicates(input).items()).singleElement().satisfies(candidate -> {
+      assertThat(candidate.nameMatch()).isTrue();
+      assertThat(candidate.coordinateMatch()).isTrue();
+      assertThat(candidate.nameEn()).isEqualTo("Kyoto");
+    });
+    verify(repository, times(2)).requireCountry(1, false);
+    verify(repository, never()).create(anyLong(), anyLong(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void confirmationMustEqualTheCurrentSetAndCannotOverrideAnExactDuplicate() {
+    var name = revision(3, "교토", null, "0", "0");
+    var point = revision(4, null, "Elsewhere", "35.123457", "-135.123457");
+    var both = revision(3, "교토", null, "35.123457", "-135.123457");
+    var input = (tools.jackson.databind.node.ObjectNode) json.readTree(INPUT);
+    input.putArray("confirmedCityIds").add("4").add("3");
+    when(repository.currentRevisions(1)).thenReturn(List.of(name), List.of(), List.of(both, point), List.of(name, point));
+    for (String code : List.of("CITY_CONFIRM_REQUIRED", "CITY_CONFIRM_REQUIRED", "CITY_DUPLICATE")) {
+      assertThatThrownBy(() -> cities.create(input, 1)).isInstanceOfSatisfying(ApiException.class,
+          error -> assertThat(error.code()).isEqualTo(code));
+    }
+    verify(repository, never()).create(anyLong(), anyLong(), any(), any(), any(), any(), any());
+    when(repository.create(anyLong(), anyLong(), any(), any(), any(), any(), any()))
+        .thenReturn(new AdminCityRepository.CreatedCityIds(5, 6));
+    when(repository.find(5)).thenReturn(city("5", "HIDDEN"));
+    assertThat(cities.create(input, 1).city().id()).isEqualTo("5");
+    verify(repository, times(4)).requireCountry(1, true);
+    verify(repository).create(eq(1L), eq(1L), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void confirmationIsOptionalOnlyOnCreateAndMustContainUniqueStringIds() {
+    for (String raw : List.of("null", "{}", "[1]", "[null]", "[\"0\"]", "[\"01\"]",
+        "[\"9223372036854775808\"]", "[\"1\",\"1\"]")) {
+      var input = (tools.jackson.databind.node.ObjectNode) json.readTree(INPUT);
+      input.set("confirmedCityIds", json.readTree(raw));
+      assertThatThrownBy(() -> cities.create(input, 1)).isInstanceOfSatisfying(ApiException.class,
+          error -> assertThat(error.code()).isEqualTo("MALFORMED_REQUEST"));
+    }
+    var input = (tools.jackson.databind.node.ObjectNode) json.readTree(INPUT);
+    input.putArray("confirmedCityIds");
+    assertThatThrownBy(() -> cities.duplicates(input)).isInstanceOfSatisfying(ApiException.class,
+        error -> assertThat(error.code()).isEqualTo("MALFORMED_REQUEST"));
+    verifyNoInteractions(repository);
   }
 
   @Test

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Badge, Empty, Field } from './AdminFields';
 import AdminDraftEditor from './AdminDraftEditor';
+import AdminCityCreate from './AdminCityCreate';
 import AdminSafetyEditor from './AdminSafetyEditor';
 import PhotoRights from './PhotoRights';
 import { safeLink } from '../publicApi';
+import { locationLabel } from './cityCreation';
 
 const visibilityNames = { PUBLIC: '공개', PREPARING: '준비 중', HIDDEN: '비공개' };
 const cityName = (city) => city.nameKo || city.nameEn || '이름 미등록';
@@ -49,7 +51,7 @@ function CityDetail({ api, id, onBack, onUnauthorized, adminId, onGuardChange, i
       <AdminSafetyEditor
         api={api}
         cityId={id}
-        label={cityName(city)}
+        label={cityName(city) + ' · #' + city.id}
         onClose={() => setEditing(null)}
         onGuardChange={onGuardChange}
         onUnauthorized={onUnauthorized}
@@ -83,7 +85,9 @@ function CityDetail({ api, id, onBack, onUnauthorized, adminId, onGuardChange, i
         <p role="status">도시를 불러오는 중이에요.</p>
       ) : (
         <>
-          <p className="adm-api-english">{city.nameEn || '영문명 미등록'}</p>
+          <p className="adm-api-english">
+            {city.nameEn || '영문명 미등록'} · #{city.id} · {locationLabel(city)}
+          </p>
           <dl className="adm-api-facts">
             <div>
               <dt>국가</dt>
@@ -134,11 +138,12 @@ function CityDetail({ api, id, onBack, onUnauthorized, adminId, onGuardChange, i
   );
 }
 
-function SafetyQueue({ api, onOpen, onUnauthorized }) {
+function SafetyQueue({ api, onOpen, onUnauthorized, active }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     setError('');
     api
@@ -152,7 +157,7 @@ function SafetyQueue({ api, onOpen, onUnauthorized }) {
         else setError(failure.message);
       });
     return () => controller.abort();
-  }, [api, onUnauthorized, attempt]);
+  }, [api, onUnauthorized, attempt, active]);
   return (
     <section className="adm-card adm-safety-queue">
       <h2>안전정보 재검토 {items && `· ${items.length}건`}</h2>
@@ -167,6 +172,8 @@ function SafetyQueue({ api, onOpen, onUnauthorized }) {
         <article key={[item.sourceDocumentId, item.cityId, item.countryCode].join('-')}>
           <div>
             <strong className="adm-check-reason">
+              {item.cityId ? (item.cityName || '이름 미등록') + ' · #' + item.cityId : '일본 전국'}{' '}
+              ·{' '}
               {
                 {
                   FAILED: '원문 확인 실패',
@@ -188,7 +195,13 @@ function SafetyQueue({ api, onOpen, onUnauthorized }) {
               </time>
             </small>
           </div>
-          <button onClick={() => onOpen(item.cityId || 'JP', 'safety')}>
+          <button
+            aria-label={
+              (item.cityId ? (item.cityName || '도시') + ' #' + item.cityId : '일본 전국') +
+              ' 안전정보 검토'
+            }
+            onClick={() => onOpen(item.cityId || 'JP', 'safety')}
+          >
             {item.cityId ? '도시' : '일본 전국'} 안전정보 검토
           </button>
         </article>
@@ -205,18 +218,32 @@ function CityList({ api, query, onSelect, onUnauthorized }) {
   const [items, setItems] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [request, setRequest] = useState({ cursor: null, attempt: 0 });
+  const loadedCount = useRef(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     setBusy(true);
     setError('');
-    api
-      .cities({ ...query, cursor: request.cursor, signal: controller.signal })
+    // 상세 화면에서 돌아올 때 이전 분량까지 다시 읽고 목록을 한 번에 교체함.
+    const cursor = request.query === query ? request.cursor : null;
+    async function load() {
+      let next = cursor;
+      const rows = [];
+      do {
+        const page = await api.cities({ ...query, cursor: next, signal: controller.signal });
+        rows.push(...page.items);
+        next = page.nextCursor;
+        if (!page.items.length) break;
+      } while (!controller.signal.aborted && !cursor && next && rows.length < loadedCount.current);
+      return { items: rows, nextCursor: next };
+    }
+    load()
       .then((page) => {
         if (controller.signal.aborted) return;
+        loadedCount.current = (cursor ? loadedCount.current : 0) + page.items.length;
         setItems((previous) =>
-          request.cursor
+          cursor
             ? [...new Map([...previous, ...page.items].map((city) => [city.id, city])).values()]
             : page.items,
         );
@@ -247,7 +274,8 @@ function CityList({ api, query, onSelect, onUnauthorized }) {
                 <span className="adm-api-city-name">
                   <strong>{cityName(city)}</strong>
                   <span>
-                    {city.nameEn || '영문명 미등록'} · {city.country.nameKo}
+                    {city.nameEn || '영문명 미등록'} · {city.country.nameKo} · #{city.id} ·{' '}
+                    {locationLabel(city)}
                   </span>
                 </span>
                 <Badge tone={city.visibility === 'PUBLIC' ? 'green' : ''}>
@@ -274,7 +302,7 @@ function CityList({ api, query, onSelect, onUnauthorized }) {
       {!busy && !error && nextCursor && (
         <button
           className="adm-api-more"
-          onClick={() => setRequest({ cursor: nextCursor, attempt: 0 })}
+          onClick={() => setRequest({ query, cursor: nextCursor, attempt: 0 })}
         >
           도시 더 보기
         </button>
@@ -294,6 +322,9 @@ export default function AdminCityBrowser({
   const [visibility, setVisibility] = useState('');
   const [query, setQuery] = useState({ q: '', visibility: '', revision: 0 });
   const [selectedId, setSelectedId] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState(null);
+  const addButton = useRef(null);
   const [initialMode, setInitialMode] = useState(null);
   const [returnTo, setReturnTo] = useState(null);
   // 목록은 상세 조회 중에도 유지해 다음 페이지·검색 조건·스크롤을 잃지 않음.
@@ -306,25 +337,82 @@ export default function AdminCityBrowser({
     window.scrollTo(0, 0);
   }
   function back() {
+    setCreated(null);
     setSelectedId(null);
     setQuery((value) => ({ ...value, revision: value.revision + 1 }));
   }
   useEffect(() => {
     if (homeRequest) {
+      setCreating(false);
+      setCreated(null);
       setSelectedId(null);
       setQuery((value) => ({ ...value, revision: value.revision + 1 }));
     }
   }, [homeRequest]);
   useEffect(() => {
-    if (!selectedId && returnTo) {
+    if (!creating && !selectedId && returnTo) {
       window.scrollTo(0, listScroll);
-      document.getElementById(`admin-city-${returnTo}`)?.focus({ preventScroll: true });
+      const target = document.getElementById(`admin-city-${returnTo}`) || addButton.current;
+      target?.focus({ preventScroll: true });
+      if (target) {
+        const rect = target.getBoundingClientRect();
+        const header = document.querySelector('.admin-api-app .adm-header');
+        const top = header?.getBoundingClientRect().bottom || 0;
+        if (rect.top < Math.max(0, top) || rect.bottom > window.innerHeight)
+          target.scrollIntoView({ block: 'center' });
+      }
     }
-  }, [selectedId, returnTo, listScroll]);
+  }, [creating, selectedId, returnTo, listScroll]);
   return (
     <>
-      <div hidden={selectedId !== null}>
-        {!selectedId && <SafetyQueue api={api} onOpen={select} onUnauthorized={onUnauthorized} />}
+      {creating && (
+        <AdminCityCreate
+          api={api}
+          onGuardChange={onGuardChange}
+          onUnauthorized={onUnauthorized}
+          onCancel={() => setCreating(false)}
+          onExisting={(id) => {
+            setCreating(false);
+            select(id);
+          }}
+          onCreated={(city) => {
+            setCreating(false);
+            setSearch('');
+            setVisibility('');
+            setQuery({ q: '', visibility: '', revision: 0 });
+            setCreated(city);
+            select(city.id);
+            setListScroll(0);
+          }}
+        />
+      )}
+      <div hidden={creating || selectedId !== null}>
+        <div className="adm-page-heading adm-city-heading">
+          <div>
+            <span className="adm-eyebrow">CITY MANAGEMENT</span>
+            <h1>도시 관리</h1>
+          </div>
+          <button
+            type="button"
+            className="adm-primary"
+            ref={addButton}
+            onClick={() => {
+              setReturnTo('add');
+              setListScroll(window.scrollY);
+              setCreating(true);
+              window.scrollTo(0, 0);
+            }}
+          >
+            <span aria-hidden="true">＋</span> 도시 추가
+          </button>
+        </div>
+        <p className="adm-hint">입력이나 클릭 없이 1시간이 지나면 로그인이 만료돼요.</p>
+        <SafetyQueue
+          active={!creating && !selectedId}
+          api={api}
+          onOpen={select}
+          onUnauthorized={onUnauthorized}
+        />
         <form
           className="adm-api-filters"
           role="search"
@@ -367,7 +455,7 @@ export default function AdminCityBrowser({
           </button>
         </form>
         <CityList
-          key={JSON.stringify(query)}
+          key={JSON.stringify([query.q, query.visibility])}
           api={api}
           query={query}
           onSelect={select}
@@ -384,7 +472,17 @@ export default function AdminCityBrowser({
           onGuardChange={onGuardChange}
         />
       )}
-      {selectedId && selectedId !== 'JP' && (
+      {created && (
+        <AdminDraftEditor
+          justCreated
+          api={api}
+          city={created}
+          adminId={adminId}
+          onGuardChange={onGuardChange}
+          onClose={back}
+        />
+      )}
+      {!created && selectedId && selectedId !== 'JP' && (
         <CityDetail
           key={selectedId}
           api={api}
