@@ -5,6 +5,7 @@ import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { selectKyotoPhotoId } from './kyoto-photo-policy.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const data = JSON.parse(await readFile(new URL('./kyoto.json', import.meta.url), 'utf8'));
@@ -52,6 +53,14 @@ function sql(statement) {
 }
 const rows = (statement) =>
   JSON.parse(sql(`SELECT coalesce(json_agg(q), '[]') FROM (${statement}) q;`));
+
+// 관리자 목록에는 원본 해시가 없어 같은 도시의 해시와 권리 상태를 한 번에 조회함.
+function cityPhotos(id) {
+  return rows(`SELECT a.id::text, a.original_sha256 AS "originalSha256", a.source_url AS "sourceUrl",
+    a.blocked_at AS "blockedAt", a.rights_checked_at AS "rightsCheckedAt"
+    FROM tripee.photo_asset a WHERE a.city_id=${literal(id)} ORDER BY a.id`);
+}
+
 const cookies = new Map();
 let csrf, lease, cityId;
 async function api(path, { method = 'GET', body, headers = {} } = {}) {
@@ -161,11 +170,8 @@ try {
     lease = (
       await api(`${path}/edit-lock`, { method: 'POST', body: { editorInstanceId: randomUUID() } })
     ).data.leaseToken;
-    const assets = (await api(`${path}/photo-assets`)).data.items;
-    let asset = assets.find(
-      (a) => a.sourceUrl === data.photo.sourceUrl && !a.blockedAt && a.rightsCheckedAt,
-    );
-    if (!asset) {
+    let photoAssetId = selectKyotoPhotoId(data.photo, cityPhotos(cityId));
+    if (photoAssetId === null) {
       const bytes = await readFile(resolve(root, data.photo.file));
       if (createHash('sha256').update(bytes).digest('hex') !== data.photo.sha256)
         throw Error('사진 파일이 검수 대상과 다름.');
@@ -190,7 +196,7 @@ try {
           { type: 'application/json' },
         ),
       );
-      asset = (await api(`${path}/photo-assets`, { method: 'POST', body: form })).data;
+      photoAssetId = (await api(`${path}/photo-assets`, { method: 'POST', body: form })).data.id;
     }
     const sourceIds = new Map();
     for (const source of data.sources) {
@@ -217,7 +223,7 @@ try {
           tagIds,
           photos: [
             {
-              photoAssetId: asset.id,
+              photoAssetId,
               displayOrder: 1,
               altText: data.photo.altText,
               caption: data.photo.caption,
@@ -250,6 +256,8 @@ try {
     const preview = (await api(`${path}/draft/preview`, { method: 'POST', body: expected })).data;
     if (!preview.canPublish)
       throw Error(`게시 요건 미충족: ${preview.violations.map((v) => v.code).join(', ')}`);
+    // 사진 차단은 도시 편집권과 독립적이므로 미리보기 후 다른 사본까지 다시 확인함.
+    selectKyotoPhotoId(data.photo, cityPhotos(cityId), photoAssetId);
     await api(`${path}/draft/publications`, { method: 'POST', body: expected });
     lease = null;
     const { data: published } = await api(`/cities/${cityId}`);
