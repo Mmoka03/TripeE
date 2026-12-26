@@ -133,8 +133,9 @@ body:has(.adm-photo-upload[open]) {
   background: rgb(8 28 24 / 43%);
 }
 .adm-photo-upload form {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   align-items: stretch;
   gap: 0;
   padding: 0;
@@ -148,6 +149,8 @@ body:has(.adm-photo-upload[open]) {
   min-width: 0;
   padding: 20px var(--photo-pad);
   border: 0;
+}
+.adm-photo-upload .photo-scroll {
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -328,11 +331,19 @@ body:has(.adm-photo-upload[open]) {
   }
 }
 @media (max-height: 440px) {
-  .adm-photo-upload form {
+  .adm-photo-upload .photo-bar,
+  .adm-photo-upload .photo-submit {
+    padding-block: 2px;
+    gap: 8px;
+  }
+  .adm-photo-upload .photo-submit span {
+    max-height: 24dvh;
     overflow: auto;
-    display: block;
   }
   .adm-photo-upload fieldset {
-    overflow: visible;
+    padding-block: 8px;
+  }
+  .adm-photo-upload .photo-scroll :is(input, select, textarea) {
+    scroll-margin-block: 6px;
   }
 }

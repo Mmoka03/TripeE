@@ -7,6 +7,20 @@ const kinds = { LOCAL_CAUTION: '현지 유의사항', OFFICIAL_ADVISORY: '공식
 const scopes = { COUNTRY_WIDE: '전국', REGION: '지역', CITY: '도시', SPECIFIC_PLACE: '특정 장소' };
 const coverages = { WHOLE_CITY: '도시 전체', PART_OF_CITY: '도시 일부' };
 
+export function safetyProblemControl(form, { field, index, sourceIndex }) {
+  if (field === 'reviewState') return form.querySelector('.adm-safety-fields select');
+  const item = form.querySelector(`[data-safety-index="${index}"]`);
+  if (!item) return null;
+  if (field === 'sources') return item.querySelector('.adm-source-picker summary');
+  if (field === 'evidenceNote' || field === 'reviewAction') {
+    const source = item.querySelectorAll('.adm-draft-source')[sourceIndex];
+    return field === 'reviewAction'
+      ? source?.querySelector('input[type="checkbox"]')
+      : source?.querySelectorAll('textarea')[1];
+  }
+  return item.querySelector(`[name="${field}"], [data-safety-field="${field}"] :is(select, input)`);
+}
+
 export default function AdminSafetyFields({ api, form, onChange, country = false }) {
   function replace(index, patch) {
     onChange({
@@ -15,6 +29,7 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
         i === index
           ? {
               ...item,
+              untouched: false,
               sources: item.sources.map((s) => ({ ...s, reviewAction: 'KEEP' })),
               ...patch,
             }
@@ -31,6 +46,7 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
         ...form.items,
         {
           editKey: crypto.randomUUID(),
+          untouched: true,
           kind: 'LOCAL_CAUTION',
           assessment: 'CAUTION',
           officialLevel: null,
@@ -65,7 +81,11 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
         const change = (key, value) => replace(index, { [key]: value });
         const official = item.kind === 'OFFICIAL_ADVISORY';
         return (
-          <section className="adm-card" key={item.id || item.editKey || index}>
+          <section
+            className="adm-card"
+            data-safety-index={index}
+            key={item.id || item.editKey || index}
+          >
             <h3>
               {index + 1}. {item.title || '새 안전정보'}
             </h3>
@@ -82,17 +102,20 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
                   })
                 }
               />
-              <Choice
-                label="게시 상태"
-                value={item.reliabilityStatus || 'ACTIVE'}
-                options={reliabilityStatuses}
-                onChange={(reliabilityStatus) =>
-                  replace(index, {
-                    reliabilityStatus,
-                    conflictSummary: reliabilityStatus === 'CONFLICT' ? item.conflictSummary : null,
-                  })
-                }
-              />
+              <div data-safety-field="reliabilityStatus">
+                <Choice
+                  label="게시 상태"
+                  value={item.reliabilityStatus || 'ACTIVE'}
+                  options={reliabilityStatuses}
+                  onChange={(reliabilityStatus) =>
+                    replace(index, {
+                      reliabilityStatus,
+                      conflictSummary:
+                        reliabilityStatus === 'CONFLICT' ? item.conflictSummary : null,
+                    })
+                  }
+                />
+              </div>
               {official && (
                 <Choice
                   label="여행경보"
@@ -114,20 +137,24 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
                   onChange={(v) => change('officialLevel', v)}
                 />
               )}
-              <Choice
-                label="원문 적용 범위"
-                disabled={country}
-                value={item.scopeType || ''}
-                options={{ '': '선택', ...scopes }}
-                onChange={(v) => change('scopeType', v)}
-              />
-              <Choice
-                label="도시 적용 범위"
-                disabled={country}
-                value={item.cityCoverage || ''}
-                options={{ '': '선택', ...coverages }}
-                onChange={(v) => change('cityCoverage', v)}
-              />
+              <div data-safety-field="scopeType">
+                <Choice
+                  label="원문 적용 범위"
+                  disabled={country}
+                  value={item.scopeType || ''}
+                  options={{ '': '선택', ...scopes }}
+                  onChange={(v) => change('scopeType', v)}
+                />
+              </div>
+              <div data-safety-field="cityCoverage">
+                <Choice
+                  label="도시 적용 범위"
+                  disabled={country}
+                  value={item.cityCoverage || ''}
+                  options={{ '': '선택', ...coverages }}
+                  onChange={(v) => change('cityCoverage', v)}
+                />
+              </div>
             </div>
             {[
               ['title', '제목', 200],
@@ -137,6 +164,7 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
             ].map(([key, label, limit]) => (
               <Field label={label} key={key}>
                 <textarea
+                  name={key}
                   value={item[key] || ''}
                   maxLength={limit}
                   rows={key === 'body' ? 3 : 1}
@@ -150,13 +178,16 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
                 value={item.effectiveFrom}
                 onChange={(v) => change('effectiveFrom', v)}
               />
-              <InstantField
-                label="예정 종료"
-                value={item.effectiveUntil}
-                onChange={(v) => change('effectiveUntil', v)}
-              />
+              <div data-safety-field="effectiveUntil">
+                <InstantField
+                  label="예정 종료"
+                  value={item.effectiveUntil}
+                  onChange={(v) => change('effectiveUntil', v)}
+                />
+              </div>
               <Field label="노출 순서">
                 <input
+                  name="displayOrder"
                   type="number"
                   min="1"
                   value={item.displayOrder}
@@ -167,6 +198,7 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
             {item.reliabilityStatus === 'CONFLICT' && (
               <Field label="원문별 상충 내용 (공개)">
                 <textarea
+                  name="conflictSummary"
                   maxLength={2000}
                   value={item.conflictSummary || ''}
                   onChange={(e) => change('conflictSummary', e.target.value)}
@@ -175,6 +207,7 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
             )}
             <Field label="비공식 출처 예외 승인 사유 (관리자용)">
               <textarea
+                name="exceptionReason"
                 maxLength={2000}
                 value={item.exceptionReason || ''}
                 onChange={(e) => change('exceptionReason', e.target.value)}
@@ -188,7 +221,21 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
             />
             <button
               type="button"
-              onClick={() => onChange({ ...form, items: form.items.filter((_, i) => i !== index) })}
+              onClick={(event) => {
+                const section = event.currentTarget.closest('[data-safety-index]');
+                const registering = section.querySelector('.adm-source-picker fieldset');
+                if (
+                  (!item.untouched || registering) &&
+                  !window.confirm(
+                    `${index + 1}번 안전정보 항목을 제외할까요? 이 항목에 입력한 문안과 출처 연결이 사라져요.`,
+                  )
+                )
+                  return;
+                const next = section.nextElementSibling;
+                const target = next.matches('button') ? next : next.querySelector('select');
+                onChange({ ...form, items: form.items.filter((_, i) => i !== index) });
+                target?.focus();
+              }}
             >
               항목 제외
             </button>

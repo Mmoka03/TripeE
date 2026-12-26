@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "test:admin": "node --test src/admin/demoService.test.js src/admin/adminApi.test.js src/admin/sessionActivity.test.js src/admin/draftSession.test.js",
+    "test:admin": "node --test src/admin/demoService.test.js src/admin/adminApi.test.js src/admin/cityCreation.test.js src/admin/sessionActivity.test.js src/admin/safetyEditor.test.js src/admin/draftSession.test.js",
     "test:public": "node --test src/cityClusters.test.js tests/intro-examples.test.js tests/illustrations.test.js src/publicApi.test.js src/cityGuide.test.js",
     "preview": "vite preview --host 127.0.0.1"
   },

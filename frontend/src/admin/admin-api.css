@@ -92,6 +92,11 @@
   padding: 20px 4px;
   text-align: left;
 }
+@media (max-height: 540px) {
+  .admin-api-app .adm-header {
+    position: static;
+  }
+}
 .adm-api-city-name {
   display: grid;
   flex: 1;

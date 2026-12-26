@@ -26,6 +26,7 @@ function violationLabel(violation, draft) {
 }
 
 export default function AdminPublicationPreview({
+  cityId,
   preview,
   tags,
   busy,
@@ -47,7 +48,7 @@ export default function AdminPublicationPreview({
   return (
     <section className="adm-card adm-publication-preview" aria-labelledby="publication-heading">
       <h3 id="publication-heading" ref={heading} tabIndex={-1}>
-        게시 내용 확인
+        게시 내용 확인 · 도시 #{cityId}
       </h3>
       <p>저장된 초안 전체를 공개 화면에 반영합니다. 아직 게시하지 않았어요.</p>
       {canPublish ? (

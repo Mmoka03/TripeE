@@ -3,14 +3,15 @@ import { Field, Badge } from './AdminFields';
 import { safeLink } from '../publicApi';
 import './draft-photos.css';
 import { RightsFields, resetCheck } from './PhotoRights';
-import { photoMetadata, rightsIssue, focusPoint } from './photoPolicy';
+import { photoMetadata, rightsViolation, focusPoint } from './photoPolicy';
 
 function errorFor(file, info) {
-  if (!file?.size) return '사진 파일을 선택해 주세요.';
+  if (!file?.size) return { field: 'file', message: '사진 파일을 선택해 주세요.' };
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
-    return 'JPG, PNG, WebP 파일을 선택해 주세요.';
-  if (file.size > 10 * 1024 * 1024) return '10 MiB 이하의 사진을 선택해 주세요.';
-  return rightsIssue(info);
+    return { field: 'file', message: 'JPG, PNG, WebP 파일을 선택해 주세요.' };
+  if (file.size > 10 * 1024 * 1024)
+    return { field: 'file', message: '10 MiB 이하의 사진을 선택해 주세요.' };
+  return rightsViolation(info);
 }
 
 export function PhotoUpload({ editor, blocked, onClose }) {
@@ -21,9 +22,27 @@ export function PhotoUpload({ editor, blocked, onClose }) {
   const [sending, setSending] = useState(false);
   const pending = useRef(false);
   useEffect(() => {
+    if (!error) return;
+    // 오류 안내가 생기거나 화면이 회전해도 포커스가 있는 입력란을 보이게 함.
+    const scroll = dialog.current.querySelector('.photo-scroll');
+    const observer = new ResizeObserver(() => {
+      const active = document.activeElement;
+      if (scroll.contains(active)) active.scrollIntoView({ block: 'center', inline: 'nearest' });
+    });
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, [error]);
+  useEffect(() => {
     const node = dialog.current;
+    const opener = document.activeElement;
     node.showModal();
-    return () => node.close();
+    return () => {
+      node.close();
+      if (opener?.isConnected && opener !== document.body) {
+        opener.focus({ preventScroll: true });
+        opener.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    };
   }, []);
   useEffect(() => {
     if (
@@ -50,7 +69,10 @@ export function PhotoUpload({ editor, blocked, onClose }) {
     const metadata = photoMetadata(data);
     const issue = errorFor(file, metadata);
     if (issue) {
-      setError(issue);
+      setError(issue.message);
+      const input = event.currentTarget.elements.namedItem(issue.field);
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: 'center', inline: 'nearest' });
       return;
     }
     pending.current = true;
@@ -88,52 +110,56 @@ export function PhotoUpload({ editor, blocked, onClose }) {
             ×
           </button>
         </div>
-        <fieldset
-          disabled={sending}
-          onChange={(event) => {
-            setError('');
-            resetCheck(event);
-          }}
-        >
-          <div className="photo-input-grid">
-            <div>
-              <Field label="사진 파일 (필수)" hint="JPG, PNG, WebP · 최대 10 MiB, 4천만 화소">
-                <input
-                  required
-                  name="file"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(event) => setFile(event.target.files[0] || null)}
-                />
-              </Field>
-              {preview && (
-                <img
-                  className="photo-preview"
-                  src={preview}
-                  alt="추가할 사진 미리보기"
-                  onError={() => {
-                    setPreview('');
-                    setError('사진을 미리 볼 수 없어요. 파일을 확인해 주세요.');
-                  }}
-                />
-              )}
-              <Field label="사진 대체 텍스트" hint="게시 전까지 사진 속 장면을 설명해 주세요.">
-                <input name="altText" maxLength={500} />
-              </Field>
-              <Field label="사진 설명">
-                <input name="caption" maxLength={1000} />
-              </Field>
+        <div className="photo-scroll">
+          <fieldset
+            disabled={sending}
+            onChange={(event) => {
+              setError('');
+              resetCheck(event);
+            }}
+          >
+            <div className="photo-input-grid">
+              <div>
+                <Field label="사진 파일 (필수)" hint="JPG, PNG, WebP · 최대 10 MiB, 4천만 화소">
+                  <input
+                    required
+                    name="file"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(event) => setFile(event.target.files[0] || null)}
+                  />
+                </Field>
+                {preview && (
+                  <img
+                    className="photo-preview"
+                    src={preview}
+                    alt="추가할 사진 미리보기"
+                    onError={() => {
+                      setPreview('');
+                      setError('사진을 미리 볼 수 없어요. 파일을 확인해 주세요.');
+                    }}
+                  />
+                )}
+                <Field label="사진 대체 텍스트" hint="게시 전까지 사진 속 장면을 설명해 주세요.">
+                  <input name="altText" maxLength={500} />
+                </Field>
+                <Field label="사진 설명">
+                  <input name="caption" maxLength={1000} />
+                </Field>
+              </div>
+              <RightsFields />
             </div>
-            <RightsFields />
-          </div>
-          <label className="photo-confirm">
-            <input type="checkbox" name="rightsConfirmed" required />
-            <span>
-              원문과 이용 조건을 확인했어요. (필수)
-              <small>등록 후 출처와 권리는 도시의 사진 권리·공개 관리에서 수정할 수 있어요.</small>
-            </span>
-          </label>
-        </fieldset>
+            <label className="photo-confirm">
+              <input type="checkbox" name="rightsConfirmed" required />
+              <span>
+                원문과 이용 조건을 확인했어요. (필수)
+                <small>
+                  등록 후 출처와 권리는 도시의 사진 권리·공개 관리에서 수정할 수 있어요.
+                </small>
+              </span>
+            </label>
+          </fieldset>
+        </div>
         <div className="photo-submit">
           {error || blocked ? (
             <span role="alert">{error || '편집 연결을 확인해 주세요.'}</span>
@@ -153,7 +179,7 @@ export function PhotoUpload({ editor, blocked, onClose }) {
   );
 }
 
-function FocusEditor({ photo, disabled, change }) {
+function FocusEditor({ photo, disabled, change, focusProps }) {
   const { focusX = 50, focusY = 50, asset } = photo;
   const coordinates = { left: focusX + '%', top: focusY + '%' };
   function choose(event) {
@@ -184,6 +210,7 @@ function FocusEditor({ photo, disabled, change }) {
         <label key={key}>
           {name}
           <input
+            {...(key === 'focusX' && focusProps)}
             type="range"
             min="0"
             max="100"
@@ -219,7 +246,7 @@ function FocusEditor({ photo, disabled, change }) {
   );
 }
 
-export function PhotoList({ photos, onChange, onAdd, blocked }) {
+export function PhotoList({ photos, onChange, onAdd, blocked, fieldProps }) {
   const first = Math.min(...photos.map((p) => Number(p.displayOrder)));
   const validOrder =
     photos.every((p) => Number.isInteger(Number(p.displayOrder)) && Number(p.displayOrder) > 0) &&
@@ -262,6 +289,7 @@ export function PhotoList({ photos, onChange, onAdd, blocked }) {
           <section key={asset.id} className="adm-card photo-row">
             <div>
               <FocusEditor
+                focusProps={fieldProps(`photos.${index}.focus`)}
                 photo={photo}
                 disabled={blocked}
                 change={(point) =>
@@ -332,6 +360,7 @@ export function PhotoList({ photos, onChange, onAdd, blocked }) {
               </div>
               <Field label="사진 대체 텍스트">
                 <input
+                  {...fieldProps(`photos.${index}.altText`)}
                   maxLength={500}
                   value={photo.altText ?? ''}
                   onChange={(e) => update(index, 'altText', e.target.value)}
@@ -339,6 +368,7 @@ export function PhotoList({ photos, onChange, onAdd, blocked }) {
               </Field>
               <Field label="사진 설명">
                 <input
+                  {...fieldProps(`photos.${index}.caption`)}
                   maxLength={1000}
                   value={photo.caption ?? ''}
                   onChange={(e) => update(index, 'caption', e.target.value)}
@@ -346,6 +376,7 @@ export function PhotoList({ photos, onChange, onAdd, blocked }) {
               </Field>
               <Field label="사진 노출 순서">
                 <input
+                  {...fieldProps(`photos.${index}.displayOrder`)}
                   type="number"
                   min={1}
                   max={2147483647}

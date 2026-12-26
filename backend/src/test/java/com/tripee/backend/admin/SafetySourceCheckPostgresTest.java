@@ -50,7 +50,8 @@ class SafetySourceCheckPostgresTest extends PostgresIntegrationTestBase {
     var third = next.plusHours(12);
     checks.record(checks.claim(url, third), third, "b".repeat(64));
     checks.record(ids, slot, null);
-    assertThat(checks.pending()).hasSize(2).allMatch(row -> row.outcome().equals("CHANGED") && row.cityId() != null);
+    assertThat(checks.pending()).hasSize(2).allMatch(row -> row.outcome().equals("CHANGED") && row.cityId() != null
+        && row.cityName().equals("이름 미등록"));
     var last = third.plusHours(12);
     checks.record(checks.claim(url, last), last, null);
     assertThat(checks.pending()).hasSize(2).allMatch(row -> row.outcome().equals("FAILED"));

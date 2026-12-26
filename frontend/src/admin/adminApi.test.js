@@ -65,6 +65,119 @@ test('전체 상태·빈 검색어·첫 페이지는 선택 필터와 커서를 
   assert.equal(calls[0].url, '/api/v1/admin/cities?limit=20');
 });
 
+const country = { id: '9007199254740993', code: 'JP', nameKo: '일본', nameEn: 'Japan' };
+const cityInput = {
+  countryId: country.id,
+  nameKo: '교토',
+  nameEn: null,
+  coordinates: { latitude: 35, longitude: 135 },
+  tagline: null,
+};
+const created = {
+  city: {
+    id: '9223372036854775807',
+    country,
+    visibility: 'HIDDEN',
+    nameKo: '교토',
+    nameEn: null,
+    publishedRevisionId: null,
+    draftRevisionId: '9007199254740995',
+    draftEditVersion: '0',
+    publishedSafetyRevisionId: null,
+  },
+  draftRevisionId: '9007199254740995',
+};
+const csrf = () => json({ headerName: 'X-CSRF-TOKEN', token: 'token' });
+const invalidResponse = { status: 502, code: 'INVALID_RESPONSE' };
+
+test('국가 목록은 CSRF 없이 조회하고 빈 목록과 큰 문자열 ID를 보존함', async () => {
+  const { api, calls } = mock([json({ items: [] }), json({ items: [country] })]);
+  const { signal } = new AbortController();
+  assert.deepEqual(await api.countries(signal), { items: [] });
+  assert.deepEqual(await api.countries(signal), { items: [country] });
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.url, '/api/v1/admin/countries');
+    assert.equal(call.method, 'GET');
+    assert.equal(call.signal, signal);
+    assert.equal(call.headers['X-CSRF-TOKEN'], undefined);
+  }
+});
+
+test('도시 생성은 CSRF와 입력을 한 번 전송하고 도시와 최초 초안 ID를 반환함', async () => {
+  const { api, calls } = mock([csrf(), json(created, 201)]);
+  const { signal } = new AbortController();
+  assert.deepEqual(await api.createCity(cityInput, signal), created);
+  assert.deepEqual(
+    calls.map(({ method, url }) => [method, url]),
+    [
+      ['GET', '/api/v1/admin/csrf'],
+      ['POST', '/api/v1/admin/cities'],
+    ],
+  );
+  assert.equal(calls[0].signal, signal);
+  assert.equal(calls[1].signal, signal);
+  assert.equal(calls[1].headers['X-CSRF-TOKEN'], 'token');
+  assert.equal(calls[1].headers['Content-Type'], 'application/json');
+  assert.equal(calls[1].headers['X-Edit-Lock-Token'], undefined);
+  assert.equal(calls[1].headers['If-Match'], undefined);
+  assert.deepEqual(JSON.parse(calls[1].body), cityInput);
+});
+
+test('국가 목록의 배열과 모든 항목의 ID를 확인하고 잘못된 성공 응답은 거부함', async () => {
+  for (const body of [
+    null,
+    {},
+    { items: {} },
+    { items: [null] },
+    { items: [country, { ...country, id: 1 }] },
+  ]) {
+    const { api } = mock([json(body)]);
+    await assert.rejects(api.countries(), invalidResponse);
+  }
+});
+
+test('생성 응답의 도시·초안 ID가 없거나 형식·소속이 맞지 않으면 재전송 없이 거부함', async () => {
+  const invalid = [
+    null,
+    {},
+    { ...created, city: null },
+    { ...created, city: { ...created.city, country: { ...country, id: '2' } } },
+    { ...created, city: { ...created.city, draftRevisionId: '3' } },
+  ];
+  for (const id of [undefined, null, 1, '', '0', '01', '-1', '1.5', '9223372036854775808']) {
+    invalid.push({ ...created, city: { ...created.city, id } });
+    invalid.push({ city: { ...created.city, draftRevisionId: id }, draftRevisionId: id });
+  }
+  for (const response of [
+    new Response(null, { status: 204 }),
+    ...invalid.map((body) => json(body, 201)),
+  ]) {
+    const { api, calls } = mock([csrf(), response]);
+    await assert.rejects(api.createCity(cityInput), invalidResponse);
+    assert.equal(calls.length, 2);
+  }
+});
+
+test('도시 생성 중 CSRF 거절·검증 오류·응답 유실·취소가 발생해도 자동 재시도하지 않음', async () => {
+  for (const [response, error] of [
+    [json({ code: 'CSRF_INVALID' }, 403), { status: 403, code: 'CSRF_INVALID' }],
+    [json({ code: 'VALIDATION_FAILED' }, 422), { status: 422, code: 'VALIDATION_FAILED' }],
+    [new TypeError('connection lost'), { status: 503, code: 'NETWORK_ERROR' }],
+    [new DOMException('Aborted', 'AbortError'), { name: 'AbortError' }],
+  ]) {
+    const { api, calls } = mock([csrf(), response]);
+    await assert.rejects(api.createCity(cityInput), error);
+    assert.equal(calls.length, 2);
+  }
+  const controller = new AbortController();
+  const { api, calls } = mock([csrf()]);
+  const pending = api.createCity(cityInput, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(calls.length, 1);
+});
+
 test('CSRF 오류는 변경 요청을 자동 재전송하지 않고 다음 수동 요청 때 갱신함', async () => {
   const { api, calls } = mock([
     json({ headerName: 'X-CSRF-TOKEN', token: 'old' }),
@@ -299,4 +412,33 @@ test('게시 검사와 게시 요청에 초안 버전·CSRF·편집권을 함께
     assert.equal(call.headers['X-Edit-Lock-Token'], 'lease');
     assert.deepEqual(JSON.parse(call.body), expected);
   }
+});
+
+test('중복 후보 조회는 생성과 분리하고 누락·잘못된 응답을 등록 허용으로 해석하지 않음', async () => {
+  const candidate = {
+    id: '1',
+    nameKo: '교토',
+    nameEn: null,
+    visibility: 'HIDDEN',
+    nameMatch: true,
+    coordinateMatch: false,
+    coordinates: null,
+  };
+  const csrf = () => json({ headerName: 'X-CSRF-TOKEN', token: 'test' });
+  const { api, calls } = mock([
+    csrf(),
+    json({ items: [candidate] }),
+    csrf(),
+    json({}),
+    json({ items: [candidate, candidate] }),
+    json({ items: [{ ...candidate, nameMatch: false }] }),
+  ]);
+  const body = { countryId: '1', nameKo: '교토', nameEn: null, coordinates: null, tagline: null };
+  assert.deepEqual(await api.cityDuplicates(body), [candidate]);
+  assert.equal(calls[1].url, '/api/v1/admin/cities/duplicates');
+  assert.deepEqual(JSON.parse(calls[1].body), body);
+  api.resetCsrf();
+  for (let i = 0; i < 3; i++)
+    await assert.rejects(api.cityDuplicates(body), { code: 'INVALID_RESPONSE' });
+  assert.equal(calls[2].url, '/api/v1/admin/csrf');
 });

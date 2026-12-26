@@ -1,0 +1,33 @@
+.adm-safety-editor :is(button, input, textarea, select, summary, .adm-message) {
+  scroll-margin-block: 105px;
+}
+.adm-safety-editor .adm-message:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.adm-safety-editor .adm-safety-problem {
+  position: sticky;
+  bottom: 8px;
+  z-index: 1;
+}
+.adm-safety-compare {
+  border: 1px solid var(--adm-border);
+  border-radius: 8px;
+  padding: 8px 16px;
+  overflow-wrap: anywhere;
+}
+.adm-safety-compare p {
+  white-space: pre-wrap;
+}
+@media (max-height: 540px) {
+  .admin-api-app .adm-safety-editor :is(button, input, textarea, select, summary) {
+    scroll-margin-block: 10px 82px;
+  }
+}
+@media (max-height: 360px), (max-width: 480px) {
+  .adm-safety-editor .adm-safety-problem {
+    font-size: 13px;
+    padding: 6px 10px;
+    bottom: 0;
+  }
+}

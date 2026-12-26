@@ -23,16 +23,18 @@ public class JdbcAdminCityCommands {
     this.json = json;
   }
 
+  public void requireCountry(long countryId, boolean forUpdate) {
+    jdbc.sql("SELECT id FROM country WHERE id=:id" + (forUpdate ? " FOR UPDATE" : ""))
+        .param("id", countryId).query(Long.class).optional()
+        .orElseThrow(() -> ApiException.validation("/countryId", "국가를 확인해 주세요."));
+  }
+
   public CreatedCityIds create(
       long countryId, long actorId, String nameKo, String nameEn, String tagline,
       BigDecimal latitude, BigDecimal longitude) {
-    boolean countryExists = jdbc.sql("SELECT EXISTS(SELECT 1 FROM country WHERE id = :id)")
-        .param("id", countryId).query(Boolean.class).single();
-    if (!countryExists) {
-      throw ApiException.validation("/countryId", "국가를 확인해 주세요.");
-    }
-    long cityId = jdbc.sql("INSERT INTO city(country_id) VALUES (:countryId) RETURNING id")
-        .param("countryId", countryId).query(Long.class).single();
+    long cityId = jdbc.sql("INSERT INTO city(country_id) SELECT id FROM country WHERE id=:countryId RETURNING id")
+        .param("countryId", countryId).query(Long.class).optional()
+        .orElseThrow(() -> ApiException.validation("/countryId", "국가를 확인해 주세요."));
     long revisionId = jdbc.sql("""
         INSERT INTO city_revision(city_id, revision_no, name_ko, name_en, latitude, longitude, tagline,
                                   created_by, updated_by)

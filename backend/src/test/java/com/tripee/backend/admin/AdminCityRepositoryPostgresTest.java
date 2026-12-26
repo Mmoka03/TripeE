@@ -75,6 +75,7 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(cities.list(null, "", "일본", 100)).extracting(City::id).contains(Long.toString(blank));
     assertThat(cities.list(blank, "", "", 100)).extracting(City::id).doesNotContain(Long.toString(blank));
     assertThat(cities.find(blank).nameKo()).isNull();
+    assertThat(cities.find(blank).coordinates()).isNull();
     assertThat(cities.find(blank).publishedRevisionId()).isNull();
     assertThat(cities.hasDisplayableRevision(blank)).isFalse();
     assertThat(cities.hasDisplayableRevision(Long.MAX_VALUE)).isFalse();
@@ -91,14 +92,27 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(cities.find(ids.cityId()).visibility()).isEqualTo("PREPARING");
     RepositoryFixtures.publish(jdbc, ids.cityId(), ids.draftRevisionId());
     long draft = jdbc.sql("""
-        insert into city_revision(city_id, revision_no, name_ko, name_en, created_by, updated_by)
-        values (:city, 2, '초안 이름', 'Draft name', 1, 1) returning id
+        insert into city_revision(city_id, revision_no, name_ko, name_en, latitude, longitude, tagline, created_by, updated_by)
+        values (:city, 2, '초안 이름', 'Draft name', 35, 135, '새 소개', 1, 1) returning id
         """).param("city", ids.cityId()).query(Long.class).single();
     jdbc.sql("update city set draft_revision_id=:draft where id=:city")
         .param("draft", draft).param("city", ids.cityId()).update();
     assertThat(cities.find(ids.cityId()).nameEn()).isEqualTo("Published name");
     assertThat(cities.list(null, "PUBLIC", "Draft name", 10)).isEmpty();
     assertThat(cities.list(null, "PUBLIC", "Published name", 10)).extracting(City::id)
+        .containsExactly(Long.toString(ids.cityId()));
+    assertThat(cities.find(ids.cityId()).coordinates().latitude()).isEqualByComparingTo("0");
+    assertThat(cities.list(null, "PUBLIC", "Published name", 10).getFirst().coordinates().longitude())
+        .isEqualByComparingTo("0");
+    assertThat(cities.currentRevisions(1)).filteredOn(r -> r.cityId() == ids.cityId())
+        .extracting(AdminCityRepository.CurrentRevision::nameEn).containsExactly("Draft name", "Published name");
+    assertThat(cities.currentRevisions(Long.MAX_VALUE)).isEmpty();
+    RepositoryFixtures.publish(jdbc, ids.cityId(), draft);
+    assertThat(cities.currentRevisions(1)).filteredOn(r -> r.cityId() == ids.cityId())
+        .extracting(AdminCityRepository.CurrentRevision::nameEn).containsExactly("Draft name");
+    assertThat(cities.find(ids.cityId()).coordinates().latitude()).isEqualByComparingTo("35");
+    assertThat(cities.list(null, "PUBLIC", "Published name", 10)).isEmpty();
+    assertThat(cities.list(null, "PUBLIC", "Draft name", 10)).extracting(City::id)
         .containsExactly(Long.toString(ids.cityId()));
     cities.changeVisibility(ids.cityId(), 1, "HIDDEN", cities.find(ids.cityId()));
     assertThat(cities.find(ids.cityId()).visibility()).isEqualTo("HIDDEN");
