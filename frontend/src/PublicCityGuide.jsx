@@ -519,6 +519,7 @@ export default function PublicCityGuide({ city, preview }) {
               {photo && (
                 <PhotoGallery photos={city.photos} current={photoIndex} onSelect={setPhotoId} />
               )}
+              {city.tagline?.trim() && <p className="guide-tagline">{city.tagline}</p>}
               <ExperienceList items={city.experiences.slice(0, 3)} />
               {city.tags.length > 0 && (
                 <ul className="guide-tags" aria-label="도시 특징">
