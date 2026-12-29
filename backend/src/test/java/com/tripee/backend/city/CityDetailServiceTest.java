@@ -6,6 +6,7 @@ import com.tripee.backend.service.city.CityDetailService;
 import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,7 +22,7 @@ class CityDetailServiceTest {
 
   @Test
   void allowsPreparingCitiesAndPassesThroughMissingCities() {
-    var preparing = json.readTree("{\"visibility\":\"PREPARING\",\"message\":\"준비 중\"}");
+    JsonNode preparing = json.readTree("{\"visibility\":\"PREPARING\",\"message\":\"준비 중\"}");
     when(repository.find(1)).thenReturn(Optional.of(preparing));
     when(repository.find(2)).thenReturn(Optional.empty());
 
@@ -31,7 +32,7 @@ class CityDetailServiceTest {
 
   @Test
   void rejectsPublishedCityWithoutRequiredSections() {
-    var incomplete = json.readTree("""
+    JsonNode incomplete = json.readTree("""
         {"visibility":"PUBLIC","photos":[],"experiences":[],"visitPeriods":[],
          "arrival":[],"localTransport":[],"considerations":[]}
         """);

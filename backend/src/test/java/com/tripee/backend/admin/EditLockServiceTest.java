@@ -41,12 +41,12 @@ class EditLockServiceTest {
   @Test
   void sessionExpiringWhileWaitingForCityLockCannotAcquireLease() {
     executeCallbacks();
-    var clock = mock(Clock.class);
+    Clock clock = mock(Clock.class);
     when(clock.instant()).thenReturn(now);
     var guarded = new EditLockService(repository, transactions, clock);
     var session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
-    var editor = UUID.randomUUID();
+    UUID editor = UUID.randomUUID();
     doAnswer(call -> {
       when(clock.instant()).thenReturn(now.plusSeconds(3600));
       return null;
@@ -61,18 +61,18 @@ class EditLockServiceTest {
   @Test
   void idleSessionCannotRenewAnOtherwiseValidLease() {
     executeCallbacks();
-    var clock = mock(Clock.class);
+    Clock clock = mock(Clock.class);
     when(clock.instant()).thenReturn(now);
-    var guarded = new EditLockService(repository, transactions, clock);
-    var session = new MockHttpSession();
+    EditLockService guarded = new EditLockService(repository, transactions, clock);
+    MockHttpSession session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now.minusSeconds(3599)));
-    var editor = UUID.randomUUID();
+    UUID editor = UUID.randomUUID();
     String[] savedHash = new String[1];
     doAnswer(call -> { savedHash[0] = call.getArgument(3); return null; })
         .when(repository).save(eq(1L), eq(7L), eq(editor), anyString(), eq(now));
     when(repository.find(1)).thenAnswer(call -> savedHash[0] == null ? Optional.empty()
         : Optional.of(new EditLockRepository.Lock(7, "A", editor, savedHash[0], now.plusSeconds(300))));
-    var lease = guarded.acquire(1, 7, editor, session);
+    EditLockService.Lease lease = guarded.acquire(1, 7, editor, session);
     // 잠금 유효 시간은 남았지만 요청이 DB 잠금을 기다리는 사이 비활동 세션이 만료됨.
     doAnswer(call -> { when(clock.instant()).thenReturn(now.plusSeconds(1)); return null; })
         .when(repository).lockCity(1);
@@ -127,7 +127,7 @@ class EditLockServiceTest {
   @Test
   void resumeRotatesTokenAndRejectsOldEditorStaleConfirmationAndOtherSession() {
     executeCallbacks();
-    var session = new MockHttpSession();
+    MockHttpSession session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
     EditLockRepository.Lock[] stored = new EditLockRepository.Lock[1];
     doAnswer(call -> {
@@ -136,14 +136,14 @@ class EditLockServiceTest {
       return null;
     }).when(repository).save(eq(1L), anyLong(), any(), anyString(), eq(now));
     when(repository.find(1)).thenAnswer(call -> Optional.ofNullable(stored[0]));
-    var first = service.acquire(1, 7, UUID.randomUUID(), session);
+    EditLockService.Lease first = service.acquire(1, 7, UUID.randomUUID(), session);
     var otherSession = new MockHttpSession();
     otherSession.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
     assertThatThrownBy(() -> service.resume(1, 8, first.editorInstanceId(), UUID.randomUUID(), session))
         .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
     assertThatThrownBy(() -> service.resume(1, 7, first.editorInstanceId(), UUID.randomUUID(), otherSession))
         .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
-    var resumed = service.resume(1, 7, first.editorInstanceId(), UUID.randomUUID(), session);
+    EditLockService.Lease resumed = service.resume(1, 7, first.editorInstanceId(), UUID.randomUUID(), session);
     assertThat(resumed.leaseToken()).isNotEqualTo(first.leaseToken());
     assertThat(service.withLease(1, 7, resumed.leaseToken(), session, () -> "saved")).isEqualTo("saved");
     assertThatThrownBy(() -> service.withLease(1, 7, first.leaseToken(), session, () -> "bad"))
@@ -162,7 +162,7 @@ class EditLockServiceTest {
     executeCallbacks();
     when(repository.find(1)).thenReturn(Optional.of(new EditLockRepository.Lock(
         7, "A", UUID.randomUUID(), "hash", now)));
-    var view = service.view(1);
+    EditLockService.View view = service.view(1);
     assertThat(view.isLocked()).isFalse();
     assertThat(view.owner()).isNull();
     verify(repository, never()).delete(anyLong());
@@ -171,11 +171,11 @@ class EditLockServiceTest {
   @Test
   void tokenCannotBeUsedFromAnotherSessionAndExpiredTokenCannotBeRenewed() throws Exception {
     executeCallbacks();
-    var originalSession = new MockHttpSession();
-    var otherSession = new MockHttpSession();
+    MockHttpSession originalSession = new MockHttpSession();
+    MockHttpSession otherSession = new MockHttpSession();
     originalSession.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
     otherSession.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
-    var editor = UUID.randomUUID();
+    UUID editor = UUID.randomUUID();
     String[] savedHash = new String[1];
     doAnswer(call -> {
       savedHash[0] = call.getArgument(3);
@@ -184,7 +184,7 @@ class EditLockServiceTest {
     when(repository.find(1)).thenAnswer(call -> savedHash[0] == null ? Optional.empty()
         : Optional.of(new EditLockRepository.Lock(7, "A", editor, savedHash[0], now.plusSeconds(300))));
 
-    var lease = service.acquire(1, 7, editor, originalSession);
+    EditLockService.Lease lease = service.acquire(1, 7, editor, originalSession);
     String expectedHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
         .digest(lease.leaseToken().getBytes(StandardCharsets.UTF_8)));
     assertThat(savedHash[0]).isEqualTo(expectedHash).isNotEqualTo(lease.leaseToken());
@@ -200,15 +200,15 @@ class EditLockServiceTest {
   @Test
   void validOwnerCanRenewAndUseLeaseWhileOtherActorsAndTokensCannot() {
     executeCallbacks();
-    var session = new MockHttpSession();
+    MockHttpSession session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
-    var editor = UUID.randomUUID();
+    UUID editor = UUID.randomUUID();
     String[] savedHash = new String[1];
     doAnswer(call -> { savedHash[0] = call.getArgument(3); return null; })
         .when(repository).save(eq(1L), eq(7L), eq(editor), anyString(), eq(now));
     when(repository.find(1)).thenAnswer(call -> savedHash[0] == null ? Optional.empty()
         : Optional.of(new EditLockRepository.Lock(7, "A", editor, savedHash[0], now.plusSeconds(300))));
-    var lease = service.acquire(1, 7, editor, session);
+    EditLockService.Lease lease = service.acquire(1, 7, editor, session);
     assertThat(service.withLease(1, 7, lease.leaseToken(), session, () -> "saved")).isEqualTo("saved");
     assertThat(service.heartbeat(1, 7, lease.leaseToken(), session).expiresAt()).isEqualTo(now.plusSeconds(300));
     verify(repository).renew(1, now);

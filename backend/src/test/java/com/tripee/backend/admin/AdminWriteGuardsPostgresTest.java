@@ -1,6 +1,8 @@
 package com.tripee.backend.admin;
 
 import com.tripee.backend.PostgresIntegrationTestBase;
+import com.tripee.backend.model.admin.CityModels;
+import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.AdminCityRepository;
 import com.tripee.backend.repository.admin.AuditRepository;
 import com.tripee.backend.repository.admin.DraftRepository;
@@ -10,9 +12,12 @@ import com.tripee.backend.service.admin.EditLockService;
 import com.tripee.backend.service.admin.SafetyService;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -24,10 +29,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -75,15 +82,15 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void rollingBackPublishedCopyRestoresCityAndAuditHistory() {
-    var initial = drafts.find(city).orElseThrow();
-    long revision = Long.parseLong(initial.get("revisionId").asString());
+    JsonNode initialDraft = drafts.find(city).orElseThrow();
+    long revision = Long.parseLong(initialDraft.get("revisionId").asString());
     transactions.executeWithoutResult(status -> {
-      drafts.replace(city, 1, initial, draft().put("tagline", "여행"));
+      drafts.replace(city, 1, initialDraft, draft().put("tagline", "여행"));
       RepositoryFixtures.publish(jdbc, city, revision);
       jdbc.sql("UPDATE city SET visibility = 'HIDDEN' WHERE id = :city").param("city", city).update();
     });
-    var published = cities.find(city);
-    var events = audit.list(city, null, 10);
+    CityModels.City publishedCity = cities.find(city);
+    List<JsonNode> events = audit.list(city, null, 10);
     transactions.executeWithoutResult(status -> {
       drafts.create(city, 1);
       assertThat(drafts.find(city)).isPresent();
@@ -91,7 +98,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
       status.setRollbackOnly();
     });
 
-    assertThat(cities.find(city)).isEqualTo(published);
+    assertThat(cities.find(city)).isEqualTo(publishedCity);
     assertThat(drafts.find(city)).isEmpty();
     assertThat(audit.list(city, null, 10)).isEqualTo(events);
     assertThat(jdbc.sql("SELECT count(*) FROM city_revision WHERE city_id = :city")
@@ -100,7 +107,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void rejectsWrongLeaseBeforeCheckingMissingIfMatch() throws Exception {
-    var before = drafts.find(city);
+    Optional<JsonNode> before = drafts.find(city);
     mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", "wrong").contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EDIT_LOCK_NOT_OWNED"));
@@ -109,27 +116,27 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void simultaneousPublicationsWithSameEtagCommitExactlyOneSafetyRevision() throws Exception {
-    var before = drafts.find(city);
-    var visibility = cities.find(city).visibility();
-    var other = secondAdmin();
-    var otherCsrf = AdminTestSessions.csrfFor(mvc, json, other);
-    var etag = safety.current(city).version();
-    var first = evidence();
-    var second = evidence();
+    Optional<JsonNode> before = drafts.find(city);
+    String visibility = cities.find(city).visibility();
+    MockHttpSession other = secondAdmin();
+    String otherCsrf = AdminTestSessions.csrfFor(mvc, json, other);
+    String etag = safety.current(city).version();
+    ObjectNode first = evidence();
+    ObjectNode second = evidence();
     ((ObjectNode) second.at("/items/0")).put("title", "관리자 B");
     var start = new CyclicBarrier(2);
-    try (var pool = Executors.newFixedThreadPool(2)) {
-      var a = pool.submit(() -> publishTogether(start, session, csrf, etag, first));
-      var b = pool.submit(() -> publishTogether(start, other, otherCsrf, etag, second));
-      var responses = List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS));
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      Future<MockHttpServletResponse> a = pool.submit(() -> publishTogether(start, session, csrf, etag, first));
+      Future<MockHttpServletResponse> b = pool.submit(() -> publishTogether(start, other, otherCsrf, etag, second));
+      List<MockHttpServletResponse> responses = List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS));
       assertThat(responses).extracting(r -> r.getStatus()).containsExactlyInAnyOrder(200, 412);
-      var current = safety.current(city).value();
-      for (var response : responses) {
-        var body = json.readTree(response.getContentAsByteArray());
-        if (response.getStatus() == 200) assertThat(body).isEqualTo(current);
+      JsonNode currentSafetyData = safety.current(city).value();
+      for (MockHttpServletResponse response : responses) {
+        JsonNode body = json.readTree(response.getContentAsByteArray());
+        if (response.getStatus() == 200) assertThat(body).isEqualTo(currentSafetyData);
         else assertThat(body.get("code").asString()).isEqualTo("SAFETY_VERSION_MISMATCH");
       }
-      var id = current.get("revisionId").asString();
+      String id = currentSafetyData.get("revisionId").asString();
       assertThat(cities.find(city).publishedSafetyRevisionId()).isEqualTo(id);
       assertThat(jdbc.sql("SELECT count(*) FROM safety_revision WHERE city_id=:id")
           .param("id", city).query(Long.class).single()).isEqualTo(1L);
@@ -151,15 +158,16 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void staleSafetyReportsCurrentRevisionAndPreservesDraftUntilReviewed() throws Exception {
-    var input = evidence();
-    var initial = safety.publish(city, 2, safety.current(city).version(), input, secondAdmin());
-    String base = initial.value().get("revisionId").asString();
+    ObjectNode input = evidence();
+    Versioned<JsonNode> initialSafety = safety.publish(city, 2, safety.current(city).version(), input, secondAdmin());
+    String base = initialSafety.value().get("revisionId").asString();
     writeSafety("/safety", input).andExpect(status().isOk());
-    var before = drafts.find(city).orElseThrow();
-    var published = safety.publish(city, 2, safety.current(city).version(), input, secondAdmin());
-    String latest = published.value().get("revisionId").asString();
-    var events = audit.list(city, null, 10);
-    var expected = json.createObjectNode();
+    JsonNode before = drafts.find(city).orElseThrow();
+    Versioned<JsonNode> publishedSafety = safety.publish(
+        city, 2, safety.current(city).version(), input, secondAdmin());
+    String latest = publishedSafety.value().get("revisionId").asString();
+    List<JsonNode> events = audit.list(city, null, 10);
+    ObjectNode expected = json.createObjectNode();
     expected.set("expectedRevisionId", before.get("revisionId"));
     expected.set("expectedEditVersion", before.get("editVersion"));
     postDraft("preview", expected).andExpect(status().isOk()).andExpect(jsonPath("$.canPublish").value(false));
@@ -176,7 +184,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(jsonPath("$.context.expectedSafetyRevisionId").value(base))
         .andExpect(jsonPath("$.context.currentSafetyRevisionId").value(latest));
     assertThat(drafts.find(city).orElseThrow()).isEqualTo(before);
-    assertThat(safety.current(city)).isEqualTo(published);
+    assertThat(safety.current(city)).isEqualTo(publishedSafety);
     assertThat(audit.list(city, null, 10)).isEqualTo(events);
     postDraft("safety-reviews", expected.put("reviewedPublicSafetyRevisionId", latest))
         .andExpect(status().isOk()).andExpect(jsonPath("$.baseSafetyRevisionId").value(latest));
@@ -190,18 +198,18 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
   @ParameterizedTest
   @ValueSource(strings = {"UTC", "Asia/Seoul"})
   void timestampsAreUtcRegardlessOfDatabaseSessionZone(String zone) throws Exception {
-    var input = evidence();
+    ObjectNode input = evidence();
     ((ObjectNode) input.at("/items/0")).put("effectiveFrom", "2026-04-01T09:00:00.123456+09:00");
     writeSafety("/safetyDraft", input).andExpect(status().isOk());
     safety.publish(city, 2, safety.current(city).version(), input, secondAdmin());
     transactions.executeWithoutResult(status -> {
       jdbc.sql("select set_config('TimeZone', :zone, true)").param("zone", zone).query(String.class).single();
-      var draft = drafts.find(city).orElseThrow();
-      var current = safety.current(city).value();
+      JsonNode draft = drafts.find(city).orElseThrow();
+      JsonNode currentSafetyData = safety.current(city).value();
       assertThat(draft.get("updatedAt").asString()).endsWith("Z");
-      assertThat(current.get("publishedAt").asString()).endsWith("Z");
-      for (var view : List.of(draft.get("safetyDraft"), current)) {
-        var item = view.at("/items/0");
+      assertThat(currentSafetyData.get("publishedAt").asString()).endsWith("Z");
+      for (JsonNode view : List.of(draft.get("safetyDraft"), currentSafetyData)) {
+        JsonNode item = view.at("/items/0");
         assertThat(item.get("effectiveFrom").asString()).isEqualTo("2026-04-01T00:00:00.123456Z");
         assertThat(item.get("effectiveUntil").isNull()).isTrue();
         assertThat(item.at("/sources/0/checkedAt").asString()).endsWith("Z");
@@ -241,44 +249,44 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
 
   private ResultActions writeSafety(String prefix, ObjectNode value) throws Exception {
     if (prefix.equals("/safetyDraft")) {
-      var input = draft();
+      ObjectNode input = draft();
       input.set("safetyDraft", value);
       return save(input);
     }
-    var current = safety.current(city);
+    Versioned<JsonNode> currentSafety = safety.current(city);
     if (prefix.equals("/safety")) {
-      var before = drafts.find(city).orElseThrow();
-      var request = json.createObjectNode();
+      JsonNode before = drafts.find(city).orElseThrow();
+      ObjectNode request = json.createObjectNode();
       request.set("expectedRevisionId", before.get("revisionId"));
       request.set("expectedEditVersion", before.get("editVersion"));
-      request.set("reviewedPublicSafetyRevisionId", current.value().get("revisionId"));
+      request.set("reviewedPublicSafetyRevisionId", currentSafety.value().get("revisionId"));
       request.set("safety", value);
       return mvc.perform(post(path + "/draft/safety-reviews").session(session).header("X-CSRF-TOKEN", csrf)
           .header("X-Edit-Lock-Token", lease).contentType(MediaType.APPLICATION_JSON).content(request.toString()));
     }
     return mvc.perform(put(path + "/safety").session(session).header("X-CSRF-TOKEN", csrf)
-        .header("If-Match", current.version()).contentType(MediaType.APPLICATION_JSON).content(value.toString()));
+        .header("If-Match", currentSafety.version()).contentType(MediaType.APPLICATION_JSON).content(value.toString()));
   }
 
   private void assertRejectedSafety(String prefix, ObjectNode input, String field) throws Exception {
-    var before = drafts.find(city);
-    var published = safety.current(city);
-    var events = audit.list(city, null, 10);
+    Optional<JsonNode> before = drafts.find(city);
+    Versioned<JsonNode> publishedSafety = safety.current(city);
+    List<JsonNode> events = audit.list(city, null, 10);
     writeSafety(prefix, input).andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
         .andExpect(jsonPath("$.violations[0].path").value(prefix + field));
     assertThat(drafts.find(city)).isEqualTo(before);
-    assertThat(safety.current(city)).isEqualTo(published);
+    assertThat(safety.current(city)).isEqualTo(publishedSafety);
     assertThat(audit.list(city, null, 10)).isEqualTo(events);
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"/safetyDraft", "/safety", ""})
   void rejectsRepeatedEvidenceEvenWhenOrderAndTimeOffsetDiffer(String prefix) throws Exception {
-    var input = evidence();
+    ObjectNode input = evidence();
     writeSafety(prefix, input).andExpect(status().isOk());
-    var items = (ArrayNode) input.get("items");
-    var first = (ObjectNode) items.get(0);
+    ArrayNode items = (ArrayNode) input.get("items");
+    ObjectNode first = (ObjectNode) items.get(0);
     ((ObjectNode) first.at("/sources/0")).put("reviewAction", "KEEP");
     items.add(first.deepCopy().put("displayOrder", 2).put("effectiveFrom", "2026-04-01T09:00:00+09:00"));
     assertRejectedSafety(prefix, input, "/items/1/sources/0/sourceDocumentId");
@@ -287,25 +295,25 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void reorderedItemsShareASourceButKeepIndependentChecks() throws Exception {
-    var input = evidence();
-    var items = (ArrayNode) input.get("items");
-    var first = (ObjectNode) items.get(0);
-    var second = first.deepCopy().put("displayOrder", 2).put("title", "두 번째");
+    ObjectNode input = evidence();
+    ArrayNode items = (ArrayNode) input.get("items");
+    ObjectNode first = (ObjectNode) items.get(0);
+    ObjectNode second = first.deepCopy().put("displayOrder", 2).put("title", "두 번째");
     items.add(second);
     writeSafety("/safetyDraft", input).andExpect(status().isOk());
-    var original = drafts.find(city).orElseThrow().at("/safetyDraft/items");
+    JsonNode original = drafts.find(city).orElseThrow().at("/safetyDraft/items");
     first.put("displayOrder", 2);
     second.put("displayOrder", 1);
-    for (var item : items) ((ObjectNode) item.at("/sources/0")).put("reviewAction", "KEEP");
+    for (JsonNode item : items) ((ObjectNode) item.at("/sources/0")).put("reviewAction", "KEEP");
     for (int i = 0; i < 2; i++) {
       writeSafety("/safetyDraft", input).andExpect(status().isOk());
-      var saved = drafts.find(city).orElseThrow().at("/safetyDraft/items");
+      JsonNode saved = drafts.find(city).orElseThrow().at("/safetyDraft/items");
       assertThat(saved.at("/0/sources")).isEqualTo(original.at("/1/sources"));
       assertThat(saved.at("/1/sources")).isEqualTo(original.at("/0/sources"));
     }
     ((ObjectNode) first.at("/sources/0")).put("evidenceNote", "수정한 근거");
     writeSafety("/safetyDraft", input).andExpect(status().isOk());
-    var updated = drafts.find(city).orElseThrow().at("/safetyDraft/items");
+    JsonNode updated = drafts.find(city).orElseThrow().at("/safetyDraft/items");
     assertThat(updated.at("/1/sources/0/checkedAt").isNull()).isTrue();
     assertThat(updated.at("/0/sources")).isEqualTo(original.at("/1/sources"));
   }
@@ -314,9 +322,9 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
   @ValueSource(strings = {"nameKo", "nameEn", "coordinates"})
   void preparingCityCannotDisappearFromPublicList(String field) throws Exception {
     cities.changeVisibility(city, 1, "PREPARING", cities.find(city));
-    var before = drafts.find(city);
-    var tag = draftEtag();
-    var events = audit.list(city, null, 10);
+    Optional<JsonNode> before = drafts.find(city);
+    String tag = draftEtag();
+    List<JsonNode> events = audit.list(city, null, 10);
     assertThat(publicCities.list(null)).anyMatch(c -> c.id().equals(Long.toString(city)));
     save(draft().putNull(field)).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("PREPARING_REQUIRES_REVISION"));
@@ -334,8 +342,8 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
   @ParameterizedTest
   @ValueSource(strings = {"/safetyDraft", "/safety", ""})
   void validatesTimePrecisionAndRangeBeforeWritingSafety(String prefix) throws Exception {
-    var input = evidence();
-    var item = (ObjectNode) input.at("/items/0");
+    ObjectNode input = evidence();
+    ObjectNode item = (ObjectNode) input.at("/items/0");
     item.put("effectiveUntil", "2026-04-01T09:00:00+09:00");
     assertRejectedSafety(prefix, input, "/items/0/effectiveUntil");
     item.put("effectiveUntil", "2026-03-31T23:59:59Z");
@@ -352,15 +360,15 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void batchSourceLookupReportsTheMissingLinkIndexAndKeepsExistingChecks() throws Exception {
-    var value = evidence();
-    var links = (ArrayNode) value.at("/items/0/sources");
+    ObjectNode value = evidence();
+    ArrayNode links = (ArrayNode) value.at("/items/0/sources");
     links.add(((ObjectNode) links.get(0)).deepCopy().put("sourceDocumentId", "9223372036854775807"));
     assertRejectedSafety("/safetyDraft", value, "/items/0/sources/1/sourceDocumentId");
-    var input = draft();
-    var content = input.putArray("contentItems").addObject().putNull("id").put("kind", "EXPERIENCE")
+    ObjectNode input = draft();
+    ObjectNode content = input.putArray("contentItems").addObject().putNull("id").put("kind", "EXPERIENCE")
         .put("title", "항목").put("body", "내용").put("displayOrder", 1).put("isSelected", true);
     content.set("sources", links);
-    var before = drafts.find(city);
+    Optional<JsonNode> before = drafts.find(city);
     save(input).andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.violations[0].path").value("/contentItems/0/sources/1/sourceDocumentId"));
     assertThat(drafts.find(city)).isEqualTo(before);

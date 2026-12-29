@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.*;
@@ -40,15 +41,15 @@ class AuditServiceTest {
 
   @Test
   void paginatesWithoutRepeatingItemsAndBindsCursorToCity() {
-    var newest = json.readTree("{\"id\":\"3\"}");
-    var older = json.readTree("{\"id\":\"2\"}");
+    JsonNode newest = json.readTree("{\"id\":\"3\"}");
+    JsonNode older = json.readTree("{\"id\":\"2\"}");
     when(repository.list(1L, null, 2)).thenReturn(List.of(newest, older));
     when(repository.list(1L, 3L, 2)).thenReturn(List.of(older));
-    var first = service.list("1", null, 1);
+    AuditService.Page first = service.list("1", null, 1);
     assertThat(first.items()).containsExactly(newest);
     // 이전에 발급한 커서와 호환되어야 함. {"before":3,"cityRefId":1}
     assertThat(first.nextCursor()).isEqualTo("eyJiZWZvcmUiOjMsImNpdHlSZWZJZCI6MX0");
-    var second = service.list("1", first.nextCursor(), 1);
+    AuditService.Page second = service.list("1", first.nextCursor(), 1);
     assertThat(second.items()).containsExactly(older);
     assertThat(second.nextCursor()).isNull();
     assertThatThrownBy(() -> service.list("2", first.nextCursor(), 1)).isInstanceOf(ApiException.class);

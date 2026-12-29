@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
+import tools.jackson.databind.JsonNode;
 import static com.tripee.backend.admin.AdminMockFixtures.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -27,7 +28,7 @@ class AdminCityControllerTest extends AdminHttpTestBase {
     mvc.perform(auth(get(ROOT+"/cities"))).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.items").isEmpty()).andExpect(jsonPath("$.nextCursor").isEmpty());
   }
   @Test void createAndFindExposeLocationAndEtag() throws Exception {
-    var input=body("{\"countryId\":\"1\",\"nameKo\":null,\"nameEn\":null,\"coordinates\":null,\"tagline\":null}");
+    JsonNode input = body("{\"countryId\":\"1\",\"nameKo\":null,\"nameEn\":null,\"coordinates\":null,\"tagline\":null}");
     when(cities.create(input,ACTOR)).thenReturn(new AdminCityService.Created(city(),"101"));
     mvc.perform(auth(post(ROOT+"/cities")).contentType("application/json").content(input.toString()))
         .andExpect(status().isCreated()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("Location",CITY_PATH)).andExpect(jsonPath("$.city.id").value(CITY)).andExpect(jsonPath("$.draftRevisionId").value("101"));

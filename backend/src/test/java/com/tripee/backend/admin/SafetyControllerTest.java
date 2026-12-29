@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
+import tools.jackson.databind.JsonNode;
 import static com.tripee.backend.admin.AdminMockFixtures.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -12,7 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SafetyControllerTest extends AdminHttpTestBase {
   static final String PATH=CITY_PATH+"/safety";
   @Test void readAndIndependentPublishNeedNoGeneralEditToken() throws Exception {
-    var result=new Versioned<>(fixture("safety"),"\"safety-new\"");var input=body("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
+    Versioned<JsonNode> result = new Versioned<>(fixture("safety"),"\"safety-new\"");
+    JsonNode input = body("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
     when(safety.current(CITY_ID)).thenReturn(result);
     mvc.perform(auth(get(PATH))).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("ETag",result.version())).andExpect(jsonPath("$.revisionId").value("5"));
     when(safety.publish(CITY_ID,ACTOR,"\"previous\"",input,session)).thenReturn(result);

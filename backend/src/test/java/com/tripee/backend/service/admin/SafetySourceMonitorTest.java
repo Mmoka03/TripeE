@@ -17,15 +17,15 @@ import static org.mockito.Mockito.*;
 class SafetySourceMonitorTest {
   @Test
   void twoSlotsMatchNineAmAndNinePmInKorea() {
-    var before = Instant.parse("2026-12-04T11:59:59Z");
+    Instant before = Instant.parse("2026-12-04T11:59:59Z");
     assertThat(SafetySourceMonitor.slotAt(before).toInstant()).isEqualTo(Instant.parse("2026-12-04T00:00:00Z"));
     assertThat(SafetySourceMonitor.slotAt(before.plusSeconds(1)).toInstant()).isEqualTo(before.plusSeconds(1));
   }
 
   @Test
   void emptyConfigurationAndUnlinkedUrlsDoNotFetchOrRecord() {
-    var checks = mock(SafetySourceCheckRepository.class);
-    var clock = Clock.systemUTC();
+    SafetySourceCheckRepository checks = mock(SafetySourceCheckRepository.class);
+    Clock clock = Clock.systemUTC();
     new SafetySourceMonitor(checks, clock, "").checkSources();
     verifyNoInteractions(checks);
     String uri = "https://example.invalid/notice";

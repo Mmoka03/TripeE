@@ -18,8 +18,8 @@ class PhotoCleanupServiceTest {
 
   @Test
   void deletesQueuedFileAndKeepsInvalidPathForFurtherInspection() throws Exception {
-    var jobs = mock(PhotoCleanupRepository.class);
-    var photo = Files.writeString(root.resolve("photo.png"), "test");
+    PhotoCleanupRepository jobs = mock(PhotoCleanupRepository.class);
+    Path photo = Files.writeString(root.resolve("photo.png"), "test");
     when(jobs.pending()).thenReturn(List.of("photo.png", "../outside.png"));
 
     new PhotoCleanupService(jobs, root.toString()).cleanup();
@@ -31,9 +31,9 @@ class PhotoCleanupServiceTest {
 
   @Test
   void retriesAfterFileDeletionFails() throws Exception {
-    var jobs = mock(PhotoCleanupRepository.class);
-    var directory = Files.createDirectory(root.resolve("pending"));
-    var child = Files.writeString(directory.resolve("child"), "blocks deletion");
+    PhotoCleanupRepository jobs = mock(PhotoCleanupRepository.class);
+    Path directory = Files.createDirectory(root.resolve("pending"));
+    Path child = Files.writeString(directory.resolve("child"), "blocks deletion");
     when(jobs.pending()).thenReturn(List.of("pending"));
     var service = new PhotoCleanupService(jobs, root.toString());
     service.cleanup();

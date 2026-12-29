@@ -8,7 +8,9 @@ import com.tripee.backend.service.admin.PhotoCleanupService;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -37,10 +39,11 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void savesNullableMetadataAndUsesDatabaseTransactionTimeForConfirmation() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
-    var first = photos.insert(city, "unconfirmed.png", "https://example.org/a", null, null, null, null, false);
-    var second = photos.insert(city, "confirmed.png", "https://example.org/b", "작가", "CC0",
+    PhotoRepository.PhotoAsset first = photos.insert(
+        city, "unconfirmed.png", "https://example.org/a", null, null, null, null, false);
+    PhotoRepository.PhotoAsset second = photos.insert(city, "confirmed.png", "https://example.org/b", "작가", "CC0",
         "https://example.org/license", "출처 확인", true);
-    var dbTime = jdbc.sql("select current_timestamp").query(OffsetDateTime.class).single().toInstant();
+    Instant dbTime = jdbc.sql("select current_timestamp").query(OffsetDateTime.class).single().toInstant();
     assertThat(first.rightsCheckedAt()).isNull();
     assertThat(first.creatorName()).isNull();
     assertThat(first.licenseName()).isNull();
@@ -53,8 +56,9 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void publicAccessRequiresPublishedLinkAndDatabaseRejectsCrossCityLinks() {
-    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
-    var photo = photos.insert(ids.cityId(), "published.png", "https://example.org/a", null, "CC0", null, null, true);
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
+    PhotoRepository.PhotoAsset photo = photos.insert(
+        ids.cityId(), "published.png", "https://example.org/a", null, "CC0", null, null, true);
     long id = Long.parseLong(photo.id());
     assertThat(photos.storageKey(id, true)).contains("published.png");
     assertThat(photos.storageKey(id, false)).isEmpty();
@@ -63,10 +67,12 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(photos.storageKey(id, false)).isEmpty();
     RepositoryFixtures.publish(jdbc, ids.cityId(), ids.draftRevisionId());
     assertThat(photos.storageKey(id, false)).contains("published.png");
-    var unlinked = photos.insert(ids.cityId(), "unlinked.png", "https://example.org/b", null, null, null, null, false);
+    PhotoRepository.PhotoAsset unlinked = photos.insert(
+        ids.cityId(), "unlinked.png", "https://example.org/b", null, null, null, null, false);
     assertThat(photos.storageKey(Long.parseLong(unlinked.id()), false)).isEmpty();
     long otherCity = cities.create(1, 1, null, null, null, null, null).cityId();
-    var foreign = photos.insert(otherCity, "other-city.png", "https://example.org/c", null, null, null, null, false);
+    PhotoRepository.PhotoAsset foreign = photos.insert(
+        otherCity, "other-city.png", "https://example.org/c", null, null, null, null, false);
     long foreignId = Long.parseLong(foreign.id());
     assertThat(photos.storageKey(foreignId, false)).isEmpty();
     assertThat(photos.storageKey(foreignId, true)).contains("other-city.png");
@@ -91,7 +97,7 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
         select 'pending-' || n || '.png', current_timestamp + n * interval '1 second'
         from generate_series(1,101) n
         """).update();
-    var batch = cleanup.pending();
+    List<String> batch = cleanup.pending();
     assertThat(batch).hasSize(100).startsWith("pending-1.png").endsWith("pending-100.png")
         .doesNotContain("referenced.png", "pending-101.png");
     cleanup.completed("pending-1.png");
@@ -109,11 +115,11 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
         SELECT 'job' || n, current_timestamp + n * interval '1 second' FROM generate_series(1,101) n
         """).update();
     for (int n = 1; n <= 100; n++) {
-      var folder = Files.createDirectory(root.resolve("job" + n));
+      Path folder = Files.createDirectory(root.resolve("job" + n));
       Files.createFile(folder.resolve("child"));
     }
-    var last = Files.createFile(root.resolve("job101"));
-    var worker = new PhotoCleanupService(cleanup, root.toString());
+    Path last = Files.createFile(root.resolve("job101"));
+    PhotoCleanupService worker = new PhotoCleanupService(cleanup, root.toString());
     worker.cleanup();
     assertThat(last).exists();
     assertThat(cleanup.pending()).containsExactly("job101");

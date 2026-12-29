@@ -1,9 +1,11 @@
 package com.tripee.backend.admin;
 
 import com.tripee.backend.common.exception.Violation;
+import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.repository.admin.*;
 import com.tripee.backend.service.admin.*;
+import com.tripee.backend.service.admin.DraftService;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,9 +42,11 @@ class DraftPublicationServiceTest {
     when(repository.find(CITY_ID)).thenReturn(Optional.of(before));
   }
   @Test void validWholeReplacementReturnsNewDatabaseVersion() {
-    var input=fixture("write");var after=(ObjectNode)fixture("draft");after.put("editVersion","9007199254740994");
+    JsonNode input = fixture("write");
+    ObjectNode after = (ObjectNode) fixture("draft");
+    after.put("editVersion","9007199254740994");
     when(repository.find(CITY_ID)).thenReturn(Optional.of(before),Optional.of(after));
-    var result=service.replace(CITY_ID,ACTOR,TOKEN,ETAG,input,session);
+    Versioned<JsonNode> result = service.replace(CITY_ID,ACTOR,TOKEN,ETAG,input,session);
     assertThat(result.value()).isEqualTo(after);assertThat(result.version()).isEqualTo("\"draft-101-9007199254740994\"");
     verify(repository).replace(CITY_ID,ACTOR,before,input);
   }
@@ -54,24 +58,25 @@ class DraftPublicationServiceTest {
     verify(repository,never()).replace(anyLong(),anyLong(),any(),any());
   }
   @Test void malformedWholeDraftCannotReachWriteRepository() {
-    var input=fixture("write");((ArrayNode)input.get("tagIds")).add("2");
+    JsonNode input = fixture("write");
+    ((ArrayNode)input.get("tagIds")).add("2");
     assertThatThrownBy(()->service.replace(CITY_ID,ACTOR,TOKEN,ETAG,input,session))
         .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
     verify(repository,never()).replace(anyLong(),anyLong(),any(),any());
   }
   @Test void readyPreviewIsReadOnlyAndPublishUsesSameCheckedDraftAndSafety() {
     when(safety.current(CITY_ID)).thenReturn(Optional.of(publicSafety));
-    var preview=service.preview(CITY_ID,ACTOR,TOKEN,expected(),session);
+    DraftService.Preview preview = service.preview(CITY_ID,ACTOR,TOKEN,expected(),session);
     assertThat(preview.canPublish()).isTrue();assertThat(preview.violations()).isEmpty();assertThat(preview.editVersion()).isEqualTo(VERSION);
     verify(repository,never()).publish(anyLong(),anyLong(),any(),any());
     when(repository.publish(CITY_ID,ACTOR,before,publicSafety)).thenReturn(101L);when(cities.find(CITY_ID)).thenReturn(city());
-    var published=service.publish(CITY_ID,ACTOR,TOKEN,expected(),session);
+    DraftService.Published published = service.publish(CITY_ID,ACTOR,TOKEN,expected(),session);
     assertThat(published.revisionId()).isEqualTo(101);assertThat(published.city().get("id").asString()).isEqualTo(CITY);
     verify(repository).publish(CITY_ID,ACTOR,before,publicSafety);
   }
   @Test void incompletePhotoPreventsPublicationAndExplainsPreview() {
     ((ObjectNode)before.get("photos").get(0)).putNull("altText");when(safety.current(CITY_ID)).thenReturn(Optional.of(publicSafety));
-    var preview=service.preview(CITY_ID,ACTOR,TOKEN,expected(),session);
+    DraftService.Preview preview = service.preview(CITY_ID,ACTOR,TOKEN,expected(),session);
     assertThat(preview.canPublish()).isFalse();assertThat(preview.violations()).extracting(Violation::path).contains("/photos/0/altText");
     assertThatThrownBy(()->service.publish(CITY_ID,ACTOR,TOKEN,expected(),session)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PUBLICATION_NOT_READY"));
     verify(repository,never()).publish(anyLong(),anyLong(),any(),any());verifyNoInteractions(cities);
@@ -83,7 +88,8 @@ class DraftPublicationServiceTest {
     verify(repository,never()).publish(anyLong(),anyLong(),any(),any());verify(repository,never()).discard(anyLong(),anyLong(),any());
   }
   @Test void staleExpectedVersionStopsBeforeSafetyLookupAndPublication() {
-    var expected=(ObjectNode)expected();expected.put("expectedEditVersion","0");
+    ObjectNode expected = (ObjectNode) expected();
+    expected.put("expectedEditVersion","0");
     assertThatThrownBy(()->service.publish(CITY_ID,ACTOR,TOKEN,expected,session)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("DRAFT_VERSION_MISMATCH"));
     verifyNoInteractions(safety,cities);verify(repository,never()).publish(anyLong(),anyLong(),any(),any());
   }

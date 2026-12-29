@@ -1,6 +1,7 @@
 package com.tripee.backend.admin;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Instant;
 import com.tripee.backend.model.admin.CityModels;
 import tools.jackson.databind.JsonNode;
@@ -16,7 +17,7 @@ final class AdminMockFixtures {
   private AdminMockFixtures() {}
 
   static JsonNode fixture(String name) {
-    try (var stream = AdminMockFixtures.class.getResourceAsStream("/admin/http-fixtures.json")) {
+    try (InputStream stream = AdminMockFixtures.class.getResourceAsStream("/admin/http-fixtures.json")) {
       if (stream == null) throw new IllegalStateException("HTTP fixture resource missing");
       return JSON.readTree(stream).get(name);
     } catch (IOException error) { throw new IllegalStateException(error); }

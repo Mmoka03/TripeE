@@ -32,8 +32,8 @@ class EditLockRepositoryPostgresTest extends com.tripee.backend.PostgresIntegrat
 
   @Test
   void storesAndReleasesTheHashedLeaseUsingServerTimestamps() {
-    var editor = UUID.randomUUID();
-    var now = Instant.parse("2026-11-19T00:00:00Z");
+    UUID editor = UUID.randomUUID();
+    Instant now = Instant.parse("2026-11-19T00:00:00Z");
     locks.lockCity(1);
     locks.save(1, 7, editor, "a".repeat(64), now);
     assertThat(locks.find(1)).get().satisfies(lock -> {

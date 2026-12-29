@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -52,7 +53,7 @@ class SafetyServiceTest {
   void rejectsExpiredSessionsAndInvalidVersionPreconditionsBeforeWriting() {
     when(transactions.execute(any())).thenAnswer(call -> ((TransactionCallback<Object>) call.getArgument(0)).doInTransaction(null));
     when(safety.current(1)).thenReturn(Optional.of(json.readTree("{\"revisionId\":null,\"reviewState\":\"UNVERIFIED\",\"items\":[]}")));
-    var input = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
+    JsonNode input = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
     var session = new MockHttpSession();
     assertThatThrownBy(() -> service.publish(1, 1, null, input, session))
         .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("SESSION_EXPIRED"));

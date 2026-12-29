@@ -7,7 +7,10 @@ import java.util.Locale;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @TestConfiguration(proxyBeanMethods = false)
 class ContractCaptureConfiguration {
@@ -16,14 +19,14 @@ class ContractCaptureConfiguration {
     return builder -> builder.alwaysDo(result -> {
       String output = System.getProperty("tripee.contract.responses");
       if (output == null) return;
-      var request = result.getRequest();
-      var response = result.getResponse();
-      var record = json.createObjectNode();
+      MockHttpServletRequest request = result.getRequest();
+      MockHttpServletResponse response = result.getResponse();
+      ObjectNode record = json.createObjectNode();
       record.put("method", request.getMethod().toLowerCase(Locale.ROOT));
       record.put("path", request.getRequestURI().substring("/api/v1".length()));
       record.put("status", response.getStatus());
       record.put("contentType", response.getContentType());
-      var headers = record.putObject("headers");
+      ObjectNode headers = record.putObject("headers");
       for (String name : new String[]{"Cache-Control", "ETag", "Location", "Content-Disposition"}) {
         if (response.getHeader(name) != null) headers.put(name.toLowerCase(Locale.ROOT), response.getHeader(name));
       }

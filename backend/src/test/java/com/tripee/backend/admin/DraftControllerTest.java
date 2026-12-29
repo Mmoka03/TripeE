@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
+import tools.jackson.databind.JsonNode;
 import static com.tripee.backend.admin.AdminMockFixtures.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -14,7 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class DraftControllerTest extends AdminHttpTestBase {
   static final String PATH=CITY_PATH+"/draft";
   @Test void createAndReadReturnStringVersionsAndStrongValidator() throws Exception {
-    var response=new Versioned<>(fixture("draft"),"\"draft-101-v1\"");
+    Versioned<JsonNode> response = new Versioned<>(fixture("draft"),"\"draft-101-v1\"");
     when(drafts.create(CITY_ID,ACTOR,TOKEN,session)).thenReturn(response);
     when(drafts.find(CITY_ID,ACTOR,TOKEN,session)).thenReturn(response);
     mvc.perform(lease(post(PATH))).andExpect(status().isCreated()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("Location",PATH)).andExpect(header().string("ETag",response.version())).andExpect(jsonPath("$.editVersion").value(VERSION));
@@ -22,18 +23,19 @@ class DraftControllerTest extends AdminHttpTestBase {
     verify(drafts).create(CITY_ID,ACTOR,TOKEN,session);verify(drafts).find(CITY_ID,ACTOR,TOKEN,session);
   }
   @Test void replaceAndReviewForwardEntireJsonAndOwnershipContext() throws Exception {
-    var write=fixture("write");var response=new Versioned<>(fixture("draft"),"\"draft-new\"");
+    JsonNode write = fixture("write");
+    Versioned<JsonNode> response = new Versioned<>(fixture("draft"),"\"draft-new\"");
     when(drafts.replace(CITY_ID,ACTOR,TOKEN,"\"old\"",write,session)).thenReturn(response);
     mvc.perform(lease(put(PATH)).header("If-Match","\"old\"").contentType("application/json").content(write.toString()))
         .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("ETag",response.version())).andExpect(jsonPath("$.contentItems[0].sources[0].checkedBy.id").value("3"));
     verify(drafts).replace(CITY_ID,ACTOR,TOKEN,"\"old\"",write,session);
-    var review=body("{\"expectedRevisionId\":\"101\",\"expectedEditVersion\":\""+VERSION+"\",\"reviewedPublicSafetyRevisionId\":null,\"safety\":{\"reviewState\":\"UNVERIFIED\",\"items\":[]}}");
+    JsonNode review = body("{\"expectedRevisionId\":\"101\",\"expectedEditVersion\":\""+VERSION+"\",\"reviewedPublicSafetyRevisionId\":null,\"safety\":{\"reviewState\":\"UNVERIFIED\",\"items\":[]}}");
     when(drafts.reviewSafety(CITY_ID,ACTOR,TOKEN,review,session)).thenReturn(response);
     mvc.perform(lease(post(PATH+"/safety-reviews")).contentType("application/json").content(review.toString())).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("ETag",response.version()));
     verify(drafts).reviewSafety(CITY_ID,ACTOR,TOKEN,review,session);
   }
   @Test void previewAndPublishUseExpectedVersionAndLocation() throws Exception {
-    var expected=body("{\"expectedRevisionId\":\"101\",\"expectedEditVersion\":\""+VERSION+"\"}");
+    JsonNode expected = body("{\"expectedRevisionId\":\"101\",\"expectedEditVersion\":\""+VERSION+"\"}");
     when(drafts.preview(CITY_ID,ACTOR,TOKEN,expected,session)).thenReturn(new DraftService.Preview(CITY,"101",VERSION,fixture("safety"),fixture("draft"),true,List.of()));
     mvc.perform(lease(post(PATH+"/preview")).contentType("application/json").content(expected.toString()))
         .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.canPublish").value(true)).andExpect(jsonPath("$.editVersion").value(VERSION)).andExpect(jsonPath("$.violations").isEmpty());

@@ -33,7 +33,7 @@ class AuditControllerTest extends AdminHttpTestBase {
   }
   @ParameterizedTest @ValueSource(booleans={false,true})
   void missingHistoryIs404(boolean historical) throws Exception {
-    var error=new ApiException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","이력 없음");
+    ApiException error = new ApiException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","이력 없음");
     String path=historical ? CITY_PATH+"/revisions/101" : PATH+"/41";
     if(historical) when(audit.historicalPublication(CITY,"101")).thenThrow(error);else when(audit.find("41")).thenThrow(error);
     mvc.perform(auth(get(path))).andExpect(problem(404,"RESOURCE_NOT_FOUND",path));

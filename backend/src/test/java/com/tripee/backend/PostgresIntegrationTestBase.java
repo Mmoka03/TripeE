@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.Container;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 
@@ -24,12 +25,12 @@ public abstract class PostgresIntegrationTestBase {
 
   static synchronized PostgreSQLContainer database() {
     if (database != null) return database;
-    var container = new PostgreSQLContainer("postgres:18.6-trixie")
+    PostgreSQLContainer container = new PostgreSQLContainer("postgres:18.6-trixie")
         .withCommand("postgres", "-c", "shared_preload_libraries=pg_stat_statements")
         .withDatabaseName("tripee").withUsername("postgres").withPassword(UUID.randomUUID().toString());
     try {
       container.start();
-      var flyway = Flyway.configure()
+      Flyway flyway = Flyway.configure()
           .dataSource(container.getJdbcUrl(), container.getUsername(), container.getPassword())
           .schemas("tripee")
           .locations("filesystem:" + Path.of("db/migrations").toAbsolutePath())
@@ -64,7 +65,7 @@ public abstract class PostgresIntegrationTestBase {
   }
 
   private static void run(PostgreSQLContainer container, String... command) throws Exception {
-    var result = container.execInContainer(command);
+    Container.ExecResult result = container.execInContainer(command);
     if (result.getExitCode() != 0) throw new IllegalStateException("PostgreSQL initialization failed: " + result.getStderr());
   }
 }

@@ -9,7 +9,7 @@ final class RepositoryFixtures {
   private RepositoryFixtures() {}
 
   static boolean hasBinding(MockHttpSession session, long city) {
-    var bindings = (Map<?, ?>) session.getAttribute(EditLockService.class.getName() + ".bindings");
+    Map<?, ?> bindings = (Map<?, ?>) session.getAttribute(EditLockService.class.getName() + ".bindings");
     return bindings != null && bindings.containsKey(city);
   }
 

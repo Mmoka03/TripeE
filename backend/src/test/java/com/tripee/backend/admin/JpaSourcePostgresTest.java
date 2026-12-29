@@ -1,6 +1,7 @@
 package com.tripee.backend.admin;
 
 import com.tripee.backend.repository.admin.SourceRepository;
+import java.time.Instant;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -21,9 +22,10 @@ class JpaSourcePostgresTest extends com.tripee.backend.PostgresIntegrationTestBa
 
   @Test
   void savesAndSearchesLiteralTextInDescendingCursorOrder() {
-    var first = sources.create("https://example.org/source-one", "자료 100%", null);
-    var published = java.time.Instant.parse("2026-01-02T00:00:00Z");
-    var second = sources.create("https://example.org/source-two", "자료 100% 둘", "출판사", "GOVERNMENT", "SNS", published);
+    SourceRepository.Source first = sources.create("https://example.org/source-one", "자료 100%", null);
+    Instant published = Instant.parse("2026-01-02T00:00:00Z");
+    SourceRepository.Source second = sources.create(
+        "https://example.org/source-two", "자료 100% 둘", "출판사", "GOVERNMENT", "SNS", published);
     assertThat(first.createdAt()).isNotNull();
     assertThat(first.publisherType()).isEqualTo("UNKNOWN");
     assertThat(first.channel()).isEqualTo("UNKNOWN");

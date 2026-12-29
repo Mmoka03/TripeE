@@ -1,6 +1,7 @@
 package com.tripee.backend.admin;
 
 import com.tripee.backend.PostgresIntegrationTestBase;
+import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.AdminCityRepository;
 import com.tripee.backend.repository.admin.EditLockRepository;
 import com.tripee.backend.repository.admin.SourceRepository;
@@ -11,7 +12,9 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -23,7 +26,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -57,7 +62,7 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
         {"nameKo":"교토","nameEn":"Kyoto","coordinates":{"latitude":35,"longitude":135},
          "tagline":null,"tagIds":[],"photos":[],"contentItems":[],"safetyDraft":null}
         """);
-    var item = (ObjectNode) json.readTree(safety ? """
+    ObjectNode item = (ObjectNode) json.readTree(safety ? """
         {"kind":"LOCAL_CAUTION","assessment":"CAUTION","officialLevel":null,
          "scopeType":"CITY","originalScopeText":"교토","cityCoverage":"WHOLE_CITY",
          "cityScopeNote":"전역","title":"제목","body":"본문","displayOrder":1,
@@ -65,22 +70,22 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
         """ : """
         {"id":null,"kind":"EXPERIENCE","title":"제목","body":"본문","displayOrder":1,"isSelected":true}
         """);
-    var links = item.putArray("sources");
+    ArrayNode links = item.putArray("sources");
     for (int i = 0; i < size; i++) {
       String id = sources.create("https://example.org/" + city + "/" + i, "자료", null).id();
       links.addObject().put("sourceDocumentId", id).put("evidenceNote", "근거").put("reviewAction", "CONFIRM");
     }
     if (safety) input.putObject("safetyDraft").put("reviewState", "PARTIAL").putArray("items").add(item);
     else input.putArray("contentItems").add(item);
-    var first = save();
+    JsonNode first = save();
     if (!safety) item.set("id", first.at("/contentItems/0/id"));
-    for (var link : links) ((ObjectNode) link).put("reviewAction", "KEEP");
+    for (JsonNode link : links) ((ObjectNode) link).put("reviewAction", "KEEP");
   }
 
   private tools.jackson.databind.JsonNode save() {
-    var saved = drafts.replace(city, 1, token, version, input, session);
-    version = saved.version();
-    return saved.value();
+    Versioned<JsonNode> savedDraft = drafts.replace(city, 1, token, version, input, session);
+    version = savedDraft.version();
+    return savedDraft.value();
   }
 
   // 격리 컨테이너의 앱 계정이 실행한 최상위 SQL만 세며 통계 조회 자체는 제외한다.
@@ -104,19 +109,19 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
     boolean profile = Boolean.getBoolean("tripee.draftProfile");
     prepare(safety, size);
     String pointer = safety ? "/safetyDraft/items/0/sources" : "/contentItems/0/sources";
-    var original = save().at(pointer);
+    JsonNode original = save().at(pointer);
     assertThat(original.size()).isEqualTo(size);
     assertThat(original.get(0).get("checkedAt").isNull()).isFalse();
     if (profile) for (int i = 0; i < 4; i++) save();
     long[] durations = new long[profile ? 20 : 1];
-    var before = totals();
+    Totals before = totals();
     for (int i = 0; i < durations.length; i++) {
       long start = System.nanoTime();
-      var saved = save();
+      JsonNode savedDraftData = save();
       durations[i] = System.nanoTime() - start;
-      assertThat(saved.at(pointer)).isEqualTo(original);
+      assertThat(savedDraftData.at(pointer)).isEqualTo(original);
     }
-    var after = totals();
+    Totals after = totals();
     Arrays.sort(durations);
     double calls = (after.calls - before.calls) / (double) durations.length;
     double reads = (after.reads - before.reads) / (double) durations.length;
@@ -137,10 +142,10 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
   // 같은 도시에서 두 번째 연결이 잠금을 대기 중임을 확인한 뒤 저장한다.
   // 커밋 직전 PostgreSQL이 기록한 대기 시작 시각을 기준으로 경과 시간을 측정한다.
   private double concurrentWait() throws Exception {
-    try (var pool = Executors.newSingleThreadExecutor()) {
-      var result = transactions.execute(status -> {
+    try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+      WaitResult result = transactions.execute(status -> {
         rows.lockCity(city);
-        var contender = pool.submit(() -> rows.lockCity(city));
+        Future<?> contender = pool.submit(() -> rows.lockCity(city));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (waitMillis() == null) {
           if (System.nanoTime() > deadline) throw new AssertionError("대기 연결을 확인할 수 없습니다.");

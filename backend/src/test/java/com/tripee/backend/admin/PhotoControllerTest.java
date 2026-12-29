@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
 import static com.tripee.backend.admin.AdminMockFixtures.*;
 import static org.mockito.Mockito.*;
@@ -21,7 +22,7 @@ class PhotoControllerTest extends AdminHttpTestBase {
   MockMultipartFile metadata(String json){return new MockMultipartFile("metadata","metadata.json","application/json",json.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
   @Test void multipartPartsBindToServiceAndReturnAssetLocation() throws Exception {
     // 바이트 디코딩은 PhotoServiceTest 담당. 이 테스트는 multipart 바인딩 담당임.
-    var asset=new JsonMapper().treeToValue(fixture("photo"),Asset.class);
+    Asset asset = new JsonMapper().treeToValue(fixture("photo"),Asset.class);
     when(photos.upload(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any(),eq(body(METADATA)),isNull())).thenReturn(asset);
     mvc.perform(lease(multipart(PATH).file(file()).file(metadata(METADATA))))
         .andExpect(status().isCreated()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("Location","/api/v1/media/photo-assets/11")).andExpect(jsonPath("$.cityId").value(CITY));
@@ -32,7 +33,7 @@ class PhotoControllerTest extends AdminHttpTestBase {
   }
   @ParameterizedTest @ValueSource(strings={"file","metadata","malformed"})
   void missingAndMalformedPartsNeverReachPhotoService(String kind) throws Exception {
-    var request=multipart(PATH);
+    MockMultipartHttpServletRequestBuilder request = multipart(PATH);
     if(!kind.equals("file"))request.file(file());
     if(!kind.equals("metadata"))request.file(metadata(kind.equals("malformed") ? "{" : METADATA));
     mvc.perform(lease(request)).andExpect(problem(400,"MALFORMED_REQUEST",PATH));verifyNoInteractions(photos);

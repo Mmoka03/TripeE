@@ -3,6 +3,7 @@ package com.tripee.backend.admin;
 import com.tripee.backend.controller.admin.*;
 import com.tripee.backend.service.admin.*;
 import com.tripee.backend.repository.admin.*;
+import com.tripee.backend.repository.admin.AdminAccounts;
 import com.tripee.backend.config.admin.*;
 
 
@@ -33,7 +34,7 @@ class AdminAccountsPostgresTest extends com.tripee.backend.PostgresIntegrationTe
 
   @Test
   void readsLoginFieldsAndRetainsInactiveTagsForEditing() {
-    var account = accounts.find("admin").orElseThrow();
+    AdminAccounts.Account account = accounts.find("admin").orElseThrow();
     assertThat(account.id()).isEqualTo("9007199254740993");
     assertThat(account.displayName()).isEqualTo("A");
     assertThat(account.active()).isTrue();

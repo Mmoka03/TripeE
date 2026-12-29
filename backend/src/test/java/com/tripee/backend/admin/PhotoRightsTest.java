@@ -36,9 +36,9 @@ class PhotoRightsTest {
 
   @Test
   void refusesUnapprovedOrUnverifiedLicensesAndForgedAttributes() {
-    var old = by("2.5");
+    ObjectNode old = by("2.5");
     old.remove("sourceKind");
-    for (var data : new ObjectNode[]{old, by("4.1"), by("2.5").putNull("creatorName"),
+    for (ObjectNode data : new ObjectNode[]{old, by("4.1"), by("2.5").putNull("creatorName"),
         by("2.5").put("licenseName", "CC BY-SA 2.5"), by("2.5").put("rightsConfirmed", false),
         by("2.5").put("originalKey", "secret"), by("2.5").put("workTitle", "가".repeat(501)),
         by("2.5").put("sourceUrl", "https://a@example.org"), by("2.5").putNull("sourceUrl")}) {
@@ -60,7 +60,7 @@ class PhotoRightsTest {
 
   @Test
   void noConfiguredRetentionPeriodStillCleansOrphansButDoesNotScanEvidence() {
-    var repository = mock(PhotoRetentionRepository.class);
+    PhotoRetentionRepository repository = mock(PhotoRetentionRepository.class);
     var ref = new PhotoRetentionRepository.Ref(10, 1);
     when(repository.unlinked()).thenReturn(java.util.List.of(ref));
     new PhotoRetentionService(repository, 0).cleanup();

@@ -20,6 +20,8 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,9 +51,9 @@ class AdminSessionTest {
   }
 
   void csrf() throws Exception {
-    var request = get("/api/v1/admin/csrf");
+    MockHttpServletRequestBuilder request = get("/api/v1/admin/csrf");
     if (session != null) request.session(session);
-    var result = mvc.perform(request).andExpect(status().isOk()).andReturn();
+    MvcResult result = mvc.perform(request).andExpect(status().isOk()).andReturn();
     session = (MockHttpSession) result.getRequest().getSession(false);
     token = json.readTree(result.getResponse().getContentAsByteArray()).get("token").asString();
   }

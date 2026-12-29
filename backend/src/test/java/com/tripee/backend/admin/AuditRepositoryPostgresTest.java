@@ -1,6 +1,7 @@
 package com.tripee.backend.admin;
 
 import com.tripee.backend.PostgresIntegrationTestBase;
+import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.AdminCityRepository;
 import com.tripee.backend.repository.admin.AuditRepository;
 import com.tripee.backend.repository.admin.DraftRepository;
@@ -10,6 +11,8 @@ import com.tripee.backend.service.admin.EditLockService;
 import com.tripee.backend.service.admin.SafetyService;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -21,6 +24,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,14 +48,14 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void filtersPaginatesAndPreservesNullReferencesAndJsonTypes() {
-    var ids = cities.create(1, 1, null, null, null, null, null);
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, null, null, null, null, null);
     long first = Long.parseLong(audit.list(ids.cityId(), null, 1).getFirst().get("id").asString());
     long second = jdbc.sql("""
         insert into audit_event(actor_id,city_ref_id,safety_revision_ref_id,action,after_data)
         values (2,:city,9007199254740993,'SAFETY_PUBLISH',
           '{"text":"한글","number":3,"enabled":true,"nullable":null,"items":[1,2]}'::jsonb) returning id
         """).param("city", ids.cityId()).query(Long.class).single();
-    var latest = audit.list(ids.cityId(), null, 1);
+    List<JsonNode> latest = audit.list(ids.cityId(), null, 1);
     assertThat(latest).hasSize(1);
     assertThat(latest.getFirst().get("id").asString()).isEqualTo(Long.toString(second));
     assertThat(latest.getFirst().has("afterData")).isFalse();
@@ -61,7 +65,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.list(null, second, 100)).extracting(n -> n.get("id").asString()).contains(Long.toString(first));
     assertThat(audit.list(Long.MAX_VALUE, null, 100)).isEmpty();
     assertThat(audit.list(ids.cityId(), first, 1)).isEmpty();
-    var detail = audit.find(second).orElseThrow();
+    JsonNode detail = audit.find(second).orElseThrow();
     assertThat(detail.at("/actor/id").asString()).isEqualTo("2");
     assertThat(detail.at("/actor/displayName").asString()).isEqualTo("B");
     assertThat(detail.get("revisionRefId").isNull()).isTrue();
@@ -79,7 +83,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void historicalPublicationSelectsLatestPublishSnapshotForExactCityAndRevision() {
-    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
     assertThat(audit.historicalPublication(ids.cityId(), ids.draftRevisionId())).isEmpty();
     RepositoryFixtures.publish(jdbc, ids.cityId(), ids.draftRevisionId());
     assertThat(audit.historicalPublication(ids.cityId(), ids.draftRevisionId())).isEmpty();
@@ -93,7 +97,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
         insert into audit_event(actor_id,city_ref_id,revision_ref_id,action,before_data,after_data)
         values (1,:city,:revision,'UPDATE_DRAFT','{}','{"marker":"not a publication"}')
         """).param("city", ids.cityId()).param("revision", ids.draftRevisionId()).update();
-    var history = audit.historicalPublication(ids.cityId(), ids.draftRevisionId()).orElseThrow();
+    JsonNode history = audit.historicalPublication(ids.cityId(), ids.draftRevisionId()).orElseThrow();
     assertThat(history.at("/snapshot/marker").asString()).isEqualTo("latest");
     assertThat(history.get("revisionNo").asInt()).isEqualTo(1);
     assertThat(history.at("/publishedBy/id").asString()).isEqualTo("1");
@@ -104,10 +108,10 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void auditSurvivesPhysicalCityDeletionWithSnapshotIntact() {
-    var ids = cities.create(1, 1, null, null, null, null, null);
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, null, null, null, null, null);
     cities.delete(ids.cityId(), 1);
-    var event = audit.list(ids.cityId(), null, 1).getFirst();
-    var detail = audit.find(Long.parseLong(event.get("id").asString())).orElseThrow();
+    JsonNode event = audit.list(ids.cityId(), null, 1).getFirst();
+    JsonNode detail = audit.find(Long.parseLong(event.get("id").asString())).orElseThrow();
     assertThat(detail.get("action").asString()).isEqualTo("DELETE");
     assertThat(detail.get("afterData").isNull()).isTrue();
     assertThat(detail.at("/beforeData/city/id").asLong()).isEqualTo(ids.cityId());
@@ -123,15 +127,15 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void archivesActualFirstPublicationAndPreservesItAfterSafetyChangeAndDeletion() {
-    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
     long city = ids.cityId();
     jdbc.sql("INSERT INTO revision_tag(revision_id,tag_id) SELECT :revision,id FROM tag WHERE code='HISTORY'")
         .param("revision", ids.draftRevisionId()).update();
     drafts.publish(city, 1, drafts.find(city).orElseThrow(), safety.current(city).orElseThrow());
-    var published = safety.current(city).orElseThrow();
-    var event = audit.list(city, null, 1).getFirst();
+    JsonNode published = safety.current(city).orElseThrow();
+    JsonNode event = audit.list(city, null, 1).getFirst();
     long eventId = Long.parseLong(event.get("id").asString());
-    var history = audit.historicalPublication(city, ids.draftRevisionId()).orElseThrow().get("snapshot");
+    JsonNode history = audit.historicalPublication(city, ids.draftRevisionId()).orElseThrow().get("snapshot");
     assertThat(history.get("safety")).isEqualTo(published);
     assertThat(history.at("/country/nameKo").asString()).isEqualTo("일본");
     assertThat(history.at("/tags/0/labelKo").asString()).isEqualTo("역사");
@@ -149,17 +153,18 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void independentSafetyRecordsGeneralRevisionAndRepublishRetainsItsOriginalAuthor() {
-    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
     long city = ids.cityId();
-    var safetyInput = json.readTree("""
+    JsonNode safetyInput = json.readTree("""
         {"reviewState":"UNVERIFIED","items":[]}
         """);
-    var session = editor();
+    MockHttpSession session = editor();
     safetyService.publish(city, 1, safetyService.current(city).version(), safetyInput, session);
     assertThat(audit.list(city, null, 1).getFirst().get("revisionRefId").isNull()).isTrue();
     drafts.publish(city, 1, drafts.find(city).orElseThrow(), safety.current(city).orElseThrow());
-    var updated = safetyService.publish(city, 1, safetyService.current(city).version(), safetyInput, session);
-    var event = audit.list(city, null, 1).getFirst();
+    Versioned<JsonNode> updated = safetyService.publish(
+        city, 1, safetyService.current(city).version(), safetyInput, session);
+    JsonNode event = audit.list(city, null, 1).getFirst();
     assertThat(event.get("revisionRefId").asString()).isEqualTo(Long.toString(ids.draftRevisionId()));
     drafts.create(city, 2);
     long newId = drafts.publish(city, 2, drafts.find(city).orElseThrow(), updated.value());
@@ -170,10 +175,10 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   void failedPublicationAuditRollsBackCitySafetyAndLock() {
     long city = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE).cityId();
-    var session = editor();
+    MockHttpSession session = editor();
     locks.acquire(city, 1, java.util.UUID.randomUUID(), session);
-    var before = drafts.find(city);
-    var initial = safety.current(city);
+    Optional<JsonNode> before = drafts.find(city);
+    Optional<JsonNode> initial = safety.current(city);
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
       jdbc.sql("""
           CREATE TEMP TABLE audit_event (LIKE tripee.audit_event INCLUDING DEFAULTS INCLUDING IDENTITY,

@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,7 +31,7 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
 
   @Test
   void returnsOnlyThePublishedContentAndCurrentSafetyRevision() {
-    var detail = cities.find(1).orElseThrow();
+    JsonNode detail = cities.find(1).orElseThrow();
     assertThat(detail.get("countrySafety").isNull()).isTrue();
     assertThat(detail.get("nameKo").asString()).isEqualTo("교토");
     assertThat(detail.get("publishedAt").asString()).isEqualTo("2026-11-18T00:00:00.000000Z");
@@ -64,10 +65,10 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
         """).update();
     jdbc.sql("UPDATE pg_temp.safety_item SET reliability_status='ENDED' WHERE id=1").update();
     jdbc.sql("UPDATE pg_temp.safety_item SET safety_revision_id=31, reliability_status='CONFLICT', conflict_summary='출처 간 지역 차이' WHERE id=2").update();
-    var detail = cities.find(1).orElseThrow();
+    JsonNode detail = cities.find(1).orElseThrow();
     assertThat(detail.at("/safety/items").size()).isEqualTo(1);
     assertThat(detail.at("/countrySafety/revisionId").asString()).isEqualTo("31");
-    var bulletin = detail.at("/countrySafety/items/0");
+    JsonNode bulletin = detail.at("/countrySafety/items/0");
     assertThat(bulletin.path("reliabilityStatus").asString()).isEqualTo("CONFLICT");
     assertThat(bulletin.path("conflictSummary").asString()).isEqualTo("출처 간 지역 차이");
     assertThat(bulletin.has("exceptionReason")).isFalse();
@@ -84,7 +85,7 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
     jdbc.sql("UPDATE pg_temp.safety_source SET checked_at='2025-01-02T00:00:00Z' WHERE safety_item_id=1").update();
     jdbc.sql("UPDATE pg_temp.safety_item SET reliability_status='CONFLICT' WHERE id=3").update();
     jdbc.sql("INSERT INTO pg_temp.safety_source_check VALUES (1,'FAILED',CURRENT_TIMESTAMP)").update();
-    var detail = cities.find(1).orElseThrow();
+    JsonNode detail = cities.find(1).orElseThrow();
     assertThat(detail.at("/safety/items/0/reliabilityStatus").asString()).isEqualTo("RECHECKING");
     assertThat(detail.at("/safety/items/0/sources/0/checkedAt").asString()).isEqualTo("2025-01-02T00:00:00.000000Z");
     assertThat(detail.at("/safety/items/2/reliabilityStatus").asString()).isEqualTo("CONFLICT");
@@ -96,7 +97,7 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
 
   @Test
   void preparingOnlyExposesMarkerAndMessageWhileHiddenAndDeletedCitiesAreAbsent() {
-    var detail = cities.find(2).orElseThrow();
+    JsonNode detail = cities.find(2).orElseThrow();
     assertThat(detail.propertyNames()).containsExactlyInAnyOrder(
         "id", "country", "nameKo", "nameEn", "coordinates", "visibility", "message");
     assertThat(detail.get("message").asString()).isEqualTo("도시 정보를 준비 중이에요.");

@@ -2,6 +2,7 @@ package com.tripee.backend.admin;
 
 import com.tripee.backend.PostgresIntegrationTestBase;
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.AdminCityRepository;
 import com.tripee.backend.repository.admin.DraftRepository;
 import com.tripee.backend.repository.admin.SourceRepository;
@@ -16,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -54,14 +56,14 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void existingUnclassifiedClaimCanBeFlaggedWithoutRefreshingItsReview() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
-    var source = sources.create("https://example.org/legacy", "기존 공지", null);
-    var request = input(source.id());
+    SourceRepository.Source source = sources.create("https://example.org/legacy", "기존 공지", null);
+    ObjectNode request = input(source.id());
     drafts.createPublishedSafety(city, 2, null, request);
-    var prior = safety.current(city);
+    Versioned<JsonNode> prior = safety.current(city);
 
     ((ObjectNode) request.at("/items/0")).put("reliabilityStatus", "RECHECKING");
     ((ObjectNode) request.at("/items/0/sources/0")).put("reviewAction", "KEEP");
-    var current = safety.publish(city, 1, prior.version(), request, session());
+    Versioned<JsonNode> current = safety.publish(city, 1, prior.version(), request, session());
     assertThat(current.value().at("/items/0/reliabilityStatus").asString()).isEqualTo("RECHECKING");
     assertThat(current.value().at("/items/0/sources")).isEqualTo(prior.value().at("/items/0/sources"));
     assertThat(current.value().at("/items/0/sources/0/checkedBy/id").asString()).isEqualTo("2");
@@ -71,12 +73,12 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void changingInformalSourceExceptionCannotReuseItsEarlierReview() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
-    var source = sources.create("https://example.org/account/post", "개인 제보", null,
+    SourceRepository.Source source = sources.create("https://example.org/account/post", "개인 제보", null,
         "INDIVIDUAL", "SNS", null);
-    var request = input(source.id());
-    var item = (ObjectNode) request.at("/items/0");
+    ObjectNode request = input(source.id());
+    ObjectNode item = (ObjectNode) request.at("/items/0");
     item.put("exceptionReason", "대리인과 통화하여 공지 발행자 확인");
-    var before = safety.publish(city, 1, safety.current(city).version(), request, session());
+    Versioned<JsonNode> before = safety.publish(city, 1, safety.current(city).version(), request, session());
     ((ObjectNode) item.at("/sources/0")).put("reviewAction", "KEEP");
     item.put("exceptionReason", "다른 검토 사유");
     assertThatThrownBy(() -> safety.publish(city, 1, before.version(), request, session()))

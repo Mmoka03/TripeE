@@ -29,7 +29,8 @@ class PhotoImageStoreTest {
         "ffd8ffe1002245786966000049492a0008000000010012010300010000000600000000000000"));
     rotated.write(bytes.toByteArray(), 2, bytes.size() - 2);
     var store = new PhotoImageStore(root);
-    var asset = store.save(new MockMultipartFile("file", "test.jpg", "image/jpeg", rotated.toByteArray()));
+    PhotoImageStore.Stored asset = store.save(
+        new MockMultipartFile("file", "test.jpg", "image/jpeg", rotated.toByteArray()));
     assertThat(Files.readAllBytes(root.resolve(asset.originalKey()))).isEqualTo(rotated.toByteArray());
     checkJpeg(asset.panelKey(), 480, 960);
     checkJpeg(asset.largeKey(), 960, 1920);
@@ -47,15 +48,16 @@ class PhotoImageStoreTest {
     assertThatThrownBy(() -> store.save(new MockMultipartFile("file", "test.jpg", "image/jpeg", bytes.toByteArray())))
         .isInstanceOf(ApiException.class);
     assertThat(root).isEmptyDirectory();
-    var asset = store.save(new MockMultipartFile("file", "test.png", "image/png", bytes.toByteArray()));
+    PhotoImageStore.Stored asset = store.save(
+        new MockMultipartFile("file", "test.png", "image/png", bytes.toByteArray()));
     checkJpeg(asset.panelKey(), 19, 35);
     checkJpeg(asset.largeKey(), 19, 35);
   }
 
   private void checkJpeg(String key, int width, int height) throws IOException {
-    var file = root.resolve(key);
+    Path file = root.resolve(key);
     assertThat(HexFormat.of().formatHex(Files.readAllBytes(file))).startsWith("ffd8").doesNotContain("457869660000");
-    var decoded = ImageIO.read(file.toFile());
+    BufferedImage decoded = ImageIO.read(file.toFile());
     assertThat(decoded.getWidth()).isEqualTo(width);
     assertThat(decoded.getHeight()).isEqualTo(height);
   }

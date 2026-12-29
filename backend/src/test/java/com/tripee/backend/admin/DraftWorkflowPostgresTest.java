@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Tag;
@@ -24,7 +25,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,8 +63,8 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
 
   @AfterAll
   static void removeEmptyPhotoRoot() throws Exception {
-    try (var files = java.nio.file.Files.walk(PHOTO_ROOT)) {
-      for (var file : files.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(file);
+    try (Stream<Path> files = Files.walk(PHOTO_ROOT)) {
+      for (Path file : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
     }
   }
 
@@ -69,13 +73,13 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   void countrySafetyRequiresEditorCsrfWholeCountryScopeAndCurrentVersionAndRetainsHistory() throws Exception {
     String path = "/api/v1/admin/countries/JP/safety";
     mvc.perform(get(path)).andExpect(status().isUnauthorized());
-    var session = AdminTestSessions.authenticated("1", "A");
-    var token = mvc.perform(get("/api/v1/admin/csrf").session(session)).andExpect(status().isOk()).andReturn();
+    MockHttpSession session = AdminTestSessions.authenticated("1", "A");
+    MvcResult token = mvc.perform(get("/api/v1/admin/csrf").session(session)).andExpect(status().isOk()).andReturn();
     String csrf = json.readTree(token.getResponse().getContentAsByteArray()).get("token").asString();
-    var original = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
+    MvcResult original = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
     String base = original.getResponse().getHeader("ETag");
 
-    var doc = mvc.perform(post("/api/v1/admin/source-documents").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult doc = mvc.perform(post("/api/v1/admin/source-documents").session(session).header("X-CSRF-TOKEN", csrf)
         .contentType(MediaType.APPLICATION_JSON).content("""
         {"url":"https://example.org/agency/notice","title":"전국 공지","publisher":"테스트 기관",
          "publisherType":"GOVERNMENT","channel":"SNS"}
@@ -91,11 +95,11 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
     mvc.perform(put(path).session(session).header("If-Match", base)
         .contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
-    var first = mvc.perform(put(path).session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", base)
+    MvcResult first = mvc.perform(put(path).session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", base)
         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
     String firstId = json.readTree(first.getResponse().getContentAsByteArray()).get("revisionId").asString();
     String firstTag = first.getResponse().getHeader("ETag");
-    var next = mvc.perform(put(path).session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", firstTag)
+    MvcResult next = mvc.perform(put(path).session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", firstTag)
         .contentType(MediaType.APPLICATION_JSON).content(body.replace("테스트 안내", "수정한 안내")))
         .andExpect(status().isOk()).andExpect(jsonPath("$.baseRevisionId").value(firstId)).andReturn();
     String currentTag = next.getResponse().getHeader("ETag");
@@ -153,7 +157,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void rejectsLeaseTokenFromAnotherSession() throws Exception {
     startEditing();
-    var sessionB = AdminTestSessions.authenticated("2", "B");
+    MockHttpSession sessionB = AdminTestSessions.authenticated("2", "B");
     mvc.perform(get(path + "/draft").session(sessionB).header("X-Edit-Lock-Token", lease))
         .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EDIT_LOCK_NOT_OWNED"));
   }
@@ -179,7 +183,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void rejectsSchemeRelativePhotoUrlWithMetadataPath() throws Exception {
     startEditing();
-    var metadata = photoMetadata("//example.org/image", "CC0");
+    MockMultipartFile metadata = photoMetadata("//example.org/image", "CC0");
     mvc.perform(multipart(path + "/photo-assets").file(pngFile()).file(metadata)
         .session(session).header("X-CSRF-TOKEN", csrf).header("X-Edit-Lock-Token", lease))
         .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -201,7 +205,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void rejectsMissingRightsEvidence() throws Exception {
     startEditing();
-    var uncheckedRights = photoMetadata("https://example.org/image", null);
+    MockMultipartFile uncheckedRights = photoMetadata("https://example.org/image", null);
     mvc.perform(multipart(path + "/photo-assets").file(pngFile()).file(uncheckedRights)
         .session(session).header("X-CSRF-TOKEN", csrf).header("X-Edit-Lock-Token", lease))
         .andExpect(status().isUnprocessableEntity())
@@ -224,7 +228,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void rejectsStalePublicationDiscardAndSaveWithoutOverwritingDraft() throws Exception {
     startEditing();
-    var initial = initialDraft();
+    DraftVersion initial = initialDraft();
     saveFirstDraft(initial);
     mvc.perform(post(path + "/draft/publications").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).contentType(MediaType.APPLICATION_JSON).content(initial.initialExpectation()))
@@ -252,7 +256,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void rollsBackUnknownTagWithoutOverwritingDraft() throws Exception {
     startEditing();
-    var initial = initialDraft();
+    DraftVersion initial = initialDraft();
     String currentEtag = saveFirstDraft(initial);
     String invalidTag = """
         {"nameKo":"덮어쓰기","nameEn":"Kyoto","coordinates":{"latitude":35,"longitude":135},
@@ -271,7 +275,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void reportsUnknownSafetySourceRelativeToEachRequestAndPreservesDraft() throws Exception {
     startEditing();
-    var initial = initialDraft();
+    DraftVersion initial = initialDraft();
     String currentEtag = saveFirstDraft(initial);
     String safetyEtag = initialSafetyEtag();
     String invalidSafety = """
@@ -281,7 +285,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
          "effectiveFrom":null,"effectiveUntil":null,"sources":[{"sourceDocumentId":"9223372036854775807",
          "evidenceNote":"검수","reviewAction":"CONFIRM"}]}]}
         """;
-    var invalidSafetyDraft = (ObjectNode) json.readTree(BASIC_DRAFT);
+    ObjectNode invalidSafetyDraft = (ObjectNode) json.readTree(BASIC_DRAFT);
     invalidSafetyDraft.set("safetyDraft", json.readTree(invalidSafety));
     mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", currentEtag)
@@ -292,7 +296,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .header("If-Match", safetyEtag).contentType(MediaType.APPLICATION_JSON).content(invalidSafety))
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.violations[0].path").value("/items/0/sources/0/sourceDocumentId"));
-    var invalidSafetyReview = json.createObjectNode().put("expectedRevisionId", initial.revisionId())
+    ObjectNode invalidSafetyReview = json.createObjectNode().put("expectedRevisionId", initial.revisionId())
         .put("expectedEditVersion", "1").putNull("reviewedPublicSafetyRevisionId");
     invalidSafetyReview.set("safety", json.readTree(invalidSafety));
     mvc.perform(post(path + "/draft/safety-reviews").session(session).header("X-CSRF-TOKEN", csrf)
@@ -331,7 +335,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void safetyConflictPreservesCurrentDraftAndReportsBothVersions() throws Exception {
     startEditing();
-    var initial = initialDraft();
+    DraftVersion initial = initialDraft();
     String currentEtag = saveFirstDraft(initial);
     String safetyRevision = publishSafety(initialSafetyEtag());
     String conflictingSafety = """
@@ -354,7 +358,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   @Test
   void suggestionErrorsLeaveDraftUnchanged() throws Exception {
     startEditing();
-    var initial = initialDraft();
+    DraftVersion initial = initialDraft();
     String currentEtag = saveFirstDraft(initial);
     String sourceId = createSource();
     String aiRequest = "{\"expectedRevisionId\":\"" + initial.revisionId()
@@ -382,10 +386,10 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
     mvc.perform(get("/api/v1/admin/source-documents").session(session).param("q", "자료"))
         .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(sourceId));
 
-    var content = draftWithContent(sourceId);
+    ObjectNode content = draftWithContent(sourceId);
     content.withArray("photos").addObject().put("photoAssetId", photo.id()).put("displayOrder", 1)
         .put("altText", "교토").putNull("caption");
-    var experience = (ObjectNode) content.at("/contentItems/0");
+    ObjectNode experience = (ObjectNode) content.at("/contentItems/0");
     experience.put("illustrationCode", "NOT_IN_CATALOG");
     mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", currentEtag)
@@ -409,8 +413,8 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   void invalidSourceAfterKeepingReviewsPreservesDraft() throws Exception {
     startEditing();
     String currentEtag = saveFirstDraft(initialDraft());
-    var saved = saveContentAndKeepReviews(currentEtag, draftWithContent(createSource()));
-    var resubmit = saved.input();
+    ReviewedDraft saved = saveContentAndKeepReviews(currentEtag, draftWithContent(createSource()));
+    ObjectNode resubmit = saved.input();
     ((ObjectNode) resubmit.get("contentItems").get(0).get("sources").get(0))
         .put("sourceDocumentId", "9223372036854775807");
     resubmit.put("nameKo", "저장되면 안 됨");
@@ -430,7 +434,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
 
   private void startEditing() throws Exception {
     signIn();
-    var created = mvc.perform(post("/api/v1/admin/cities").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult created = mvc.perform(post("/api/v1/admin/cities").session(session).header("X-CSRF-TOKEN", csrf)
         .contentType(MediaType.APPLICATION_JSON).content("""
           {"countryId":"1","nameKo":null,"nameEn":null,"coordinates":null,"tagline":null}
           """)).andExpect(status().isCreated()).andReturn();
@@ -440,7 +444,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private void acquireLease() throws Exception {
-    var acquired = mvc.perform(post(path + "/edit-lock").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult acquired = mvc.perform(post(path + "/edit-lock").session(session).header("X-CSRF-TOKEN", csrf)
         .contentType(MediaType.APPLICATION_JSON).content("""
           {"editorInstanceId":"8c460af2-46de-46fa-aae5-53c47710c2ce"}
           """)).andExpect(status().isCreated()).andReturn();
@@ -459,16 +463,16 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private MockMultipartFile photoMetadata(String url, String licenseName) {
-    var metadata = json.createObjectNode().put("sourceKind", "CC0").put("sourceUrl", url).putNull("creatorName")
+    ObjectNode metadata = json.createObjectNode().put("sourceKind", "CC0").put("sourceUrl", url).putNull("creatorName")
         .put("licenseName", licenseName).put("licenseUrl", "https://creativecommons.org/publicdomain/zero/1.0/").putNull("usageNote").put("rightsConfirmed", true);
     return new MockMultipartFile("metadata", "", "application/json", json.writeValueAsBytes(metadata));
   }
 
   private Photo uploadPhoto() throws Exception {
-    var uploaded = mvc.perform(multipart(path + "/photo-assets").file(pngFile()).file(photoMetadata())
+    MvcResult uploaded = mvc.perform(multipart(path + "/photo-assets").file(pngFile()).file(photoMetadata())
         .session(session).header("X-CSRF-TOKEN", csrf).header("X-Edit-Lock-Token", lease))
         .andExpect(status().isCreated()).andReturn();
-    var asset = json.readTree(uploaded.getResponse().getContentAsByteArray());
+    JsonNode asset = json.readTree(uploaded.getResponse().getContentAsByteArray());
     String imageUrl = asset.get("imageUrl").asString();
     String photoId = asset.get("id").asString();
     mvc.perform(get(path + "/photo-assets").session(session).header("X-Edit-Lock-Token", lease))
@@ -480,15 +484,15 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private DraftVersion initialDraft() throws Exception {
-    var original = mvc.perform(get(path + "/draft").session(session).header("X-Edit-Lock-Token", lease))
+    MvcResult original = mvc.perform(get(path + "/draft").session(session).header("X-Edit-Lock-Token", lease))
         .andExpect(status().isOk()).andReturn();
     String etag = original.getResponse().getHeader("ETag");
-    var initialDraft = json.readTree(original.getResponse().getContentAsByteArray());
+    JsonNode initialDraft = json.readTree(original.getResponse().getContentAsByteArray());
     return new DraftVersion(initialDraft.get("revisionId").asString(), etag);
   }
 
   private String saveFirstDraft(DraftVersion initial) throws Exception {
-    var saved = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult saved = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", initial.etag())
         .contentType(MediaType.APPLICATION_JSON).content(BASIC_DRAFT))
         .andExpect(status().isOk()).andExpect(jsonPath("$.nameKo").value("교토"))
@@ -498,13 +502,13 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private String initialSafetyEtag() throws Exception {
-    var safety = mvc.perform(get(path + "/safety").session(session)).andExpect(status().isOk())
+    MvcResult safety = mvc.perform(get(path + "/safety").session(session)).andExpect(status().isOk())
         .andExpect(jsonPath("$.revisionId").isEmpty()).andReturn();
     return safety.getResponse().getHeader("ETag");
   }
 
   private String publishSafety(String safetyEtag) throws Exception {
-    var publishedSafety = mvc.perform(put(path + "/safety").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult publishedSafety = mvc.perform(put(path + "/safety").session(session).header("X-CSRF-TOKEN", csrf)
         .header("If-Match", safetyEtag).contentType(MediaType.APPLICATION_JSON)
         .content("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}"))
         .andExpect(status().isOk()).andExpect(jsonPath("$.revisionId").isNotEmpty()).andReturn();
@@ -512,7 +516,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private String createSource() throws Exception {
-    var sourceResponse = mvc.perform(post("/api/v1/admin/source-documents").session(session)
+    MvcResult sourceResponse = mvc.perform(post("/api/v1/admin/source-documents").session(session)
         .header("X-CSRF-TOKEN", csrf).contentType(MediaType.APPLICATION_JSON)
         .content("{\"url\":\"https://example.org/source\",\"title\":\"자료\",\"publisher\":null}"))
         .andExpect(status().isCreated()).andReturn();
@@ -526,8 +530,8 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         {"id":null,"kind":"%s","title":"제목","body":"본문","displayOrder":1,"isSelected":true,
          "sources":[{"sourceDocumentId":"%s","evidenceNote":"확인","reviewAction":"CONFIRM"}]}
         """;
-    var content = (ObjectNode) json.readTree(BASIC_DRAFT);
-    var items = content.withArray("contentItems");
+    ObjectNode content = (ObjectNode) json.readTree(BASIC_DRAFT);
+    ArrayNode items = content.withArray("contentItems");
     for (String kind : List.of("EXPERIENCE", "VISIT_PERIOD", "ARRIVAL", "LOCAL_TRANSPORT")) {
       items.add(json.readTree(itemTemplate.formatted(kind, sourceId)));
     }
@@ -535,21 +539,21 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private ReviewedDraft saveContentAndKeepReviews(String currentEtag, ObjectNode content) throws Exception {
-    var readyResponse = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult readyResponse = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", currentEtag)
         .contentType(MediaType.APPLICATION_JSON).content(content.toString()))
         .andExpect(status().isOk()).andExpect(jsonPath("$.editVersion").value("2")).andReturn();
-    var draft = json.readTree(readyResponse.getResponse().getContentAsByteArray());
-    var resubmit = content.deepCopy();
-    for (var inputItem : resubmit.get("contentItems")) {
-      for (var savedItem : draft.get("contentItems")) {
+    JsonNode draft = json.readTree(readyResponse.getResponse().getContentAsByteArray());
+    ObjectNode resubmit = content.deepCopy();
+    for (JsonNode inputItem : resubmit.get("contentItems")) {
+      for (JsonNode savedItem : draft.get("contentItems")) {
         if (inputItem.get("kind").asString().equals(savedItem.get("kind").asString())) {
           ((ObjectNode) inputItem).set("id", savedItem.get("id"));
           ((ObjectNode) inputItem.get("sources").get(0)).put("reviewAction", "KEEP");
         }
       }
     }
-    var updated = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult updated = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", readyResponse.getResponse().getHeader("ETag"))
         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(resubmit)))
         .andExpect(status().isOk()).andExpect(jsonPath("$.editVersion").value("3"))
@@ -584,7 +588,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(jsonPath("$.snapshot.safety.publishedAt").isNotEmpty())
         .andExpect(jsonPath("$.snapshot.safety.publishedBy.id").value("1"))
         .andExpect(jsonPath("$.snapshot.country.nameKo").value("일본"));
-    var events = mvc.perform(get("/api/v1/admin/audit-events").param("cityRefId", cityId).session(session))
+    MvcResult events = mvc.perform(get("/api/v1/admin/audit-events").param("cityRefId", cityId).session(session))
         .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].action").value("PUBLISH")).andReturn();
     String eventId = json.readTree(events.getResponse().getContentAsByteArray()).at("/items/0/id").asString();
     mvc.perform(get("/api/v1/admin/audit-events/" + eventId).session(session))
@@ -604,8 +608,8 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private void hideAndSetPreparing() throws Exception {
-    var publicCity = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
-    var hidden = mvc.perform(patch(path).session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult publicCity = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
+    MvcResult hidden = mvc.perform(patch(path).session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", publicCity.getResponse().getHeader("ETag"))
         .contentType(MediaType.APPLICATION_JSON).content("{\"visibility\":\"HIDDEN\"}"))
         .andExpect(status().isOk()).andExpect(jsonPath("$.visibility").value("HIDDEN")).andReturn();
@@ -621,11 +625,11 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private void discardNewDraft() throws Exception {
-    var createdDraft = mvc.perform(post(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult createdDraft = mvc.perform(post(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease)).andExpect(status().isCreated()).andReturn();
     mvc.perform(get(path + "/draft").session(session).header("X-Edit-Lock-Token", lease))
         .andExpect(status().isOk()).andExpect(jsonPath("$.nameKo").value("교토"));
-    var partial = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+    MvcResult partial = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", createdDraft.getResponse().getHeader("ETag"))
         .contentType(MediaType.APPLICATION_JSON).content("""
             {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,
@@ -641,7 +645,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   private void deleteCityAndVerifyCleanup(String asset, String proof, byte[] bytes) throws Exception {
-    var city = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
+    MvcResult city = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
     mvc.perform(delete(path).session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", city.getResponse().getHeader("ETag")))
         .andExpect(status().isNoContent());
@@ -655,7 +659,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .contentType(MediaType.APPLICATION_JSON).content("{\"retentionHold\":false}"))
         .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].retentionHold").value(false))
         .andExpect(jsonPath("$.items[0].lastPublicEndAt").isNotEmpty());
-    try (var files = java.nio.file.Files.walk(PHOTO_ROOT)) {
+    try (Stream<Path> files = Files.walk(PHOTO_ROOT)) {
       assertThat(files.filter(java.nio.file.Files::isRegularFile)).singleElement()
           .satisfies(p -> assertThat(p.getParent()).isEqualTo(PHOTO_ROOT.resolve("evidence")));
     }
@@ -674,7 +678,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(status().is(428)).andExpect(jsonPath("$.code").value("PRECONDITION_REQUIRED"));
     mvc.perform(post(asset + "/release").session(session).header("X-CSRF-TOKEN", csrf).header("If-Match", "1"))
         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
-    var changedLicense = new MockMultipartFile("metadata", "", "application/json", """
+    MockMultipartFile changedLicense = new MockMultipartFile("metadata", "", "application/json", """
         {"sourceKind":"CC_BY","sourceUrl":"https://example.org/image","creatorName":"Tom",
          "licenseName":"CC BY 2.5","licenseUrl":"https://creativecommons.org/licenses/by/2.5/",
          "usageNote":null,"rightsConfirmed":true}
@@ -716,7 +720,7 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(status().isOk()).andExpect(jsonPath("$.publiclyVisible").value(true));
     mvc.perform(get(image)).andExpect(status().isOk());
     mvc.perform(get(image + "/large")).andExpect(status().isOk());
-    var history = mvc.perform(get(asset + "/evidence").session(session)).andExpect(status().isOk())
+    MvcResult history = mvc.perform(get(asset + "/evidence").session(session)).andExpect(status().isOk())
         .andExpect(jsonPath("$.items.length()").value(3)).andExpect(jsonPath("$.items[0].hasFile").value(true))
         .andExpect(jsonPath("$.items[0].checkedBy").value("1")).andExpect(jsonPath("$.items[0].retentionHold").value(true))
         .andExpect(jsonPath("$.items[2].lastPublicEndAt").isEmpty()).andReturn();

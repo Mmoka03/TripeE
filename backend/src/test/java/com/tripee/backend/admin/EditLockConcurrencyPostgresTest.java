@@ -1,6 +1,7 @@
 package com.tripee.backend.admin;
 
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.AdminCityRepository;
 import com.tripee.backend.repository.admin.AuditRepository;
 import com.tripee.backend.repository.admin.EditLockRepository;
@@ -11,10 +12,13 @@ import com.tripee.backend.service.admin.EditLockService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -25,6 +29,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,20 +58,20 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
   @Test
   void heartbeatKeepsResponseAndStoredExpiryAlignedEvenWhenClockMovesBack() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
-    var start = Instant.parse("2026-12-17T00:00:00Z");
-    var session = new MockHttpSession();
+    Instant start = Instant.parse("2026-12-17T00:00:00Z");
+    MockHttpSession session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", start));
-    var lease = at(start).acquire(city, 1, UUID.randomUUID(), session);
+    EditLockService.Lease lease = at(start).acquire(city, 1, UUID.randomUUID(), session);
     assertThat(lease.heartbeatIntervalSeconds()).isEqualTo(60);
     assertThat(lease.leaseDurationSeconds()).isEqualTo(300);
     assertThat(lease.expiresAt()).isEqualTo(start.plusSeconds(300));
     assertThat(rows.find(city).orElseThrow().expiresAt()).isEqualTo(lease.expiresAt());
 
-    var renewed = at(start.plusSeconds(60)).heartbeat(city, 1, lease.leaseToken(), session);
+    EditLockService.Heartbeat renewed = at(start.plusSeconds(60)).heartbeat(city, 1, lease.leaseToken(), session);
     assertThat(renewed.expiresAt()).isEqualTo(start.plusSeconds(360));
     assertThat(rows.find(city).orElseThrow().expiresAt()).isEqualTo(renewed.expiresAt());
 
-    var delayed = at(start.plusSeconds(59)).heartbeat(city, 1, lease.leaseToken(), session);
+    EditLockService.Heartbeat delayed = at(start.plusSeconds(59)).heartbeat(city, 1, lease.leaseToken(), session);
     assertThat(delayed.expiresAt()).isEqualTo(renewed.expiresAt());
     assertThat(rows.find(city).orElseThrow().expiresAt()).isEqualTo(delayed.expiresAt());
   }
@@ -74,55 +79,56 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
   @Test
   void lateRequestsAndLogoutCannotDisplaceNextEditorAtExpiry() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
-    var a = new MockHttpSession();
-    var b = new MockHttpSession();
-    var boundary = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
-    a.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", boundary.minusSeconds(300)));
-    b.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("2", "B", boundary));
-    var old = at(boundary.minusSeconds(300)).acquire(city, 1, UUID.randomUUID(), a).leaseToken();
+    MockHttpSession sessionA = new MockHttpSession();
+    MockHttpSession sessionB = new MockHttpSession();
+    Instant boundary = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+    sessionA.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", boundary.minusSeconds(300)));
+    sessionB.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("2", "B", boundary));
+    String old = at(boundary.minusSeconds(300)).acquire(city, 1, UUID.randomUUID(), sessionA).leaseToken();
     assertThat(at(boundary.minusMillis(1)).view(city).isLocked()).isTrue();
     assertThat(at(boundary).view(city).isLocked()).isFalse();
-    var token = at(boundary).acquire(city, 2, UUID.randomUUID(), b).leaseToken();
-    var before = drafts.find(city, 2, token, b);
-    var events = audit.list(city, null, 10);
-    var input = json.readTree("""
+    String token = at(boundary).acquire(city, 2, UUID.randomUUID(), sessionB).leaseToken();
+    Versioned<JsonNode> draftBefore = drafts.find(city, 2, token, sessionB);
+    List<JsonNode> events = audit.list(city, null, 10);
+    JsonNode input = json.readTree("""
         {"nameKo":"교토","nameEn":"Kyoto","coordinates":null,"tagline":null,
          "tagIds":[],"photos":[],"contentItems":[],"safetyDraft":null}
         """);
     for (Runnable delayed : java.util.List.<Runnable>of(
-        () -> locks.heartbeat(city, 1, old, a),
-        () -> drafts.replace(city, 1, old, before.version(), input, a),
-        () -> locks.release(city, 1, old, a))) {
+        () -> locks.heartbeat(city, 1, old, sessionA),
+        () -> drafts.replace(city, 1, old, draftBefore.version(), input, sessionA),
+        () -> locks.release(city, 1, old, sessionA))) {
       org.assertj.core.api.Assertions.assertThatThrownBy(delayed::run)
           .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
     }
-    locks.releaseSession(a);
-    assertThat(locks.heartbeat(city, 2, token, b)).isNotNull();
-    assertThat(drafts.find(city, 2, token, b)).isEqualTo(before);
+    locks.releaseSession(sessionA);
+    assertThat(locks.heartbeat(city, 2, token, sessionB)).isNotNull();
+    assertThat(drafts.find(city, 2, token, sessionB)).isEqualTo(draftBefore);
     assertThat(audit.list(city, null, 10)).isEqualTo(events);
-    assertThat(drafts.replace(city, 2, token, before.version(), input, b).version()).isNotEqualTo(before.version());
-    locks.releaseSession(b);
+    assertThat(drafts.replace(city, 2, token, draftBefore.version(), input, sessionB).version())
+        .isNotEqualTo(draftBefore.version());
+    locks.releaseSession(sessionB);
   }
 
   @Test
   void committedDeletionForgetsOnlyThatCityAndRollbackKeepsOwnership() {
-    var session = new MockHttpSession();
+    MockHttpSession session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));
     long first = cities.create(1, 1, null, null, null, null, null).cityId();
     long second = cities.create(1, 1, null, null, null, null, null).cityId();
-    var a = locks.acquire(first, 1, UUID.randomUUID(), session);
-    var b = locks.acquire(second, 1, UUID.randomUUID(), session);
-    var id = Long.toString(first);
+    EditLockService.Lease firstLease = locks.acquire(first, 1, UUID.randomUUID(), session);
+    EditLockService.Lease secondLease = locks.acquire(second, 1, UUID.randomUUID(), session);
+    String id = Long.toString(first);
     String version = admin.find(id).version();
     transactions.executeWithoutResult(status -> {
-      admin.delete(id, a.leaseToken(), version, 1, session);
+      admin.delete(id, firstLease.leaseToken(), version, 1, session);
       assertThat(RepositoryFixtures.hasBinding(session, first)).isTrue();
       status.setRollbackOnly();
     });
-    assertThat(locks.heartbeat(first, 1, a.leaseToken(), session)).isNotNull();
-    admin.delete(id, a.leaseToken(), version, 1, session);
+    assertThat(locks.heartbeat(first, 1, firstLease.leaseToken(), session)).isNotNull();
+    admin.delete(id, firstLease.leaseToken(), version, 1, session);
     assertThat(RepositoryFixtures.hasBinding(session, first)).isFalse();
-    assertThat(locks.heartbeat(second, 1, b.leaseToken(), session)).isNotNull();
+    assertThat(locks.heartbeat(second, 1, secondLease.leaseToken(), session)).isNotNull();
     locks.releaseSession(session);
     assertThat(locks.view(second).isLocked()).isFalse();
   }
@@ -130,12 +136,12 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
   @Test
   void competingResumptionsHaveOneWinnerAndInvalidateOriginalToken() throws Exception {
     long city = jdbc.sql("insert into city(country_id) values (1) returning id").query(Long.class).single();
-    var session = new MockHttpSession();
+    MockHttpSession session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));
-    var original = locks.acquire(city, 1, UUID.randomUUID(), session);
-    var ready = new CountDownLatch(2);
-    var start = new CountDownLatch(1);
-    var pool = Executors.newFixedThreadPool(2);
+    EditLockService.Lease original = locks.acquire(city, 1, UUID.randomUUID(), session);
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
     try {
       Callable<Boolean> resume = () -> {
         ready.countDown();
@@ -143,11 +149,12 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
         try { locks.resume(city, 1, original.editorInstanceId(), UUID.randomUUID(), session); return true; }
         catch (ApiException changed) { assertThat(changed.code()).isEqualTo("EDIT_LOCK_CHANGED"); return false; }
       };
-      var a = pool.submit(resume);
-      var b = pool.submit(resume);
+      Future<Boolean> firstResume = pool.submit(resume);
+      Future<Boolean> secondResume = pool.submit(resume);
       assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
       start.countDown();
-      assertThat(java.util.List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+      assertThat(List.of(firstResume.get(10, TimeUnit.SECONDS), secondResume.get(10, TimeUnit.SECONDS)))
+          .containsExactlyInAnyOrder(true, false);
       org.assertj.core.api.Assertions.assertThatThrownBy(() -> locks.withLease(city, 1, original.leaseToken(), session, () -> "bad"))
           .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("EDIT_LOCK_NOT_OWNED"));
       org.assertj.core.api.Assertions.assertThatThrownBy(() -> locks.release(city, 1, original.leaseToken(), session))
@@ -160,12 +167,12 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
   void releasingASessionDoesNotReleaseAnotherSessionsLock() {
     long cityA = jdbc.sql("insert into city(country_id) values (1) returning id").query(Long.class).single();
     long cityB = jdbc.sql("insert into city(country_id) values (1) returning id").query(Long.class).single();
-    var sessionA = new MockHttpSession();
-    var sessionB = new MockHttpSession();
+    MockHttpSession sessionA = new MockHttpSession();
+    MockHttpSession sessionB = new MockHttpSession();
     sessionA.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));
     sessionB.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("2", "B", Instant.now()));
-    var leaseA = locks.acquire(cityA, 1, UUID.randomUUID(), sessionA);
-    var leaseB = locks.acquire(cityB, 2, UUID.randomUUID(), sessionB);
+    EditLockService.Lease leaseA = locks.acquire(cityA, 1, UUID.randomUUID(), sessionA);
+    EditLockService.Lease leaseB = locks.acquire(cityB, 2, UUID.randomUUID(), sessionB);
     assertThat(locks.view(cityA).isLocked()).isTrue();
     locks.releaseSession(sessionA);
     assertThat(locks.view(cityA).isLocked()).isFalse();
@@ -182,15 +189,15 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     long cityId = Long.parseLong(System.getenv("TRIPEE_TEST_CITY_ID"));
     var ready = new CountDownLatch(2);
     var start = new CountDownLatch(1);
-    var pool = Executors.newFixedThreadPool(2);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
     try {
       Callable<Boolean> editorA = attempt(cityId, 1, ready, start);
       Callable<Boolean> editorB = attempt(cityId, 2, ready, start);
-      var a = pool.submit(editorA);
-      var b = pool.submit(editorB);
+      Future<Boolean> resultA = pool.submit(editorA);
+      Future<Boolean> resultB = pool.submit(editorB);
       assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
       start.countDown();
-      assertThat(java.util.List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS)))
+      assertThat(List.of(resultA.get(10, TimeUnit.SECONDS), resultB.get(10, TimeUnit.SECONDS)))
           .containsExactlyInAnyOrder(true, false);
       assertThat(locks.view(cityId).isLocked()).isTrue();
     } finally {

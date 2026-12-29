@@ -37,8 +37,8 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void creationReturnsCityAndItsAssignedDraft() {
-    var ids = cities.create(1, 1, "교토", "Kyoto", null, null, null);
-    var city = cities.find(ids.cityId());
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", null, null, null);
+    City city = cities.find(ids.cityId());
     assertThat(city.id()).isEqualTo(Long.toString(ids.cityId()));
     assertThat(city.draftRevisionId()).isEqualTo(Long.toString(ids.draftRevisionId()));
     assertThat(jdbc.sql("SELECT city_id FROM city_revision WHERE id = :draft")
@@ -84,9 +84,10 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void queriesSeeJdbcWritesImmediatelyAndUsePublishedNamesBeforeDraftNames() {
-    var ids = cities.create(1, 1, "공개 이름", "Published name", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
+    AdminCityRepository.CreatedCityIds ids = cities.create(
+        1, 1, "공개 이름", "Published name", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
     assertThat(cities.hasDisplayableRevision(ids.cityId())).isTrue();
-    var before = cities.find(ids.cityId());
+    City before = cities.find(ids.cityId());
     cities.changeVisibility(ids.cityId(), 1, "PREPARING", before);
     assertThat(cities.find(ids.cityId()).visibility()).isEqualTo("PREPARING");
     RepositoryFixtures.publish(jdbc, ids.cityId(), ids.draftRevisionId());

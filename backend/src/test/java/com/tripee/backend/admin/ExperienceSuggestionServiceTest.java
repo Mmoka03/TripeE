@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -54,7 +56,7 @@ class ExperienceSuggestionServiceTest {
       assertThat(insideLease).isFalse();
       return json.readTree("{\"experiences\":[{\"title\":\"경험\",\"body\":\"내용\",\"sourceDocumentIds\":[\"4\"]}],\"warnings\":[]}");
     });
-    var result = service.suggest(1, 2, "token", session, input());
+    ExperienceSuggestionService.Response result = service.suggest(1, 2, "token", session, input());
     assertThat(result.basedOnRevisionId()).isEqualTo("3");
     assertThat(result.basedOnEditVersion()).isEqualTo("0");
     assertThat(result.persisted()).isFalse();
@@ -63,7 +65,7 @@ class ExperienceSuggestionServiceTest {
   }
 
   @Test void rejectsStaleVersionAndUnregisteredSourceBeforeCallingProvider() {
-    var stale = (tools.jackson.databind.node.ObjectNode) input();
+    ObjectNode stale = (ObjectNode) input();
     stale.put("expectedEditVersion", "1");
     assertThatThrownBy(() -> service.suggest(1, 2, "token", session, stale)).isInstanceOfSatisfying(ApiException.class,
         e -> assertThat(e.code()).isEqualTo("DRAFT_VERSION_MISMATCH"));
@@ -81,7 +83,7 @@ class ExperienceSuggestionServiceTest {
   }
 
   @Test void rejectsInputLengthAndProviderFailureWithoutSaving() {
-    var oversized = (tools.jackson.databind.node.ObjectNode) input();
+    ObjectNode oversized = (ObjectNode) input();
     ((tools.jackson.databind.node.ObjectNode) oversized.get("sources").get(0)).put("text", "가".repeat(10001));
     assertThatThrownBy(() -> service.suggest(1, 2, "token", session, oversized)).isInstanceOf(ApiException.class);
     when(provider.generate(anyList())).thenThrow(new IllegalStateException("private provider error"));
@@ -92,8 +94,8 @@ class ExperienceSuggestionServiceTest {
 
   @Test
   void interruptionCancelsProviderAndRestoresCallerInterruptFlag() throws Exception {
-    var started = new CountDownLatch(1);
-    var cancelled = new CountDownLatch(1);
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch cancelled = new CountDownLatch(1);
     when(provider.generate(anyList())).thenAnswer(call -> {
       started.countDown();
       try {
@@ -103,12 +105,12 @@ class ExperienceSuggestionServiceTest {
       }
       return null;
     });
-    var caller = new FutureTask<>(() -> {
+    FutureTask<Boolean> caller = new FutureTask<>(() -> {
       assertThatThrownBy(() -> service.suggest(1, 2, "token", session, input()))
           .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("AI_UPSTREAM_ERROR"));
       return Thread.currentThread().isInterrupted();
     });
-    var thread = Thread.startVirtualThread(caller);
+    Thread thread = Thread.startVirtualThread(caller);
     try {
       assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
       thread.interrupt();
@@ -134,7 +136,7 @@ class ExperienceSuggestionServiceTest {
   }
 
   @Test void rejectsMalformedAndOutOfRangeRequests() {
-    var bad = (tools.jackson.databind.node.ObjectNode) input();
+    ObjectNode bad = (ObjectNode) input();
     bad.put("expectedRevisionId", "0");
     assertThatThrownBy(() -> service.suggest(1, 2, "token", session, bad)).isInstanceOf(ApiException.class);
     bad.put("expectedRevisionId", "9223372036854775808");
@@ -143,7 +145,7 @@ class ExperienceSuggestionServiceTest {
     assertThatThrownBy(() -> service.suggest(1, 2, "token", session, bad)).isInstanceOf(ApiException.class);
     bad.put("expectedEditVersion", "0").putArray("sources");
     assertThatThrownBy(() -> service.suggest(1, 2, "token", session, bad)).isInstanceOf(ApiException.class);
-    var blank = (tools.jackson.databind.node.ObjectNode) input();
+    ObjectNode blank = (ObjectNode) input();
     ((tools.jackson.databind.node.ObjectNode) blank.get("sources").get(0)).put("text", " ");
     assertThatThrownBy(() -> service.suggest(1, 2, "token", session, blank)).isInstanceOf(ApiException.class);
     verifyNoInteractions(provider);
@@ -158,8 +160,8 @@ class ExperienceSuggestionServiceTest {
   }
 
   @Test void acceptsThirtyThousandCharactersAndRejectsOneMoreBeforeCallingProvider() {
-    var input = (tools.jackson.databind.node.ObjectNode) input();
-    var entries = input.putArray("sources");
+    ObjectNode input = (ObjectNode) input();
+    ArrayNode entries = input.putArray("sources");
     for (int i = 0; i < 3; i++) entries.addObject().put("sourceDocumentId", "4").put("text", "가".repeat(10_000));
     when(provider.generate(anyList())).thenReturn(json.readTree("{\"experiences\":[],\"warnings\":[]}"));
     assertThat(service.suggest(1, 2, "token", session, input).experiences()).isEmpty();
@@ -173,10 +175,10 @@ class ExperienceSuggestionServiceTest {
   }
 
   @Test void enforcesCandidateCountAndOutputLength() {
-    var output = json.createObjectNode();
-    var experiences = output.putArray("experiences");
+    ObjectNode output = json.createObjectNode();
+    ArrayNode experiences = output.putArray("experiences");
     output.putArray("warnings").add("확인 필요");
-    var item = experiences.addObject().put("title", "가".repeat(200)).put("body", "나".repeat(3000));
+    ObjectNode item = experiences.addObject().put("title", "가".repeat(200)).put("body", "나".repeat(3000));
     item.putArray("sourceDocumentIds").add("4");
     when(provider.generate(anyList())).thenReturn(output);
     assertThat(service.suggest(1, 2, "token", session, input()).warnings()).containsExactly("확인 필요");

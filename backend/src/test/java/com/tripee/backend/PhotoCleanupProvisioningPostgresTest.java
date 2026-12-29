@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.testcontainers.containers.Container;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -14,7 +15,7 @@ class PhotoCleanupProvisioningPostgresTest {
   @Test
   void provisionTwicePreservesExistingQueueAndLimitsUpdatesToRetryFields() throws Exception {
     // 격리 컨테이너의 같은 연결에서 이전 구조로 교체하고 마지막에 모두 롤백한다.
-    var result = PostgresIntegrationTestBase.database().execInContainer(
+    Container.ExecResult result = PostgresIntegrationTestBase.database().execInContainer(
         "psql", "-X", "-qAt", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-c", """
         BEGIN;
         ALTER TABLE tripee.photo_cleanup_job RENAME TO original_queue;

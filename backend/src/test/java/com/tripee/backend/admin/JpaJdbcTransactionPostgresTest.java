@@ -28,7 +28,7 @@ class JpaJdbcTransactionPostgresTest extends com.tripee.backend.PostgresIntegrat
   @Test
   void jpaInsertAndJdbcReadShareTransactionAndRollbackTogether() {
     String id = transactions.execute(status -> {
-      var created = sources.create("https://example.org/transaction-test", "트랜잭션 검증", null);
+      SourceRepository.Source created = sources.create("https://example.org/transaction-test", "트랜잭션 검증", null);
       assertThat(created.createdAt()).isNotNull();
       assertThat(jdbc.sql("select count(*) from source_document where id = :id")
           .param("id", Long.parseLong(created.id())).query(Integer.class).single()).isEqualTo(1);

@@ -15,9 +15,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
@@ -55,11 +57,11 @@ abstract class AdminHttpTestBase {
     when(clock.instant()).thenReturn(AdminMockFixtures.NOW);
     session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("3", "테스트 관리자", AdminMockFixtures.NOW));
-    var context = SecurityContextHolder.createEmptyContext();
+    SecurityContext context = SecurityContextHolder.createEmptyContext();
     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated("3", null,
         List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
     session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
-    var result = mvc.perform(get(ROOT + "/csrf").session(session)).andExpect(status().isOk()).andReturn();
+    MvcResult result = mvc.perform(get(ROOT + "/csrf").session(session)).andExpect(status().isOk()).andReturn();
     csrf = new JsonMapper().readTree(result.getResponse().getContentAsByteArray()).get("token").asString();
   }
   <B extends AbstractMockHttpServletRequestBuilder<B>> B auth(B request) {

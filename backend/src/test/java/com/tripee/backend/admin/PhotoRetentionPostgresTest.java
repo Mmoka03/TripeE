@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -62,9 +63,9 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void preservesFreshUploadLinkedPhotoAndActiveEvidenceEvenWithStaleCleanupCandidates() {
-    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
     long city = ids.cityId();
-    var rights = json.readTree("""
+    JsonNode rights = json.readTree("""
         {"sourceKind":"SELF","creatorName":"A","usageNote":"원본 보유"}
         """);
     long photo = photos.register(city, "display/one.jpg", "large/one.jpg", "originals/one", "a".repeat(64), rights);

@@ -15,6 +15,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -56,9 +57,9 @@ class AdminBoundaryTest {
 
   @Test
   void issuedTokenWorksOnlyWithItsOriginalSessionAndDoesNotGrantAdminAccess() throws Exception {
-    var issued = mvc.perform(get("/api/v1/admin/csrf")).andReturn();
-    var session = (MockHttpSession) issued.getRequest().getSession(false);
-    var token = json.readTree(issued.getResponse().getContentAsByteArray()).get("token").asString();
+    MvcResult issued = mvc.perform(get("/api/v1/admin/csrf")).andReturn();
+    MockHttpSession session = (MockHttpSession) issued.getRequest().getSession(false);
+    String token = json.readTree(issued.getResponse().getContentAsByteArray()).get("token").asString();
 
     mvc.perform(put("/api/v1/admin/cities/1/draft").session(session).header("X-CSRF-TOKEN", token))
         .andExpect(status().isUnauthorized())

@@ -4,7 +4,10 @@ import com.tripee.backend.common.exception.Violation;
 import com.tripee.backend.service.admin.PublicationValidator;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,12 +18,12 @@ class PublicationValidatorTest {
 
   @Test
   void oneVerifiedSourceIsSufficientForBothContentAndSafety() {
-    var draft = json.readTree("""
+    JsonNode draft = json.readTree("""
         {"nameKo":"도시","nameEn":"City","coordinates":{},"tagline":"소개","photos":[],
          "contentItems":[{"kind":"EXPERIENCE","isSelected":true,"title":"제목","body":"본문",
          "sources":[{"checkedAt":null,"evidenceNote":null},{"checkedAt":"2026-01-01T00:00:00Z","evidenceNote":"근거"}]}]}
         """);
-    var safety = json.readTree("""
+    JsonNode safety = json.readTree("""
         {"reviewState":"PARTIAL","items":[{"kind":"LOCAL_CAUTION","title":"제목","body":"본문",
          "scopeType":"CITY","originalScopeText":"도시","cityCoverage":"WHOLE_CITY","cityScopeNote":"전역",
          "sources":[{"checkedAt":null,"evidenceNote":null},{"checkedAt":"2026-01-01T00:00:00Z","evidenceNote":"근거"}]}]}
@@ -30,9 +33,9 @@ class PublicationValidatorTest {
 
   @Test
   void unverifiedSafetyCanBeEmptyButNotContainUnreviewedItems() {
-    var empty = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
+    JsonNode empty = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
     assertThat(validator.validateSafety(empty)).isEmpty();
-    var incomplete = json.readTree("""
+    JsonNode incomplete = json.readTree("""
         {"reviewState":"UNVERIFIED","items":[{"kind":"LOCAL_CAUTION","title":null,"body":null,
          "scopeType":null,"originalScopeText":null,"cityCoverage":null,"cityScopeNote":null,"sources":[]}]}
         """);
@@ -42,7 +45,7 @@ class PublicationValidatorTest {
 
   @Test
   void checkedSafetyRequiresOfficialAdvisoryAndVerifiedSource() {
-    var localOnly = json.readTree("""
+    JsonNode localOnly = json.readTree("""
         {"reviewState":"CHECKED","items":[{"kind":"LOCAL_CAUTION","title":"제목","body":"본문",
          "scopeType":"CITY","originalScopeText":"교토","cityCoverage":"WHOLE_CITY",
          "cityScopeNote":"전역","sources":[{"sourceDocument":{"publisherType":"OPERATOR"},
@@ -54,10 +57,10 @@ class PublicationValidatorTest {
 
   @Test
   void requiresCoreFieldsPhotosAndAllSelectedContentCategories() {
-    var draft = json.readTree("""
+    JsonNode draft = json.readTree("""
         {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,"photos":[],"contentItems":[]}
         """);
-    var safety = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
+    JsonNode safety = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
     assertThat(validator.validate(draft, safety)).extracting(Violation::code)
         .contains("REQUIRED", "REQUIRED_EXPERIENCE", "REQUIRED_VISIT_PERIOD",
             "REQUIRED_ARRIVAL", "REQUIRED_LOCAL_TRANSPORT");
@@ -67,28 +70,28 @@ class PublicationValidatorTest {
 
   @Test
   void selectedContentAndPhotosNeedConfirmedRightsAndEvidence() {
-    var draft = json.readTree("""
+    JsonNode draft = json.readTree("""
         {"nameKo":"교토","nameEn":"Kyoto","coordinates":{},"tagline":"여행",
          "photos":[{"altText":null,"asset":{"rightsCheckedAt":null}}],
          "contentItems":[{"kind":"EXPERIENCE","isSelected":true,"title":null,"body":null,"sources":[]}]}
         """);
-    var safety = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
+    JsonNode safety = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
     assertThat(validator.validate(draft, safety)).extracting(Violation::code)
         .contains("RIGHTS_UNCHECKED", "SOURCE_UNCHECKED", "REQUIRED");
   }
 
   @Test
   void partialSafetyNeedsAtLeastOneItemAndCheckedSafetyNeedsVerifiedOfficialItem() {
-    var partial = json.readTree("{\"reviewState\":\"PARTIAL\",\"items\":[]}");
+    JsonNode partial = json.readTree("{\"reviewState\":\"PARTIAL\",\"items\":[]}");
     assertThat(validator.validateSafety(partial)).extracting(Violation::code).contains("REQUIRED");
-    var official = json.readTree("""
+    JsonNode official = json.readTree("""
         {"reviewState":"CHECKED","items":[{"kind":"OFFICIAL_ADVISORY","title":"제목","body":"본문",
          "scopeType":"CITY","originalScopeText":"교토","cityCoverage":"WHOLE_CITY",
          "cityScopeNote":"전역","sources":[{"sourceDocument":{"publisherType":"GOVERNMENT","channel":"SNS"},
          "checkedAt":"2026-01-01T00:00:00Z","evidenceNote":"확인"}]}]}
         """);
     assertThat(validator.validateSafety(official)).isEmpty();
-    var source = (tools.jackson.databind.node.ObjectNode) official.get("items").get(0).get("sources").get(0);
+    ObjectNode source = (ObjectNode) official.get("items").get(0).get("sources").get(0);
     source.putNull("evidenceNote");
     assertThat(validator.validateSafety(official)).extracting(Violation::code).contains("SOURCE_UNCHECKED");
     source.put("evidenceNote", "확인").putNull("checkedAt");
@@ -106,9 +109,9 @@ class PublicationValidatorTest {
 
   @Test
   void mediaAndUnknownRequireDeliberateExceptionAndCannotIssueOfficialAdvisories() {
-    var notice = localNotice();
-    var item = (tools.jackson.databind.node.ObjectNode) notice.at("/items/0");
-    var doc = (tools.jackson.databind.node.ObjectNode) item.at("/sources/0/sourceDocument");
+    ObjectNode notice = localNotice();
+    ObjectNode item = (ObjectNode) notice.at("/items/0");
+    ObjectNode doc = (ObjectNode) item.at("/sources/0/sourceDocument");
     for (String type : java.util.List.of("MEDIA", "INDIVIDUAL", "UNKNOWN")) {
       doc.put("publisherType", type);
       assertThat(validator.validateSafety(notice)).extracting(Violation::code)
@@ -123,9 +126,9 @@ class PublicationValidatorTest {
 
   @Test
   void newPublicationRulesDoNotBlockGeneralEditsWithPreviouslyPublishedUnclassifiedSafety() {
-    var legacy = localNotice().put("revisionId", "2");
+    ObjectNode legacy = localNotice().put("revisionId", "2");
     ((tools.jackson.databind.node.ObjectNode) legacy.at("/items/0/sources/0/sourceDocument")).put("publisherType", "UNKNOWN");
-    var draft = (tools.jackson.databind.node.ObjectNode) json.readTree("""
+    ObjectNode draft = (ObjectNode) json.readTree("""
         {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,"photos":[],"contentItems":[],"safetyDraft":null}
         """);
     assertThat(validator.validate(draft, legacy)).extracting(Violation::code)
@@ -137,10 +140,10 @@ class PublicationValidatorTest {
 
   @Test
   void recheckingOnlyPreservesTheActualPublishedClaimAndAllItsEvidence() {
-    var prior = localNotice();
+    ObjectNode prior = localNotice();
     ((tools.jackson.databind.node.ObjectNode) prior.at("/items/0/sources/0/sourceDocument")).put("publisherType", "UNKNOWN");
-    var candidate = prior.deepCopy();
-    var item = (tools.jackson.databind.node.ObjectNode) candidate.at("/items/0");
+    ObjectNode candidate = prior.deepCopy();
+    ObjectNode item = (ObjectNode) candidate.at("/items/0");
     item.put("reliabilityStatus", "RECHECKING");
     assertThat(validator.validateSafety(candidate, prior)).isEmpty();
     assertThat(validator.validateSafety(candidate)).extracting(Violation::code)
@@ -156,14 +159,14 @@ class PublicationValidatorTest {
 
   @Test
   void conflictingMaterialRequiresTwoDistinctCheckedDocumentsAndPublicSummary() {
-    var notice = localNotice();
-    var item = (tools.jackson.databind.node.ObjectNode) notice.at("/items/0");
+    ObjectNode notice = localNotice();
+    ObjectNode item = (ObjectNode) notice.at("/items/0");
     item.put("reliabilityStatus", "CONFLICT");
     assertThat(validator.validateSafety(notice)).extracting(Violation::code)
         .containsExactlyInAnyOrder("CONFLICT_SOURCES_REQUIRED", "CONFLICT_SUMMARY_REQUIRED");
     item.put("conflictSummary", "두 운영기관의 통제 종료 시각이 다름");
-    var sources = (tools.jackson.databind.node.ArrayNode) item.get("sources");
-    var second = (tools.jackson.databind.node.ObjectNode) sources.get(0).deepCopy();
+    ArrayNode sources = (ArrayNode) item.get("sources");
+    ObjectNode second = (ObjectNode) sources.get(0).deepCopy();
     sources.add(second);
     assertThat(validator.validateSafety(notice)).extracting(Violation::code)
         .containsExactly("CONFLICT_SOURCES_REQUIRED");
@@ -173,8 +176,8 @@ class PublicationValidatorTest {
 
   @Test
   void explicitlyEndingAnItemRequiresAReviewAtOrAfterThePublishedDeadline() {
-    var notice = localNotice();
-    var item = (tools.jackson.databind.node.ObjectNode) notice.at("/items/0");
+    ObjectNode notice = localNotice();
+    ObjectNode item = (ObjectNode) notice.at("/items/0");
     item.put("reliabilityStatus", "ENDED");
     assertThat(validator.validateSafety(notice)).extracting(Violation::code)
         .containsExactly("END_REVIEW_REQUIRED");
@@ -184,7 +187,7 @@ class PublicationValidatorTest {
     ((tools.jackson.databind.node.ObjectNode) item.at("/sources/0")).put("checkedAt", "2026-01-01T21:00:00+09:00");
     assertThat(validator.validateSafety(notice)).isEmpty();
     item.put("kind", "OFFICIAL_ADVISORY").put("exceptionReason", "운영기관 게시물도 검토함");
-    var govSource = (tools.jackson.databind.node.ObjectNode) item.at("/sources/0").deepCopy();
+    ObjectNode govSource = (ObjectNode) item.at("/sources/0").deepCopy();
     ((tools.jackson.databind.node.ObjectNode) govSource.get("sourceDocument")).put("publisherType", "GOVERNMENT");
     govSource.put("checkedAt", "2026-01-01T17:00:00+09:00");
     ((tools.jackson.databind.node.ArrayNode) item.get("sources")).add(govSource);

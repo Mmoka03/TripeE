@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import static org.assertj.core.api.Assertions.*;
@@ -37,13 +38,13 @@ class PhotoFileControllerTest {
   @Test
   void treatsOnlyMatchingUnexpiredAuthenticatedSessionAsAdministrator() {
     when(photos.read(anyLong(), anyBoolean(), anyBoolean())).thenReturn(new PhotoFileService.Image(new byte[]{1}, MediaType.IMAGE_PNG));
-    var request = new MockHttpServletRequest();
+    MockHttpServletRequest request = new MockHttpServletRequest();
     controller.image("1", request);
     verify(photos).read(1, false, false);
-    var session = new MockHttpSession();
+    MockHttpSession session = new MockHttpSession();
     request.setSession(session);
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("7", "A", now));
-    var context = SecurityContextHolder.createEmptyContext();
+    SecurityContext context = SecurityContextHolder.createEmptyContext();
     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated("8", null, List.of()));
     session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
     controller.image("2", request);

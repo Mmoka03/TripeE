@@ -30,12 +30,13 @@ class CountrySafetyStoragePostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void keepsTheOriginalEvidenceAndActorWhenASecondAdminFlagsTheNationalBulletinForRechecking() {
-    var id = safety.lockCountry("JP").orElseThrow();
-    var source = sources.create("https://example.org/notice", "공식 공지", "공공기관", "GOVERNMENT", "SNS", null);
+    Long id = safety.lockCountry("JP").orElseThrow();
+    SourceRepository.Source source = sources.create(
+        "https://example.org/notice", "공식 공지", "공공기관", "GOVERNMENT", "SNS", null);
     long first = drafts.createPublishedCountrySafety(id, 1, null, bulletin(source.id(), "ACTIVE", "CONFIRM"));
     long second = drafts.createPublishedCountrySafety(id, 2, first, bulletin(source.id(), "RECHECKING", "KEEP"));
-    var old = safety.countryRevision("JP", first).orElseThrow();
-    var latest = safety.currentForCountry("JP").orElseThrow();
+    JsonNode old = safety.countryRevision("JP", first).orElseThrow();
+    JsonNode latest = safety.currentForCountry("JP").orElseThrow();
     String proof = "/items/0/sources/0";
     assertThat(latest.get("revisionId").asString()).isEqualTo(Long.toString(second));
     assertThat(latest.get("baseRevisionId").asString()).isEqualTo(Long.toString(first));

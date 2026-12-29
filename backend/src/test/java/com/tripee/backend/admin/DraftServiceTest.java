@@ -7,12 +7,14 @@ import com.tripee.backend.service.admin.DraftService;
 import com.tripee.backend.service.admin.EditLockService;
 import com.tripee.backend.service.admin.DraftWriteValidator;
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.model.admin.Versioned;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpSession;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,7 +41,7 @@ class DraftServiceTest {
         .thenAnswer(call -> ((Supplier<Object>) call.getArgument(4)).get());
     when(repository.find(1)).thenReturn(Optional.of(new JsonMapper().readTree(
         "{\"revisionId\":\"101\",\"editVersion\":\"7\"}")));
-    var response = drafts.find(1, 3, "token", session);
+    Versioned<JsonNode> response = drafts.find(1, 3, "token", session);
     assertThat(response.version()).isEqualTo("\"draft-101-7\"");
   }
 
@@ -55,13 +57,13 @@ class DraftServiceTest {
   @SuppressWarnings("unchecked")
   @Test
   void safetyReviewRejectsStaleDraftAndStalePublicSafetyBeforeWriting() {
-    var session = new MockHttpSession();
+    MockHttpSession session = new MockHttpSession();
     when(locks.withLease(eq(1L), eq(3L), eq("token"), eq(session), any()))
         .thenAnswer(call -> ((Supplier<Object>) call.getArgument(4)).get());
-    var json = new JsonMapper();
+    JsonMapper json = new JsonMapper();
     when(repository.find(1)).thenReturn(Optional.of(json.readTree("{\"revisionId\":\"101\",\"editVersion\":\"7\"}")));
     when(safety.current(1)).thenReturn(Optional.of(json.readTree("{\"revisionId\":\"5\"}")));
-    var input = json.readTree("""
+    JsonNode input = json.readTree("""
         {"expectedRevisionId":"101","expectedEditVersion":"6","reviewedPublicSafetyRevisionId":"5",
          "safety":{"reviewState":"UNVERIFIED","items":[]}}
         """);
@@ -83,10 +85,10 @@ class DraftServiceTest {
   @SuppressWarnings("unchecked")
   @Test
   void discardRequiresExistingDraftAndMatchingStrongEtag() {
-    var session = new MockHttpSession();
+    MockHttpSession session = new MockHttpSession();
     when(locks.withLease(eq(1L), eq(3L), eq("token"), eq(session), any()))
         .thenAnswer(call -> ((Supplier<Object>) call.getArgument(4)).get());
-    var draft = new JsonMapper().readTree("{\"revisionId\":\"101\",\"editVersion\":\"7\"}");
+    JsonNode draft = new JsonMapper().readTree("{\"revisionId\":\"101\",\"editVersion\":\"7\"}");
     when(repository.find(1)).thenReturn(Optional.of(draft));
     assertThatThrownBy(() -> drafts.discard(1, 3, "token", null, session))
         .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PRECONDITION_REQUIRED"));
@@ -111,7 +113,7 @@ class DraftServiceTest {
     var json = new JsonMapper();
     when(repository.find(1)).thenReturn(Optional.of(json.readTree("{\"revisionId\":\"101\",\"editVersion\":\"7\"}")));
     when(safety.current(1)).thenReturn(Optional.of(json.readTree("{\"revisionId\":null}")));
-    var input = json.readTree("""
+    JsonNode input = json.readTree("""
         {"expectedRevisionId":"101","expectedEditVersion":"7","reviewedPublicSafetyRevisionId":null,
          "safety":{"reviewState":"UNVERIFIED","items":[]}}
         """);
@@ -129,7 +131,7 @@ class DraftServiceTest {
     when(repository.find(1)).thenReturn(Optional.of(json.readTree("{\"revisionId\":\"101\",\"editVersion\":\"7\"}")));
     for (String request : new String[]{"null", "{}", "{\"expectedRevisionId\":null,\"expectedEditVersion\":\"7\"}",
         "{\"expectedRevisionId\":\"101\",\"expectedEditVersion\":null}"}) {
-      var input = json.readTree(request);
+      JsonNode input = json.readTree(request);
       assertThatThrownBy(() -> drafts.preview(1, 3, "token", input, session))
           .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("MALFORMED_REQUEST"));
     }

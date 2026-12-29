@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,7 +33,7 @@ class SourceServiceTest {
 
   @Test
   void reportsSchemeRelativeUrlAlongsideInvalidTitleAndPublisher() {
-    var input = json.createObjectNode().put("url", "//example.org/a").put("title", " ").put("publisher", " ");
+    ObjectNode input = json.createObjectNode().put("url", "//example.org/a").put("title", " ").put("publisher", " ");
     assertThatThrownBy(() -> service.create(input)).isInstanceOfSatisfying(ApiException.class, error -> {
       assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
       assertThat(error.violations()).extracting(v -> v.path()).containsExactly("/url", "/title", "/publisher");
@@ -42,7 +43,7 @@ class SourceServiceTest {
 
   @Test
   void rejectsNonHttpUrlsAndInvalidPagination() {
-    var input = json.createObjectNode().put("url", "file:///tmp/data")
+    ObjectNode input = json.createObjectNode().put("url", "file:///tmp/data")
         .put("title", "source").putNull("publisher");
     assertThatThrownBy(() -> service.create(input)).isInstanceOf(ApiException.class);
     assertThatThrownBy(() -> service.list(null, 0, null)).isInstanceOf(ApiException.class);
@@ -52,7 +53,7 @@ class SourceServiceTest {
 
   @Test
   void validatesCreationFieldsAndLengthBoundaries() {
-    var input = json.createObjectNode().put("url", "https://example.org").put("title", "가".repeat(500))
+    ObjectNode input = json.createObjectNode().put("url", "https://example.org").put("title", "가".repeat(500))
         .put("publisher", "가".repeat(200));
     var source = new SourceRepository.Source("1", "https://example.org", "title", null, Instant.EPOCH);
     when(repository.create(anyString(), anyString(), anyString(), eq("UNKNOWN"), eq("UNKNOWN"), isNull())).thenReturn(source);
@@ -76,11 +77,11 @@ class SourceServiceTest {
     var b = new SourceRepository.Source("2", "https://example.org/b", "자료", null, Instant.EPOCH);
     when(repository.list(null, "자료", 2)).thenReturn(List.of(a, b));
     when(repository.list(3L, "자료", 2)).thenReturn(List.of(b));
-    var first = service.list(null, 1, " 자료 ");
+    SourceService.Page first = service.list(null, 1, " 자료 ");
     assertThat(first.items()).containsExactly(a);
     // 이전에 발급한 커서와 호환되어야 함. {"before":3,"query":"자료"}
     assertThat(first.nextCursor()).isEqualTo("eyJiZWZvcmUiOjMsInF1ZXJ5Ijoi7J6Q66OMIn0");
-    var last = service.list(first.nextCursor(), 1, "자료");
+    SourceService.Page last = service.list(first.nextCursor(), 1, "자료");
     assertThat(last.items()).containsExactly(b);
     assertThat(last.nextCursor()).isNull();
     assertThatThrownBy(() -> service.list(first.nextCursor(), 1, "다른 검색" )).isInstanceOf(ApiException.class);
@@ -107,7 +108,7 @@ class SourceServiceTest {
 
   @Test
   void acceptsNullPublisherAndRejectsUrlWithoutHostAndOversizedUrl() {
-    var input = json.createObjectNode().put("url", "https://example.org").put("title", "자료").putNull("publisher");
+    ObjectNode input = json.createObjectNode().put("url", "https://example.org").put("title", "자료").putNull("publisher");
     var expected = new SourceRepository.Source("1", "https://example.org", "자료", null, Instant.EPOCH);
     when(repository.create("https://example.org", "자료", null, "UNKNOWN", "UNKNOWN", null)).thenReturn(expected);
     assertThat(service.create(input)).isEqualTo(expected);
@@ -122,7 +123,7 @@ class SourceServiceTest {
 
   @Test
   void recordsOfficialPublisherAndChannelSeparatelyAndHonoursExplicitSourceTime() {
-    var input = json.createObjectNode().put("url", "https://example.org/notice").put("title", "운영 공지")
+    ObjectNode input = json.createObjectNode().put("url", "https://example.org/notice").put("title", "운영 공지")
         .put("publisher", "운영 기관").put("publisherType", "OPERATOR").put("channel", "SNS")
         .put("sourcePublishedAt", "2026-06-01T09:00:00+09:00");
     service.create(input);

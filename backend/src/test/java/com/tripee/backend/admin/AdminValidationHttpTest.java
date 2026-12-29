@@ -1,11 +1,13 @@
 package com.tripee.backend.admin;
 
 import com.tripee.backend.repository.admin.*;
+import com.tripee.backend.repository.admin.SourceRepository;
 import com.tripee.backend.service.admin.*;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -43,7 +45,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
 
   @Test
   void nestedSourceFailureIncludesPointerWithoutWriting() throws Exception {
-    var input = fixture("write");
+    JsonNode input = fixture("write");
     ((ObjectNode) input.get("contentItems").get(0).get("sources").get(0)).put("evidenceNote", "가".repeat(4001));
     mvc.perform(lease(put(CITY_PATH + "/draft")).header("If-Match", "\"draft-101-" + VERSION + "\"")
             .contentType("application/json").content(input.toString()))
@@ -56,7 +58,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
 
   @Test
   void publicationReturnsSameViolationsAsPreviewWithoutPublishing() throws Exception {
-    var draft = fixture("draft");
+    JsonNode draft = fixture("draft");
     ((ObjectNode) draft.get("photos").get(0)).putNull("altText");
     when(repository.find(CITY_ID)).thenReturn(Optional.of(draft));
     mvc.perform(lease(post(CITY_PATH + "/draft/publications")).contentType("application/json")
@@ -69,7 +71,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
 
   @Test
   void safetyReviewUsesItsRequestBodyPrefix() throws Exception {
-    var input = new JsonMapper().createObjectNode().put("expectedRevisionId", "101")
+    ObjectNode input = new JsonMapper().createObjectNode().put("expectedRevisionId", "101")
         .put("expectedEditVersion", VERSION);
     input.set("reviewedPublicSafetyRevisionId", fixture("safety").get("revisionId"));
     input.set("safety", new JsonMapper().readTree("{\"reviewState\":\"INVALID\",\"items\":[]}"));
@@ -81,7 +83,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
 
   @Test
   void sourceErrorsIdentifyEachInvalidField() throws Exception {
-    var sourceRepository = mock(SourceRepository.class);
+    SourceRepository sourceRepository = mock(SourceRepository.class);
     var service = new SourceServiceImpl(sourceRepository, new JsonMapper());
     when(sources.create(any())).thenAnswer(c -> service.create(c.getArgument(0)));
     mvc.perform(auth(post(ROOT + "/source-documents")).contentType("application/json")
