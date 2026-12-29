@@ -559,6 +559,8 @@ add(
     visibility,
     nameKo: nullable(nonblank(150)),
     nameEn: nullable(nonblank(150)),
+    draftNameKo: { ...editable.nameKo, description: 'Current draft Korean name or null.' },
+    draftNameEn: { ...editable.nameEn, description: 'Current draft English name or null.' },
     coordinates: {
       ...editable.coordinates,
       description: 'From the same revision as the displayed city names.',
@@ -691,6 +693,11 @@ add(
   obj({
     id: ref('Id'),
     cityRefId: ref('Id'),
+    cityName: {
+      ...nullable(nonblank(150)),
+      description:
+        'Current display name or the name at deletion. Prefer the published revision, then draft. Use Korean, then English, or null if unavailable.',
+    },
     revisionRefId: nullable(ref('Id')),
     safetyRevisionRefId: nullable(ref('Id')),
     actor: ref('Actor'),
@@ -1019,10 +1026,11 @@ op('/admin/cities', 'get', 'listAdminCities', '관리자 도시 목록', {
   output: 'AdminCityPage',
   parameters: [
     ...page,
-    q('q', text(100), 'Optional city/country search'),
+    q('q', text(100), 'Case-insensitive substring of a Korean or English city or country name'),
     q('visibility', visibility, 'Optional visibility'),
   ],
-  description: 'Sort id DESC. Cursor filter-bound. No draft body or lease token returned.',
+  description:
+    'Search both current published and draft names. Return each city once, with published names and coordinates preferred for display. Sort id DESC. Cursor filter-bound. No draft body or lease token returned.',
 });
 op('/admin/cities/duplicates', 'post', 'findCityDuplicates', '같은 국가의 중복 도시 후보 조회', {
   auth: true,
@@ -1153,7 +1161,7 @@ op('/admin/cities/{cityId}/draft', 'delete', 'discardDraft', '수정 초안 폐�
   status: 204,
   errors: [404, 409],
   description:
-    'Delete only draft and draft-owned data; preserve published data/assets. Audit DISCARD_DRAFT when city previously published. Lease remains until release. PREPARING city without published general revision rejects discard until changed to HIDDEN.',
+    'Discard only a draft of a previously published city. Without a general publication, HIDDEN and PREPARING cities return 409 INITIAL_DRAFT_REQUIRED. Preserve published data and assets, record DISCARD_DRAFT and keep the lease until release.',
 });
 op('/admin/cities/{cityId}/draft/preview', 'post', 'previewDraft', '게시 미리보기·검증', {
   auth: true,
@@ -1413,7 +1421,7 @@ op('/admin/audit-events', 'get', 'listAuditEvents', '삭제된 도시를 포함�
   output: 'AuditPage',
   parameters: [...page, q('cityRefId', ref('Id'), 'Historical city ID; need not exist')],
   description:
-    'Sort occurredAt DESC,id DESC; opaque cursor encodes pair and filter. Deleted city histories remain searchable.',
+    'Sort by id DESC. The opaque cursor contains the last id and the cityRefId filter. Deleted city histories remain searchable. Snapshots are available only on the detail endpoint.',
 });
 op('/admin/audit-events/{eventId}', 'get', 'getAuditEvent', '이력 스냅샷 상세', {
   auth: true,

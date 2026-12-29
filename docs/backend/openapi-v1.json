@@ -1022,7 +1022,7 @@
       "get": {
         "operationId": "listAdminCities",
         "summary": "관리자 도시 목록",
-        "description": "Sort id DESC. Cursor filter-bound. No draft body or lease token returned.",
+        "description": "Search both current published and draft names. Return each city once, with published names and coordinates preferred for display. Sort id DESC. Cursor filter-bound. No draft body or lease token returned.",
         "tags": [
           "Admin"
         ],
@@ -1060,7 +1060,7 @@
               "type": "string",
               "maxLength": 100
             },
-            "description": "Optional city/country search"
+            "description": "Case-insensitive substring of a Korean or English city or country name"
           },
           {
             "in": "query",
@@ -2863,7 +2863,7 @@
       "delete": {
         "operationId": "discardDraft",
         "summary": "수정 초안 폐기",
-        "description": "Delete only draft and draft-owned data; preserve published data/assets. Audit DISCARD_DRAFT when city previously published. Lease remains until release. PREPARING city without published general revision rejects discard until changed to HIDDEN.",
+        "description": "Discard only a draft of a previously published city. Without a general publication, HIDDEN and PREPARING cities return 409 INITIAL_DRAFT_REQUIRED. Preserve published data and assets, record DISCARD_DRAFT and keep the lease until release.",
         "tags": [
           "Admin"
         ],
@@ -6247,7 +6247,7 @@
       "get": {
         "operationId": "listAuditEvents",
         "summary": "삭제된 도시를 포함한 이력 목록",
-        "description": "Sort occurredAt DESC,id DESC; opaque cursor encodes pair and filter. Deleted city histories remain searchable.",
+        "description": "Sort by id DESC. The opaque cursor contains the last id and the cityRefId filter. Deleted city histories remain searchable. Snapshots are available only on the detail endpoint.",
         "tags": [
           "Admin"
         ],
@@ -9954,6 +9954,34 @@
               }
             ]
           },
+          "draftNameKo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current draft Korean name or null."
+          },
+          "draftNameEn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current draft English name or null."
+          },
           "coordinates": {
             "anyOf": [
               {
@@ -10012,6 +10040,8 @@
           "visibility",
           "nameKo",
           "nameEn",
+          "draftNameKo",
+          "draftNameEn",
           "coordinates",
           "publishedRevisionId",
           "draftRevisionId",
@@ -10574,6 +10604,20 @@
           "cityRefId": {
             "$ref": "#/components/schemas/Id"
           },
+          "cityName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current display name or the name at deletion. Prefer the published revision, then draft. Use Korean, then English, or null if unavailable."
+          },
           "revisionRefId": {
             "anyOf": [
               {
@@ -10623,6 +10667,7 @@
         "required": [
           "id",
           "cityRefId",
+          "cityName",
           "revisionRefId",
           "safetyRevisionRefId",
           "actor",
@@ -10639,6 +10684,20 @@
           },
           "cityRefId": {
             "$ref": "#/components/schemas/Id"
+          },
+          "cityName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current display name or the name at deletion. Prefer the published revision, then draft. Use Korean, then English, or null if unavailable."
           },
           "revisionRefId": {
             "anyOf": [
@@ -10715,6 +10774,7 @@
         "required": [
           "id",
           "cityRefId",
+          "cityName",
           "revisionRefId",
           "safetyRevisionRefId",
           "actor",

@@ -30,7 +30,7 @@ class AdminCityServiceTest {
 
   private City city(String id, String visibility) {
     return new City(id, new Country("1", "JP", "일본", "Japan"),
-        visibility, "교토", "Kyoto", null, null, "1", "0", null);
+        visibility, "교토", "Kyoto", null, null, "1", "0", null, "교토", "Kyoto");
   }
 
   private static final String INPUT = """

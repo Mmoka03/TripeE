@@ -144,7 +144,9 @@ PUBLIC은 사진·태그·경험(최대 3개)·방문 시기·접근·현지 이
 | POST   | `/admin/cities/{cityId}/draft/publications`    | 201  | 게시 요건 재검사, 전체 게시, 편집권 반납                 |
 | POST   | `/admin/cities/{cityId}/draft/safety-reviews`  | 200  | 최신 안전정보와 수정 내용을 재검토하여 초안에 저장       |
 
-관리자 도시 목록의 각 항목, 상세와 생성 응답의 도시 객체에는 `coordinates` 키가 항상 있다. 표시 이름과 같은 버전의 위도·경도 객체를 반환하며 좌표가 없으면 null이다. 게시본이 있으면 게시본을, 없으면 현재 초안을 표시한다.
+관리자 도시 목록의 `q`는 현재 게시본과 초안의 도시명, 소속 국가명을 한글·영문 모두에서 검색한다. 대소문자를 구분하지 않고 검색어를 그대로 포함하는 이름을 찾는다. 두 버전에 모두 일치해도 도시는 한 번만 반환한다.
+
+관리자 도시 목록·상세·생성·상태 변경·게시 응답의 `nameKo`·`nameEn`·`coordinates`는 게시본이 있으면 게시본에서, 없으면 현재 초안에서 가져온다. 좌표가 없으면 `coordinates`는 null이다. `draftNameKo`와 `draftNameEn`은 현재 초안의 이름을 표시명과 같아도 반환하며, 초안이 없거나 해당 이름이 비어 있으면 각각 null이다. 공개 API에는 이 두 키가 없으며 게시본이 있는 도시의 수정 초안명은 공개 검색에 사용하지 않는다.
 
 #### 도시 중복 확인과 생성
 
@@ -211,11 +213,15 @@ PUBLIC은 사진·태그·경험(최대 3개)·방문 시기·접근·현지 이
 
 안전 점검 대기열의 각 항목에는 `cityId`, `cityName`, `countryCode`가 모두 있다. 도시 점검은 도시 ID와 표시 이름을 반환하고 국가 코드는 null이다. 게시본, 초안 순으로 한글명 또는 영문명을 찾고 둘 다 없으면 `이름 미등록`을 표시한다. 일본 전국 점검은 `countryCode`가 `JP`이고 도시 ID와 이름은 모두 null이다.
 
+감사 목록은 이력 ID 내림차순이다. `cityRefId`를 생략하면 모든 도시를 조회하고 다음 페이지에도 같은 필터를 사용한다. 목록과 상세의 `cityName`은 현재 관리자 화면의 도시명이며 삭제된 도시에는 삭제 시점의 이름을 표시한다. 일반 게시본이 있으면 해당 게시본을, 없으면 초안을 기준으로 국문명, 영문명 순서로 선택한다. 이름을 확인할 수 없으면 `null`이다. 각 변경 시점의 원본은 상세의 `beforeData`와 `afterData`에서 확인한다.
+
 도시 삭제 후에도 `/admin/audit-events`와 보존 중인 사진 증빙의 목록·파일·폐기 보류 경로를 사용할 수 있다. 나머지 도시 하위 경로는 404를 반환한다. 일반 이력에는 게시 당시 안전정보, 독립 안전 게시 이력에는 해당 변경 시점 안전정보가 나타난다. 복원/과거 포인터 되돌리기 API는 없다.
 
 일반 게시 이력의 새 형식은 snapshotSchemaVersion과 afterData.schemaVersion이 모두 2다. draft, country, tags와 게시 확정 후의 safety를 보존한다. 기존 1번 형식의 이력은 수정하지 않으며 일부 필드가 없을 수 있다. 독립 안전 게시 이벤트의 revisionRefId에는 당시 일반 게시본 ID를 기록하며, 당시 게시본이 없으면 null이다.
 
 ## 6. 초안 저장 계약
+
+일반 게시본이 없으면 HIDDEN, PREPARING 모두 첫 초안 폐기 요청에 409 INITIAL_DRAFT_REQUIRED를 반환한다. 첫 초안은 그대로 편집할 수 있다. 일반 게시본이 있으면 수정 초안만 폐기하고 게시본과 사진 자산은 유지한다.
 
 일반 게시본이 없는 PREPARING 도시의 초안에서 국문명·영문명·좌표를 지우면 409 PREPARING_REQUIRES_REVISION을 반환한다. HIDDEN 상태 또는 표시 가능한 일반 게시본이 있으면 미완성 초안을 저장할 수 있다.
 
@@ -236,7 +242,7 @@ PUBLIC은 사진·태그·경험(최대 3개)·방문 시기·접근·현지 이
 - 단순 순서 변경/다른 항목 편집에서는 확인일을 갱신하지 않는다. CONFIRM에는 근거 메모가 필수다.
 - 안전정보의 effectiveFrom과 effectiveUntil은 시간대를 포함하고 소수 초는 최대 6자리다. 종료 시각은 시작 시각보다 늦어야 한다. 초과 자릿수나 잘못된 범위는 해당 필드에 422 VALIDATION_FAILED로 반환한다.
 - 안전정보 저장·재검토·독립 게시에서 표시 순서를 제외한 내용, 효력 시각, 출처 ID와 근거 메모가 같으면 두 번째 출처의 sourceDocumentId에 422 VALIDATION_FAILED를 반환한다. 같은 출처를 서로 다른 내용에 사용할 수 있다. KEEP은 기존 항목과 일대일로 대응할 때만 확인자와 확인 시각을 유지한다. 기존에 중복된 근거는 명시적으로 다시 확인한다.
-- 일반 초안 safetyDraft=null은 '안전정보 미수정'. 이미 안전 수정본이 생겼다면 null로 지워 바로 게시할 수 없고 409 SAFETY_DRAFT_CANNOT_BE_DROPPED다. 초안 전체 폐기는 별도 가능하다.
+- 일반 초안 safetyDraft=null은 '안전정보 미수정'. 이미 안전 수정본이 생겼다면 null로 지워 바로 게시할 수 없고 409 SAFETY_DRAFT_CANNOT_BE_DROPPED다. 일반 게시본이 있으면 수정 초안 전체를 별도로 폐기할 수 있다.
 - 안전정보를 처음 편집할 때 기반이 달라졌다면 409 SAFETY_CHANGED 후 재검토 경로로 이동한다.
 - 기존 안전 수정본의 내용은 보존·저장 가능하지만 오래된 기반으로 게시할 수 없다. 기반 포인터는 일반 PUT에서 클라이언트가 변경할 수 없다.
 - 저장 성공 시 서버가 새 ID와 검토 결과, 증가한 editVersion 및 ETag를 반환한다. 프론트는 해당 응답을 새 기준으로 사용한다.
@@ -361,6 +367,7 @@ about:blank 사용 시 title은 HTTP 상태의 일반 명칭이다. 사용자 �
 | 409       | DRAFT_ALREADY_EXISTS / DRAFT_VERSION_MISMATCH            | 최신 초안 조회, 입력 자동 덮어쓰기 금지      |
 | 409       | SAFETY_CHANGED / SAFETY_DRAFT_CANNOT_BE_DROPPED          | 안전정보 재검토                              |
 | 409       | PHOTO_BLOCK_REQUIRED / PHOTO_REVIEW_REQUIRED             | 사진 차단 또는 권리 재검수 후 다시 요청      |
+| 409       | INITIAL_DRAFT_REQUIRED                                   | 첫 초안 유지 및 이어서 편집                  |
 | 409       | PREPARING_REQUIRES_REVISION                              | 이름·좌표 유지 또는 HIDDEN으로 전환          |
 | 412       | RESOURCE_VERSION_MISMATCH / SAFETY_VERSION_MISMATCH      | If-Match 불일치, 최신 내용 재검토            |
 | 413       | PAYLOAD_TOO_LARGE                                        | 파일/본문 전송 크기 축소                     |

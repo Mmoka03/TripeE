@@ -553,6 +553,8 @@ const adminCity = {
   visibility: 'HIDDEN',
   nameKo: cityInput.nameKo,
   nameEn: null,
+  draftNameKo: cityInput.nameKo,
+  draftNameEn: null,
   coordinates: null,
   publishedRevisionId: null,
   draftRevisionId: '3',
@@ -573,6 +575,20 @@ for (const [schema, wrap] of [
   ]) {
     dataCheck(schema + ' ' + label, schema, wrap({ ...adminCity, coordinates }), valid);
   }
+}
+const renamedCity = {
+  ...adminCity,
+  publishedRevisionId: '1',
+  nameEn: 'Kyoto',
+  draftNameKo: '교토시',
+  draftNameEn: 'Kyoto City',
+  coordinates: readyDraft.coordinates,
+};
+dataCheck('게시명과 초안명이 다른 도시', 'CityAdmin', renamedCity, true);
+for (const key of ['draftNameKo', 'draftNameEn']) {
+  dataCheck('초안명 키 누락 ' + key, 'CityAdmin', { ...adminCity, [key]: undefined }, false);
+  dataCheck('초안명 공백 ' + key, 'CityAdmin', { ...adminCity, [key]: ' ' }, false);
+  dataCheck('공개 상세 초안명 차단 ' + key, 'CityDetail', { ...preparing, [key]: null }, false);
 }
 for (const schema of ['CityCreate', 'CityDuplicateQuery']) {
   dataCheck(schema + ' 기존 다섯 필드 허용', schema, cityInput, true);
@@ -994,6 +1010,28 @@ check('초안 전체 저장 조건부 요청', () =>
       spec.paths['/admin/cities/{cityId}/draft'].put.responses['428'],
   ),
 );
+const audit = {
+  id: '41',
+  cityRefId: '1',
+  revisionRefId: null,
+  safetyRevisionRefId: null,
+  actor: { id: '3', displayName: '관리자' },
+  action: 'DELETE',
+  occurredAt: now,
+};
+dataCheck('이력 도시명 포함', 'AuditSummary', { ...audit, cityName: '교토' }, true);
+dataCheck('이력 도시명 미상', 'AuditSummary', { ...audit, cityName: null }, true);
+dataCheck('이력 도시명 누락', 'AuditSummary', audit, false);
+dataCheck('이력 도시명 공백', 'AuditSummary', { ...audit, cityName: ' ' }, false);
+dataCheck(
+  '이력 목록 스냅샷 제외',
+  'AuditSummary',
+  { ...audit, cityName: '교토', beforeData: {} },
+  false,
+);
+const detail = { ...audit, snapshotSchemaVersion: 1, beforeData: {}, afterData: null };
+dataCheck('이력 상세 도시명 포함', 'AuditDetail', { ...detail, cityName: 'Kyoto' }, true);
+dataCheck('이력 상세 도시명 누락', 'AuditDetail', detail, false);
 check('삭제 감사 조회 독립 경로', () => assert.ok(spec.paths['/admin/audit-events/{eventId}'].get));
 check('도시 삭제 If-Match와 잠금', () =>
   assert.ok(

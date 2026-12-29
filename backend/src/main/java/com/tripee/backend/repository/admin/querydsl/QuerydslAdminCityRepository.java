@@ -72,8 +72,10 @@ public class QuerydslAdminCityRepository implements AdminCityRepository {
     if (query.isEmpty()) return null;
     // DB의 lower와 부분 문자열 검색을 사용하여 %, _, 역슬래시도 일반 문자로 취급함.
     var needle = Expressions.asString(query).lower();
-    return P.nameKo.coalesce(D.nameKo).coalesce("").lower().indexOf(needle).goe(0)
-        .or(P.nameEn.coalesce(D.nameEn).coalesce("").lower().indexOf(needle).goe(0))
+    return P.nameKo.lower().indexOf(needle).goe(0)
+        .or(P.nameEn.lower().indexOf(needle).goe(0))
+        .or(D.nameKo.lower().indexOf(needle).goe(0))
+        .or(D.nameEn.lower().indexOf(needle).goe(0))
         .or(K.nameKo.lower().indexOf(needle).goe(0))
         .or(K.nameEn.lower().indexOf(needle).goe(0));
   }
@@ -102,7 +104,7 @@ public class QuerydslAdminCityRepository implements AdminCityRepository {
         row.get(C.visibility), row.get(displayed.nameKo), row.get(displayed.nameEn),
         Coordinates.stored(row.get(displayed.latitude), row.get(displayed.longitude)),
         text(row.get(C.publishedRevisionId)), text(row.get(C.draftRevisionId)), text(row.get(D.editVersion)),
-        text(row.get(C.publishedSafetyRevisionId)));
+        text(row.get(C.publishedSafetyRevisionId)), row.get(D.nameKo), row.get(D.nameEn));
   }
 
   private static String text(Long value) { return value == null ? null : value.toString(); }

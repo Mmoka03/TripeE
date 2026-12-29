@@ -41,6 +41,8 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
     var city = cities.find(ids.cityId());
     assertThat(city.id()).isEqualTo(Long.toString(ids.cityId()));
     assertThat(city.draftRevisionId()).isEqualTo(Long.toString(ids.draftRevisionId()));
+    assertThat(city.draftNameKo()).isEqualTo("교토");
+    assertThat(city.draftNameEn()).isEqualTo("Kyoto");
     assertThat(jdbc.sql("SELECT city_id FROM city_revision WHERE id = :draft")
         .param("draft", ids.draftRevisionId()).query(Long.class).single()).isEqualTo(ids.cityId());
   }
@@ -97,10 +99,16 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
         """).param("city", ids.cityId()).query(Long.class).single();
     jdbc.sql("update city set draft_revision_id=:draft where id=:city")
         .param("draft", draft).param("city", ids.cityId()).update();
-    assertThat(cities.find(ids.cityId()).nameEn()).isEqualTo("Published name");
-    assertThat(cities.list(null, "PUBLIC", "Draft name", 10)).isEmpty();
-    assertThat(cities.list(null, "PUBLIC", "Published name", 10)).extracting(City::id)
-        .containsExactly(Long.toString(ids.cityId()));
+    var city = cities.find(ids.cityId());
+    assertThat(city.nameKo()).isEqualTo("공개 이름");
+    assertThat(city.nameEn()).isEqualTo("Published name");
+    assertThat(city.draftNameKo()).isEqualTo("초안 이름");
+    assertThat(city.draftNameEn()).isEqualTo("Draft name");
+    for (String query : java.util.List.of("공개 이", "PuBliSheD n", "초안 이", "dRaFt n", "이름")) {
+      assertThat(cities.list(null, "PUBLIC", query, 10)).containsExactly(city);
+    }
+    assertThat(cities.list(null, "HIDDEN", "Draft name", 10)).isEmpty();
+    assertThat(cities.list(ids.cityId(), "PUBLIC", "초안 이름", 10)).isEmpty();
     assertThat(cities.find(ids.cityId()).coordinates().latitude()).isEqualByComparingTo("0");
     assertThat(cities.list(null, "PUBLIC", "Published name", 10).getFirst().coordinates().longitude())
         .isEqualByComparingTo("0");
@@ -111,6 +119,8 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(cities.currentRevisions(1)).filteredOn(r -> r.cityId() == ids.cityId())
         .extracting(AdminCityRepository.CurrentRevision::nameEn).containsExactly("Draft name");
     assertThat(cities.find(ids.cityId()).coordinates().latitude()).isEqualByComparingTo("35");
+    assertThat(cities.find(ids.cityId()).draftNameKo()).isNull();
+    assertThat(cities.find(ids.cityId()).draftNameEn()).isNull();
     assertThat(cities.list(null, "PUBLIC", "Published name", 10)).isEmpty();
     assertThat(cities.list(null, "PUBLIC", "Draft name", 10)).extracting(City::id)
         .containsExactly(Long.toString(ids.cityId()));

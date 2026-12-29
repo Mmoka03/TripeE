@@ -17,5 +17,5 @@ public final class CityModels {
                           boolean nameMatch, boolean coordinateMatch) {}
   public record City(String id, Country country, String visibility, String nameKo, String nameEn, Coordinates coordinates,
       String publishedRevisionId, String draftRevisionId, String draftEditVersion,
-      String publishedSafetyRevisionId) {}
+      String publishedSafetyRevisionId, String draftNameKo, String draftNameEn) {}
 }

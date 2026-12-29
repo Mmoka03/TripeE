@@ -17,7 +17,14 @@ const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
 ajv.addSchema({ ...spec, $id: 'urn:tripee:integration' });
 const seen = new Set();
-const missingItems = new Set(['도시 중복 후보', '도시 안전 점검', '국가 안전 점검']);
+const missingItems = new Set([
+  '도시 중복 후보',
+  '게시명과 다른 초안명',
+  '도시 안전 점검',
+  '국가 안전 점검',
+  '삭제 도시명',
+  '첫 초안 폐기 차단',
+]);
 const missingCityConflicts = new Set([
   'CITY_DUPLICATE',
   'CITY_COORDINATES_REQUIRED',
@@ -74,6 +81,38 @@ for (const response of responses) {
     }
     if (response.method === 'post' && path === '/admin/cities' && response.status === 409) {
       missingCityConflicts.delete(response.body.code);
+    }
+    if (
+      response.method === 'delete' &&
+      path === '/admin/cities/{cityId}/draft' &&
+      response.status === 409 &&
+      response.body.code === 'INITIAL_DRAFT_REQUIRED'
+    )
+      missingItems.delete('첫 초안 폐기 차단');
+    if (path === '/admin/audit-events' && response.status === 200) {
+      const items = response.body.items;
+      if (items.some((event) => event.action === 'DELETE' && event.cityName)) {
+        missingItems.delete('삭제 도시명');
+      }
+      for (let i = 1; i < items.length; i++) {
+        assert.ok(BigInt(items[i - 1].id) > BigInt(items[i].id), '이력 ID 내림차순');
+      }
+    }
+    if (path === '/admin/cities' && response.method === 'get' && response.status === 200) {
+      const items = response.body.items;
+      assert.equal(new Set(items.map((item) => item.id)).size, items.length, '도시 목록 ID 중복');
+      if (
+        items.some(
+          (item) =>
+            item.publishedRevisionId &&
+            item.draftRevisionId &&
+            item.draftNameKo &&
+            item.draftNameKo !== item.nameKo &&
+            item.draftNameEn &&
+            item.draftNameEn !== item.nameEn,
+        )
+      )
+        missingItems.delete('게시명과 다른 초안명');
     }
     if (path === '/admin/cities/duplicates' && response.status === 200) {
       const ids = response.body.items.map((candidate) => candidate.id);
@@ -132,6 +171,8 @@ for (const required of [
   'post /admin/cities/{cityId}/draft/publications 201',
   'get /admin/cities/{cityId}/revisions/{revisionId} 200',
   'get /admin/audit-events 200',
+  'get /admin/audit-events/{eventId} 200',
+  'delete /admin/cities/{cityId}/draft 204',
   'delete /admin/cities/{cityId} 204',
 ])
   if (!seen.has(required)) failures.push(`필수 검증 누락: ${required}`);

@@ -15,12 +15,14 @@ class AuditControllerTest extends AdminHttpTestBase {
   @Test void deletedCityFilterAndCursorDoNotRequireCurrentCityLookup() throws Exception {
     when(audit.list(CITY,"cursor",7)).thenReturn(new AuditService.Page(List.of(fixture("event")),"next"));
     mvc.perform(auth(get(PATH).param("cityRefId",CITY).param("cursor","cursor").param("limit","7")))
-        .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.items[0].cityRefId").value(CITY)).andExpect(jsonPath("$.nextCursor").value("next"));
+        .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.items[0].cityRefId").value(CITY))
+        .andExpect(jsonPath("$.items[0].cityName").value("교토")).andExpect(jsonPath("$.nextCursor").value("next"));
     verify(audit).list(CITY,"cursor",7);verifyNoInteractions(cities);
   }
   @Test void detailAndHistoricalPublicationPreserveSnapshots() throws Exception {
     when(audit.find("41")).thenReturn(fixture("auditDetail"));
-    mvc.perform(auth(get(PATH+"/41"))).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.beforeData").isEmpty()).andExpect(jsonPath("$.afterData.city.id").value(CITY));
+    mvc.perform(auth(get(PATH+"/41"))).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json"))
+        .andExpect(jsonPath("$.cityName").value("교토")).andExpect(jsonPath("$.beforeData").isEmpty()).andExpect(jsonPath("$.afterData.city.id").value(CITY));
     when(audit.historicalPublication(CITY,"101")).thenReturn(fixture("history"));
     mvc.perform(auth(get(CITY_PATH+"/revisions/101"))).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.snapshot.city.id").value(CITY));
     verify(audit).historicalPublication(CITY,"101");
