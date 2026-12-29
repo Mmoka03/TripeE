@@ -1,0 +1,161 @@
+package com.tripee.backend;
+
+import com.tripee.backend.admin.PublicationFixtures;
+import com.tripee.backend.model.admin.CityModels.City;
+import com.tripee.backend.model.admin.Versioned;
+import com.tripee.backend.repository.admin.AdminCityRepository;
+import com.tripee.backend.repository.admin.AuditRepository;
+import com.tripee.backend.repository.admin.DraftRepository;
+import com.tripee.backend.repository.admin.SafetyRepository;
+import com.tripee.backend.repository.admin.jdbc.PhotoRightsRepository;
+import com.tripee.backend.service.admin.AdminCityService;
+import com.tripee.backend.service.admin.EditLockService;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 도시 삭제의 각 단계에서 실패를 유도해 데이터, 감사 이력, 파일 정리 요청이 함께 롤백되는지 검증함. */
+@Tag("postgres")
+@Tag("integration")
+@ActiveProfiles("postgres")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@EnabledIfSystemProperty(named = "tripee.testcontainers", matches = "true")
+class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
+  @Autowired AdminCityService admin;
+  @Autowired AdminCityRepository cities;
+  @Autowired AuditRepository audit;
+  @Autowired DraftRepository drafts;
+  @Autowired SafetyRepository safety;
+  @Autowired PhotoRightsRepository photos;
+  @Autowired EditLockService locks;
+  @Autowired TransactionTemplate transactions;
+  @Autowired JdbcClient jdbc;
+  @Autowired ObjectMapper json;
+
+  enum Failure { AUDIT_INSERT, CLEANUP_INSERT, CITY_DELETE, COMMIT }
+
+  /**
+   * 감사 기록, 정리 요청 등록, 도시 삭제, 커밋 시점에 각각 실패를 재현함.
+   * 커밋 시점의 제약조건 위반까지 확인하려고 서비스가 직접 트랜잭션을 종료하도록 함.
+   * 같은 편집권과 ETag로 재시도하면 삭제 이력과 정리 요청이 한 번씩만 남고 증빙은 보존되어야 함.
+   */
+  @ParameterizedTest
+  @EnumSource(Failure.class)
+  void failedDeletionPreservesPublishedCityDraftAuditAndLeaseUntilRetry(Failure failure) {
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
+    long city = ids.cityId();
+    String id = Long.toString(city);
+    String key = "rollback-" + city + ".jpg";
+    long photo = publishAndCopyDraft(ids, key);
+    MockHttpSession session = PublicationFixtures.editor();
+    EditLockService.Lease lease = locks.acquire(city, 1, UUID.randomUUID(), session);
+    Versioned<City> before = admin.find(id);
+    JsonNode draft = drafts.find(city).orElseThrow();
+    JsonNode publishedSafety = safety.current(city).orElseThrow();
+    List<PhotoRightsRepository.Evidence> evidence = photos.evidence(city, photo);
+    List<JsonNode> history = audit.list(city, null, 10);
+    JsonNode snapshot = audit.historicalPublication(city, ids.draftRevisionId()).orElseThrow();
+    assertThat(evidence).singleElement().satisfies(proof -> {
+      assertThat(proof.lastPublicEndAt()).isNull();
+      assertThat(proof.retentionHold()).isFalse();
+    });
+    assertThat(queuedKeys(key)).isEmpty();
+
+    Runnable delete = () -> admin.delete(id, lease.leaseToken(), before.version(), 1, session);
+    switch (failure) {
+      case AUDIT_INSERT -> PostgresFailureGuard.rejectAudit(city, "DELETE", delete);
+      case CLEANUP_INSERT -> PostgresFailureGuard.rejectCleanup("display/" + key, delete);
+      case CITY_DELETE, COMMIT -> PostgresFailureGuard.rejectCityDelete(city, failure == Failure.COMMIT, delete);
+    }
+
+    assertThat(admin.find(id)).isEqualTo(before);
+    assertThat(drafts.find(city)).contains(draft);
+    assertThat(safety.current(city)).contains(publishedSafety);
+    assertThat(photos.find(city, photo).orElseThrow().publiclyVisible()).isTrue();
+    assertThat(photos.evidence(city, photo)).isEqualTo(evidence);
+    assertThat(audit.list(city, null, 10)).isEqualTo(history);
+    assertThat(audit.historicalPublication(city, ids.draftRevisionId())).contains(snapshot);
+    // pending()은 참조 중인 키를 숨기므로 대기열 테이블을 직접 확인함.
+    assertThat(queuedKeys(key)).isEmpty();
+
+    // 편집권을 다시 얻거나 도시 버전을 갱신하지 않고 최초 요청을 그대로 재시도함.
+    delete.run();
+    // 다른 테스트의 정리 대기열에 영향을 주지 않도록 이 도시의 파일 키만 회수함.
+    List<String> queued = jdbc.sql("delete from photo_cleanup_job where storage_key in (:keys) returning storage_key")
+        .param("keys", fileKeys(key)).query(String.class).list();
+    assertThat(queued).containsExactlyInAnyOrder("display/" + key, "large/" + key, "originals/" + key);
+    PhotoRightsRepository.Evidence proof = evidence.getFirst();
+    assertThat(photos.evidence(city, photo)).singleElement().satisfies(retained -> {
+      assertThat(retained.lastPublicEndAt()).isNotNull();
+      assertThat(retained).usingRecursiveComparison().ignoringFields("lastPublicEndAt").isEqualTo(proof);
+    });
+    assertThat(photos.evidenceKey(city, photo, Long.parseLong(proof.id()))).contains("evidence/" + key);
+    List<JsonNode> events = audit.list(city, null, 10);
+    assertThat(events).hasSize(history.size() + 1);
+    assertThat(events.subList(1, events.size())).isEqualTo(history);
+    JsonNode deleted = audit.find(events.getFirst().get("id").asLong()).orElseThrow();
+    assertThat(deleted.get("action").asString()).isEqualTo("DELETE");
+    assertDeletionSnapshot(deleted.get("beforeData"), before.value(), photo, key);
+  }
+
+  /** 삭제 이력에 남은 사진 ID와 작가명, 검수 시각을 원래 게시본 및 초안의 사진 연결과 함께 확인함. */
+  private void assertDeletionSnapshot(JsonNode snapshot, City city, long photo, String key) {
+    assertThat(snapshot.at("/city/id").asLong()).isEqualTo(Long.parseLong(city.id()));
+    assertThat(snapshot.get("photos").values()).singleElement().satisfies(asset -> {
+      assertThat(asset.get("id").asLong()).isEqualTo(photo);
+      assertThat(asset.get("creator_name").asString()).isEqualTo("A");
+      assertThat(asset.hasNonNull("rights_checked_at")).isTrue();
+    });
+    // 연결된 리비전 ID는 보존하되 비공개 경로, 권리 메모, 원본 해시는 삭제 이력에서 제외함.
+    assertThat(snapshot.get("photoLinks").values())
+        .allSatisfy(link -> assertThat(link.get("photo_asset_id").asLong()).isEqualTo(photo))
+        .extracting(link -> link.get("revision_id").asLong())
+        .containsExactlyInAnyOrder(Long.parseLong(city.publishedRevisionId()), Long.parseLong(city.draftRevisionId()));
+    assertThat(snapshot.toString()).doesNotContain(key, "원본 보유", "a".repeat(64));
+  }
+
+  /** 한 사진을 공개본과 새 초안에서 함께 사용하도록 구성해 어느 한쪽의 연결만 누락돼도 감지할 수 있게 함. */
+  private long publishAndCopyDraft(AdminCityRepository.CreatedCityIds ids, String key) {
+    long city = ids.cityId();
+    return transactions.execute(status -> {
+      JsonNode rights = json.readTree("""
+          {"sourceKind":"SELF","creatorName":"A","usageNote":"원본 보유"}
+          """);
+      long photo = photos.register(city, "display/" + key, "large/" + key, "originals/" + key,
+          "a".repeat(64), rights);
+      photos.recordEvidence(city, photo, 1, rights, "evidence/" + key);
+      jdbc.sql("insert into revision_photo(revision_id,photo_asset_id,display_order,alt_text) values (?,?,1,'사진')")
+          .params(ids.draftRevisionId(), photo).update();
+      jdbc.sql("insert into content_item(revision_id,kind,body,display_order) values (?,'ARRIVAL','교통',1)")
+          .param(ids.draftRevisionId()).update();
+      drafts.publish(city, 1, drafts.find(city).orElseThrow(), safety.current(city).orElseThrow());
+      drafts.create(city, 1);
+      return photo;
+    });
+  }
+
+  /** 삭제 대상 이미지 세 종류와 보존할 증빙 키까지 포함해 잘못 등록된 정리 요청도 찾을 수 있게 함. */
+  private static List<String> fileKeys(String key) {
+    return List.of("display/" + key, "large/" + key, "originals/" + key, "evidence/" + key);
+  }
+
+  private List<String> queuedKeys(String key) {
+    return jdbc.sql("select storage_key from photo_cleanup_job where storage_key in (:keys)")
+        .param("keys", fileKeys(key))
+        .query(String.class).list();
+  }
+}
