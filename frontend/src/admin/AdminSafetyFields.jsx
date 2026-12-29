@@ -146,15 +146,16 @@ export default function AdminSafetyFields({ api, form, onChange, country = false
                   onChange={(v) => change('scopeType', v)}
                 />
               </div>
-              <div data-safety-field="cityCoverage">
-                <Choice
-                  label="도시 적용 범위"
-                  disabled={country}
-                  value={item.cityCoverage || ''}
-                  options={{ '': '선택', ...coverages }}
-                  onChange={(v) => change('cityCoverage', v)}
-                />
-              </div>
+              {!country && (
+                <div data-safety-field="cityCoverage">
+                  <Choice
+                    label="도시 적용 범위"
+                    value={item.cityCoverage || ''}
+                    options={{ '': '선택', ...coverages }}
+                    onChange={(v) => change('cityCoverage', v)}
+                  />
+                </div>
+              )}
             </div>
             {[
               ['title', '제목', 200],

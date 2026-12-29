@@ -46,6 +46,10 @@ export default function AdminDraftEditor({
   const [tab, setTab] = useState('basic');
   const [addingPhoto, setAddingPhoto] = useState(false);
   const draftForm = useRef(null);
+  const heading = useRef(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   const notice = useRef(null);
   const result = useRef(null);
   useEffect(() => {
@@ -248,8 +252,9 @@ export default function AdminDraftEditor({
     <section className="adm-draft" aria-label="도시 초안 편집">
       <div className="adm-draft-heading">
         <div>
-          <h2>
-            {city.nameKo || city.nameEn} 초안 · 도시 #{city.id}
+          <h2 ref={heading} tabIndex={-1}>
+            {city.draftNameKo || city.draftNameEn || city.nameKo || city.nameEn} 초안 · 도시 #
+            {city.id}
           </h2>
           {justCreated ? (
             <p role="status">

@@ -442,3 +442,102 @@ test('중복 후보 조회는 생성과 분리하고 누락·잘못된 응답을
     await assert.rejects(api.cityDuplicates(body), { code: 'INVALID_RESPONSE' });
   assert.equal(calls[2].url, '/api/v1/admin/csrf');
 });
+
+function versionedCity(data, etag) {
+  const response = json(data);
+  response.headers.set('ETag', etag);
+  return response;
+}
+
+test('도시 상태 변경과 삭제는 도시 버전, 폐기는 초안 버전을 전달함', async () => {
+  const { city } = created;
+  const prepared = { ...city, visibility: 'PREPARING' };
+  const { api, calls } = mock([
+    versionedCity(city, '"initial"'),
+    json({ headerName: 'X-CSRF-TOKEN', token: 'csrf' }),
+    versionedCity(prepared, '"prepared"'),
+    new Response(null, { status: 204 }),
+    new Response(null, { status: 204 }),
+  ]);
+  const signal = new AbortController().signal;
+  const snapshot = await api.cityVersion(city.id, signal);
+  assert.deepEqual(snapshot, { data: city, etag: '"initial"' });
+  assert.equal(calls[0].signal, signal);
+  const updated = await api.changeVisibility(city.id, 'token', snapshot.etag, 'PREPARING', signal);
+  assert.deepEqual(updated, { data: prepared, etag: '"prepared"' });
+  await api.discardDraft(city.id, 'token', '"draft-2-1"', signal);
+  await api.deleteCity(city.id, 'token', updated.etag, signal);
+  const path = '/api/v1/admin/cities/' + city.id;
+  assert.deepEqual(
+    calls.slice(2).map((c) => [c.method, c.url, c.headers['If-Match'], c.body]),
+    [
+      ['PATCH', path, '"initial"', '{"visibility":"PREPARING"}'],
+      ['DELETE', path + '/draft', '"draft-2-1"', undefined],
+      ['DELETE', path, '"prepared"', undefined],
+    ],
+  );
+  for (const call of calls.slice(2)) {
+    assert.equal(call.signal, signal);
+    assert.equal(call.headers['X-Edit-Lock-Token'], 'token');
+    assert.equal(call.headers['X-CSRF-TOKEN'], 'csrf');
+  }
+});
+
+test('잘못된 도시 버전·다른 도시·요청과 다른 상태·삭제 응답은 성공 처리하지 않음', async () => {
+  const { city } = created;
+  const { api, calls } = mock([
+    json(city),
+    versionedCity(city, 'W/"stale"'),
+    versionedCity({ ...city, id: '3' }, '"wrong"'),
+    versionedCity({ ...city, country: null }, '"missing-country"'),
+    versionedCity({ ...city, nameKo: {} }, '"bad-name"'),
+    json({ headerName: 'X-CSRF-TOKEN', token: 'csrf' }),
+    versionedCity(city, '"wrong-vis"'),
+    json({}),
+    json({ code: 'INITIAL_DRAFT_REQUIRED' }, 409),
+  ]);
+  await assert.rejects(api.changeVisibility(city.id, 'lock', '"1"', 'PUBLIC'), {
+    code: 'INVALID_VISIBILITY',
+  });
+  for (let i = 0; i < 5; i++)
+    await assert.rejects(api.cityVersion(city.id), { code: 'INVALID_RESPONSE' });
+  await assert.rejects(api.changeVisibility(city.id, 'lock', '"1"', 'PREPARING'), {
+    code: 'INVALID_RESPONSE',
+  });
+  await assert.rejects(api.deleteCity(city.id, 'lock', '"1"'), { code: 'INVALID_RESPONSE' });
+  await assert.rejects(api.discardDraft(city.id, 'lock', '"draft-2-1"'), {
+    code: 'INITIAL_DRAFT_REQUIRED',
+    status: 409,
+  });
+  assert.equal(calls.length, 9);
+});
+
+test('전체 감사 이력은 도시 필터를 생략하고 개별 조회·상세·커서를 유지함', async () => {
+  const page = { items: [], nextCursor: null };
+  const { api, calls } = mock([json(page), json(page), json({ id: '8' })]);
+  const signal = new AbortController().signal;
+  await api.cityAudit(null, 'next+/=', signal);
+  await api.cityAudit('9007199254740993', null, signal);
+  await api.auditEvent('8', signal);
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    [
+      '/api/v1/admin/audit-events?limit=20&cursor=next%2B%2F%3D',
+      '/api/v1/admin/audit-events?cityRefId=9007199254740993&limit=20',
+      '/api/v1/admin/audit-events/8',
+    ],
+  );
+  assert.ok(calls.every((c) => c.signal === signal && c.method === 'GET'));
+});
+
+test('세션 교체 중 CSRF 발급이 끝나도 이전 승인의 편집권을 요청하지 않음', async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const api = createAdminApi(async (url) => {
+    calls.push(url);
+    controller.abort();
+    return json({ headerName: 'X-CSRF-TOKEN', token: 'stale' });
+  });
+  await assert.rejects(api.acquireLock('1', 'editor', controller.signal), { name: 'AbortError' });
+  assert.deepEqual(calls, ['/api/v1/admin/csrf']);
+});

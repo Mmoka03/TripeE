@@ -1,0 +1,215 @@
+.city-manage {
+  max-width: 900px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.city-nav,
+.city-identity,
+.city-row,
+.city-feedback,
+.city-remove {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.city-nav {
+  margin: 0 0 18px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.city-nav button:first-child {
+  border: 0;
+  background: none;
+  padding-inline: 0;
+}
+.city-manage .city-record {
+  padding: 0 30px;
+  margin-bottom: 10px;
+}
+.city-identity {
+  padding: 26px 0;
+  align-items: flex-start;
+}
+.city-identity .adm-badge {
+  font-size: 13px;
+  flex-shrink: 0;
+  padding: 5px 12px;
+}
+.city-manage .adm-card h2 {
+  letter-spacing: -0.03em;
+  font-size: 26px;
+  margin: 3px 0;
+}
+.city-row {
+  border-top: 1px solid var(--adm-border);
+  padding: 24px 0;
+}
+.city-row .adm-actions {
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  max-width: 52%;
+}
+.city-manage .city-row h3 {
+  font-size: 16px;
+  margin: 0 0 4px;
+}
+.city-row p,
+.city-context,
+.city-remove {
+  margin: 0;
+  color: #56675e;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.city-remove {
+  padding: 6px 4px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.city-remove .adm-danger-text {
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.city-feedback {
+  margin: 0 0 14px;
+  border: 1px solid #b6d3c4;
+  background: #edf6ee;
+  color: #234c39;
+  padding: 16px;
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+.city-feedback.problem {
+  background: #fff6ec;
+  border-color: #ead2ac;
+  color: #754919;
+}
+.city-manage :is(h2, .city-feedback):focus {
+  outline: none;
+}
+.admin-app .city-manage :is(button, a, input) {
+  min-height: 44px;
+  scroll-margin-block: 118px 30px;
+}
+.city-confirm {
+  position: fixed;
+  margin: auto;
+  padding: 26px;
+  max-width: min(460px, calc(100vw - 28px));
+  width: 100%;
+  max-height: calc(100dvh - 28px);
+  border: 1px solid #dde4dd;
+  border-radius: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  color: #29332d;
+  box-shadow: 0 16px 54px #10251921;
+}
+.city-confirm::backdrop {
+  background: rgb(21 34 28 / 45%);
+}
+.city-confirm h2 {
+  font-size: 20px;
+  margin: 6px 0 12px;
+  line-height: 1.4;
+}
+.city-confirm p {
+  margin: 0 0 10px;
+}
+.city-confirm .adm-actions {
+  margin-top: 22px;
+  justify-content: flex-end;
+}
+.city-confirm .adm-field {
+  font-size: 14px;
+  margin: 18px 0 0;
+}
+.city-confirm-name {
+  display: block;
+  color: var(--adm-accent);
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+.city-confirm input {
+  font-size: 16px;
+}
+.city-confirm .adm-field small {
+  color: #923b31;
+}
+@media (max-height: 460px) {
+  .city-manage .city-confirm {
+    max-width: min(640px, calc(100vw - 24px));
+    max-height: calc(100dvh - 16px);
+    padding: 12px 16px 0;
+    font-size: 13px;
+  }
+  .city-confirm h2 {
+    margin: 0 0 4px;
+    font-size: 17px;
+  }
+  .city-confirm p {
+    margin-bottom: 4px;
+  }
+  .city-confirm .adm-field {
+    margin-top: 8px;
+    gap: 3px;
+    font-size: 13px;
+  }
+  .city-confirm-name {
+    display: inline;
+    margin-left: 6px;
+  }
+  .city-confirm .adm-actions {
+    position: sticky;
+    bottom: 0;
+    margin-top: 7px;
+    padding: 6px 0;
+    background: white;
+  }
+  .admin-app .city-confirm input {
+    scroll-margin-block: 8px 64px;
+    outline-offset: 1px;
+  }
+}
+@media (max-width: 800px) {
+  .city-manage .city-record {
+    padding: 0 20px;
+  }
+  .city-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 0;
+  }
+  .city-row .adm-actions {
+    max-width: none;
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 480px) {
+  .city-identity {
+    flex-direction: column-reverse;
+    gap: 10px;
+    padding: 18px 0;
+  }
+  .city-manage .city-record,
+  .city-confirm {
+    padding-inline: 16px;
+  }
+  .city-row .adm-actions > * {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .city-nav button,
+  .city-row button {
+    font-size: 13px;
+  }
+  .city-confirm {
+    padding-block: 18px;
+  }
+}
