@@ -57,13 +57,13 @@ public class PhotoService {
                       JsonNode metadata, MultipartFile evidence) {
     PhotoRights rights = PhotoRights.verified(metadata);
     locks.withLease(city, actor, token, session, () -> null);
-    var stored = images.save(file);
+    PhotoImageStore.Stored stored = images.save(file);
     String key = null;
     try {
       key = files.saveEvidence(evidence);
       String attachment = key;
       return locks.withLease(city, actor, token, session, () -> {
-        var snapshot = snapshot(rights, true);
+        JsonNode snapshot = snapshot(rights, true);
         long id = photos.register(city, stored.panelKey(), stored.largeKey(), stored.originalKey(),
             stored.sha256(), snapshot);
         photos.recordEvidence(city, id, actor, snapshot, attachment);
@@ -94,7 +94,7 @@ public class PhotoService {
 
   public Asset review(long city, long photo, long actor, HttpSession session, String version,
                       JsonNode metadata, MultipartFile evidence) {
-    var rights = PhotoRights.verified(metadata);
+    PhotoRights rights = PhotoRights.verified(metadata);
     String key = files.saveEvidence(evidence);
     try {
       return change(city, photo, actor, session, version, "PHOTO_REVIEW", before -> {
@@ -104,7 +104,7 @@ public class PhotoService {
             || before.sourceKind() != null && !before.sourceKind().equals(rights.sourceKind()))) {
           throw new ApiException(HttpStatus.CONFLICT, "PHOTO_BLOCK_REQUIRED", "라이선스를 바꾸기 전에 사진을 차단해 주세요.");
         }
-        var snapshot = snapshot(rights, before.hasOriginal());
+        JsonNode snapshot = snapshot(rights, before.hasOriginal());
         photos.review(city, photo, snapshot);
         photos.recordEvidence(city, photo, actor, snapshot, key);
       });

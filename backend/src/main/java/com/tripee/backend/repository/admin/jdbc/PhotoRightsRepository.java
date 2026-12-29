@@ -2,6 +2,7 @@ package com.tripee.backend.repository.admin.jdbc;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +44,7 @@ public class PhotoRightsRepository {
       """;
 
   private static Instant instant(ResultSet rs, String name) throws SQLException {
-    var timestamp = rs.getTimestamp(name);
+    Timestamp timestamp = rs.getTimestamp(name);
     return timestamp == null ? null : timestamp.toInstant();
   }
 

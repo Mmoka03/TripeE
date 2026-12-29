@@ -1,5 +1,6 @@
 package com.tripee.backend.common.exception;
 
+import java.util.LinkedHashMap;
 import org.springframework.http.HttpStatus;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +45,7 @@ public class ApiException extends RuntimeException {
   }
 
   public static ApiException safetyChanged(String expectedId, String currentId, List<Violation> violations) {
-    var versions = new java.util.LinkedHashMap<String, String>();
+    LinkedHashMap<String, String> versions = new LinkedHashMap<>();
     versions.put("expectedSafetyRevisionId", expectedId);
     versions.put("currentSafetyRevisionId", currentId);
     return new ApiException(HttpStatus.CONFLICT, "SAFETY_CHANGED", "공개 안전정보가 변경되어 재검토가 필요합니다.",

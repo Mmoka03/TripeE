@@ -47,7 +47,8 @@ public class DraftController {
   @PostMapping("/api/v1/admin/cities/{cityId}/draft")
   public ResponseEntity<JsonNode> create(@PathVariable String cityId,
       @RequestHeader("X-Edit-Lock-Token") String token, Authentication authentication, HttpServletRequest request) {
-    var draft = drafts.create(CityId.parse(cityId), Long.parseLong(authentication.getName()), token, request.getSession(false));
+    Versioned<JsonNode> draft = drafts.create(
+        CityId.parse(cityId), Long.parseLong(authentication.getName()), token, request.getSession(false));
     return ResponseEntity.created(URI.create("/api/v1/admin/cities/" + cityId + "/draft"))
         .eTag(draft.version()).body(draft.value());
   }
@@ -63,7 +64,8 @@ public class DraftController {
   public ResponseEntity<JsonNode> publish(@PathVariable String cityId,
       @RequestHeader("X-Edit-Lock-Token") String token, @RequestBody JsonNode expected,
       Authentication authentication, HttpServletRequest request) {
-    var published = drafts.publish(CityId.parse(cityId), Long.parseLong(authentication.getName()), token, expected, request.getSession(false));
+    DraftService.Published published = drafts.publish(
+        CityId.parse(cityId), Long.parseLong(authentication.getName()), token, expected, request.getSession(false));
     return ResponseEntity.created(URI.create("/api/v1/admin/cities/" + cityId + "/revisions/" + published.revisionId()))
         .body(published.city());
   }

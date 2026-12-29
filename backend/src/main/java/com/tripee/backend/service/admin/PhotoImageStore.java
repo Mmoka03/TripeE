@@ -2,11 +2,13 @@ package com.tripee.backend.service.admin;
 
 import com.tripee.backend.common.exception.ApiException;
 import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
@@ -15,12 +17,15 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 import org.slf4j.LoggerFactory;
@@ -65,7 +70,7 @@ public final class PhotoImageStore {
   }
 
   private Path destination(String key) throws IOException {
-    var path = storage.resolve(key);
+    Path path = storage.resolve(key);
     Files.createDirectories(path.getParent());
     if (!path.getParent().toRealPath().startsWith(storage.toRealPath())) throw new IOException();
     return path;
@@ -79,7 +84,7 @@ public final class PhotoImageStore {
     if (stored == null) return;
     for (String key : new String[]{stored.panelKey(),stored.largeKey(),stored.originalKey()}) {
       try {
-        var path = storage.resolve(key).normalize();
+        Path path = storage.resolve(key).normalize();
         if (path.startsWith(storage) && Files.isDirectory(path.getParent())
             && path.getParent().toRealPath().startsWith(storage.toRealPath())) Files.deleteIfExists(path);
       } catch (IOException | SecurityException error) {
@@ -99,9 +104,9 @@ public final class PhotoImageStore {
 
   private static BufferedImage decode(byte[] bytes, String declared) {
     try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
-      var readers = ImageIO.getImageReaders(input);
+      Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
       if (!readers.hasNext()) throw unsupported();
-      var reader = readers.next();
+      ImageReader reader = readers.next();
       try {
         reader.setInput(input, true, true);
         String format = reader.getFormatName().toLowerCase(Locale.ROOT);
@@ -112,7 +117,7 @@ public final class PhotoImageStore {
         if (w <= 0 || h <= 0 || (long) w * h > 40_000_000L) {
           throw ApiException.validation("/file", "사진 해상도를 확인해 주세요.");
         }
-        var image = reader.read(0);
+        BufferedImage image = reader.read(0);
         if (image == null) throw unsupported();
         return image;
       } finally {
@@ -127,7 +132,7 @@ public final class PhotoImageStore {
     double ratio = Math.min(1d, (double)limit / Math.max(image.getWidth(), image.getHeight()));
     int w = Math.max(1, (int)Math.round(image.getWidth()*ratio));
     int h = Math.max(1, (int)Math.round(image.getHeight()*ratio));
-    var transform = switch (orientation) {
+    AffineTransform transform = switch (orientation) {
       case 2 -> new AffineTransform(-1, 0, 0, 1, w, 0);
       case 3 -> new AffineTransform(-1, 0, 0, -1, w, h);
       case 4 -> new AffineTransform(1, 0, 0, -1, 0, h);
@@ -137,8 +142,9 @@ public final class PhotoImageStore {
       case 8 -> new AffineTransform(0, -1, 1, 0, 0, w);
       default -> new AffineTransform();
     };
-    var target = new BufferedImage(orientation >= 5 ? h : w, orientation >= 5 ? w : h, BufferedImage.TYPE_INT_RGB);
-    var graphics = target.createGraphics();
+    BufferedImage target = new BufferedImage(
+        orientation >= 5 ? h : w, orientation >= 5 ? w : h, BufferedImage.TYPE_INT_RGB);
+    Graphics2D graphics = target.createGraphics();
     try {
       graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
       graphics.transform(transform);
@@ -146,11 +152,11 @@ public final class PhotoImageStore {
     } finally {
       graphics.dispose();
     }
-    var writer = ImageIO.getImageWritersByFormatName("jpeg").next();
-    try (var stream = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW);
+    ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+    try (OutputStream stream = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW);
          var output = new MemoryCacheImageOutputStream(stream)) {
       writer.setOutput(output);
-      var options = writer.getDefaultWriteParam();
+      ImageWriteParam options = writer.getDefaultWriteParam();
       options.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
       options.setCompressionQuality(quality);
       writer.write(null, new IIOImage(target,null,null),options);
@@ -163,7 +169,7 @@ public final class PhotoImageStore {
   // JPEG APP1, PNG eXIf, WebP EXIF 구간에서만 TIFF의 첫 디렉터리를 확인함.
   static int orientation(byte[] b) {
     if (b.length < 12) return 1;
-    var data = ByteBuffer.wrap(b);
+    ByteBuffer data = ByteBuffer.wrap(b);
     boolean jpeg = data.getShort(0) == (short)0xffd8;
     boolean png = data.getInt(0) == 0x89504e47;
     int pos = jpeg ? 2 : png ? 8 : 12;
@@ -178,7 +184,7 @@ public final class PhotoImageStore {
       if (tag == 0xffe1 || tag == 0x65584966 || tag == 0x45584946) {
         if (length >= 6 && data.getInt(start)==0x45786966 && data.getShort(start+4)==0) start+=6;
         if (end-start >= 8) {
-          var tiff = ByteBuffer.wrap(b,start,end-start).slice();
+          ByteBuffer tiff = ByteBuffer.wrap(b,start,end-start).slice();
           if (tiff.getShort(0)==0x4949) tiff.order(ByteOrder.LITTLE_ENDIAN);
           if (tiff.getShort(2)==42) {
             int offset=tiff.getInt(4);

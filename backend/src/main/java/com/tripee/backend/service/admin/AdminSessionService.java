@@ -6,10 +6,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -38,7 +40,7 @@ public class AdminSessionService {
         || password == null || password.isBlank() || password.length() > 1024) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "로그인 입력을 확인해 주세요.");
     }
-    var account = accounts.find(loginId);
+    Optional<AdminAccounts.Account> account = accounts.find(loginId);
     String hash = account.map(AdminAccounts.Account::passwordHash).orElse(absentAccountHash);
     boolean matches;
     try {
@@ -49,12 +51,12 @@ public class AdminSessionService {
     if (!matches || account.isEmpty() || !account.get().active()) {
       throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "로그인 정보를 확인해 주세요.");
     }
-    var authenticated = account.orElseThrow();
+    AdminAccounts.Account authenticated = account.orElseThrow();
     request.getSession();
     request.changeSessionId();
     var state = new AdminSession(authenticated.id(), authenticated.displayName(), clock.instant());
     request.getSession().setAttribute(AdminSession.ATTRIBUTE, state);
-    var context = SecurityContextHolder.createEmptyContext();
+    SecurityContext context = SecurityContextHolder.createEmptyContext();
     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
         authenticated.id(), null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
     SecurityContextHolder.setContext(context);
@@ -75,7 +77,7 @@ public class AdminSessionService {
   }
 
   public void logout(HttpServletRequest request) {
-    var service = locks.getIfAvailable();
+    EditLockService service = locks.getIfAvailable();
     if (service != null) service.releaseSession(request.getSession(false));
     request.getSession(false).invalidate();
     SecurityContextHolder.clearContext();

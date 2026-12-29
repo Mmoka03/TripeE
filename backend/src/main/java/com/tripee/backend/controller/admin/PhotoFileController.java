@@ -4,6 +4,7 @@ import com.tripee.backend.service.admin.AdminSession;
 import com.tripee.backend.service.admin.PhotoFileService;
 import com.tripee.backend.common.exception.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import java.time.Clock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -43,7 +44,7 @@ public class PhotoFileController {
     } catch (NumberFormatException invalid) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "사진 ID를 확인해 주세요.");
     }
-    var session = request.getSession(false);
+    HttpSession session = request.getSession(false);
     boolean admin = false;
     if (session != null && session.getAttribute(AdminSession.ATTRIBUTE) instanceof AdminSession state
         && !state.expired(clock.instant())
@@ -51,7 +52,7 @@ public class PhotoFileController {
         && context.getAuthentication() != null && context.getAuthentication().isAuthenticated()) {
       admin = context.getAuthentication().getName().equals(state.view(clock.instant(), false).admin().id());
     }
-    var image = photos.read(id, admin, large);
+    PhotoFileService.Image image = photos.read(id, admin, large);
     return ResponseEntity.ok().header("Cache-Control", admin ? "private, no-store" : "private, no-cache")
         .contentType(image.mediaType()).body(image.bytes());
   }

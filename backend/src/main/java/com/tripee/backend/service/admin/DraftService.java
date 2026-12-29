@@ -2,6 +2,7 @@ package com.tripee.backend.service.admin;
 
 import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.common.exception.Violation;
+import com.tripee.backend.model.admin.CityModels;
 import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.AdminCityRepository;
 import com.tripee.backend.repository.admin.DraftRepository;
@@ -14,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Service
 @Profile("postgres")
@@ -46,7 +48,7 @@ public class DraftService {
   private record Evaluation(Preview preview, String publicSafetyId) {}
 
   private static String publicSafetyId(JsonNode current) {
-    var id = current.get("revisionId");
+    JsonNode id = current.get("revisionId");
     return id.isNull() ? null : id.asString();
   }
 
@@ -64,7 +66,7 @@ public class DraftService {
     JsonNode publishedSafety = safety.current(cityId).orElseThrow();
     JsonNode effective = publishedSafety;
     if (!draft.get("safetyDraft").isNull()) {
-      var modified = json.createObjectNode();
+      ObjectNode modified = json.createObjectNode();
       modified.set("revisionId", draft.get("safetyDraft").get("revisionId"));
       modified.set("reviewState", draft.get("safetyDraft").get("reviewState"));
       modified.set("items", draft.get("safetyDraft").get("items"));
@@ -72,7 +74,7 @@ public class DraftService {
       modified.putNull("publishedBy");
       effective = modified;
     }
-    var violations = new ArrayList<>(publicationValidator.validate(draft, publishedSafety));
+    ArrayList<Violation> violations = new ArrayList<>(publicationValidator.validate(draft, publishedSafety));
     if (!draft.get("safetyDraft").isNull()
         && !draft.get("baseSafetyRevisionId").equals(publishedSafety.get("revisionId"))) {
       violations.add(new Violation("/safetyDraft", "SAFETY_CHANGED", "안전정보를 다시 검토해 주세요."));
@@ -84,12 +86,12 @@ public class DraftService {
   public Published publish(long cityId, long actorId, String token, JsonNode expected,
                            HttpSession session) {
     return locks.withLease(cityId, actorId, token, session, () -> {
-      var evaluation = evaluate(cityId, expected);
+      Evaluation evaluation = evaluate(cityId, expected);
       Preview preview = evaluation.preview();
       if (!preview.canPublish()) {
         boolean safetyChanged = preview.violations().stream().anyMatch(v -> v.code().equals("SAFETY_CHANGED"));
         if (safetyChanged) {
-          var base = preview.draft().get("baseSafetyRevisionId");
+          JsonNode base = preview.draft().get("baseSafetyRevisionId");
           throw ApiException.safetyChanged(base.isNull() ? null : base.asString(),
               evaluation.publicSafetyId(), preview.violations());
         }
@@ -143,7 +145,7 @@ public class DraftService {
       checkMatch(before, ifMatch);
       validator.validate(input);
       if (input.get("nameKo").isNull() || input.get("nameEn").isNull() || input.get("coordinates").isNull()) {
-        var city = cities.find(cityId);
+        CityModels.City city = cities.find(cityId);
         if ("PREPARING".equals(city.visibility()) && city.publishedRevisionId() == null) {
           throw new ApiException(HttpStatus.CONFLICT, "PREPARING_REQUIRES_REVISION",
               "준비 중인 도시의 이름과 좌표를 유지하거나 먼저 비공개로 전환해 주세요.");

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -72,7 +73,7 @@ public class ExperienceSuggestionService {
   }
 
   private JsonNode requestSuggestions(List<SourceInput> inputs) {
-    var future = executor.submit(() -> provider.generate(inputs));
+    Future<JsonNode> future = executor.submit(() -> provider.generate(inputs));
     try {
       return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
     } catch (TimeoutException timedOut) {

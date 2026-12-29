@@ -25,7 +25,7 @@ public record SafetyEvidence(String kind, String assessment, String level, Strin
   }
 
   private static String text(JsonNode item, String field) {
-    var value = item.get(field);
+    JsonNode value = item.get(field);
     return value == null || value.isNull() ? null : value.asString();
   }
 

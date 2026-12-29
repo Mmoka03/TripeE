@@ -34,7 +34,7 @@ public record PhotoRights(String sourceKind, String workTitle, String sourceUrl,
     }
     if (sourceUrl == null || licenseName == null) throw invalid();
     try {
-      var uri = URI.create(sourceUrl);
+      URI uri = URI.create(sourceUrl);
       if (uri.getHost() == null || uri.getUserInfo() != null
           || !Set.of("http", "https").contains(uri.getScheme())) throw invalid();
     } catch (IllegalArgumentException badUrl) {

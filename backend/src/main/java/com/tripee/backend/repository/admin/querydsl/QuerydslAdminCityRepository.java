@@ -3,6 +3,7 @@ package com.tripee.backend.repository.admin.querydsl;
 import com.querydsl.core.Tuple;
 import com.querydsl.core.types.Predicate;
 import com.querydsl.core.types.dsl.Expressions;
+import com.querydsl.core.types.dsl.StringExpression;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.tripee.backend.common.exception.ApiException;
@@ -53,7 +54,7 @@ public class QuerydslAdminCityRepository implements AdminCityRepository {
   private Predicate search(String query) {
     if (query.isEmpty()) return null;
     // DB의 lower와 부분 문자열 검색을 사용하여 %, _, 역슬래시도 일반 문자로 취급함.
-    var needle = Expressions.asString(query).lower();
+    StringExpression needle = Expressions.asString(query).lower();
     return P.nameKo.coalesce(D.nameKo).coalesce("").lower().indexOf(needle).goe(0)
         .or(P.nameEn.coalesce(D.nameEn).coalesce("").lower().indexOf(needle).goe(0))
         .or(K.nameKo.lower().indexOf(needle).goe(0))
@@ -62,7 +63,7 @@ public class QuerydslAdminCityRepository implements AdminCityRepository {
 
   @Override
   public City find(long id) {
-    var row = selectCity().where(C.id.eq(id)).fetchOne();
+    Tuple row = selectCity().where(C.id.eq(id)).fetchOne();
     if (row == null) throw new ApiException(HttpStatus.NOT_FOUND, "CITY_NOT_FOUND", "도시를 찾을 수 없어요.");
     return map(row);
   }
@@ -88,7 +89,7 @@ public class QuerydslAdminCityRepository implements AdminCityRepository {
 
   @Override
   public boolean hasDisplayableRevision(long cityId) {
-    var r = QCityRevisionEntity.cityRevisionEntity;
+    QCityRevisionEntity r = QCityRevisionEntity.cityRevisionEntity;
     return queries.selectOne().from(C).join(r).on(r.id.eq(C.publishedRevisionId.coalesce(C.draftRevisionId)))
         .where(C.id.eq(cityId), r.nameKo.isNotNull(), r.nameEn.isNotNull(), r.latitude.isNotNull(), r.longitude.isNotNull())
         .fetchFirst() != null;

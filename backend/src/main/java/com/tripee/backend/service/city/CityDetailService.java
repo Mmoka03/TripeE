@@ -40,7 +40,7 @@ public class CityDetailService {
       }
     }
     verifySafety(detail.path("safety"));
-    var country = detail.path("countrySafety");
+    JsonNode country = detail.path("countrySafety");
     if (country.isObject()) verifySafety(country);
     return detail;
   }

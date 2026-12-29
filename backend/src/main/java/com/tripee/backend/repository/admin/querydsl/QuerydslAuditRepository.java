@@ -33,11 +33,11 @@ public class QuerydslAuditRepository implements AuditRepository {
 
   @Override
   public Optional<JsonNode> find(long id) {
-    var row = queries.select(E.id, E.cityRefId, E.revisionRefId, E.safetyRevisionRefId, A.id, A.displayName,
+    Tuple row = queries.select(E.id, E.cityRefId, E.revisionRefId, E.safetyRevisionRefId, A.id, A.displayName,
             E.action, E.occurredAt, E.snapshotSchemaVersion, E.beforeData, E.afterData)
         .from(E).join(A).on(A.id.eq(E.actorId)).where(E.id.eq(id)).fetchOne();
     if (row == null) return Optional.empty();
-    var node = summary(row);
+    ObjectNode node = summary(row);
     node.put("snapshotSchemaVersion", row.get(E.snapshotSchemaVersion));
     node.set("beforeData", snapshot(row.get(E.beforeData)));
     node.set("afterData", snapshot(row.get(E.afterData)));
@@ -55,7 +55,7 @@ public class QuerydslAuditRepository implements AuditRepository {
   }
 
   private ObjectNode summary(Tuple row) {
-    var node = json.createObjectNode();
+    ObjectNode node = json.createObjectNode();
     node.put("id", text(row.get(E.id)));
     node.put("cityRefId", text(row.get(E.cityRefId)));
     node.put("revisionRefId", text(row.get(E.revisionRefId)));
@@ -72,17 +72,17 @@ public class QuerydslAuditRepository implements AuditRepository {
 
   @Override
   public Optional<JsonNode> historicalPublication(long cityId, long revisionId) {
-    var c = QCityEntity.cityEntity;
-    var r = QCityRevisionEntity.cityRevisionEntity;
+    QCityEntity c = QCityEntity.cityEntity;
+    QCityRevisionEntity r = QCityRevisionEntity.cityRevisionEntity;
     var latest = new QAuditEventEntity("latestPublication");
-    var row = queries.select(c.id, r.id, r.revisionNo, r.publishedAt, A.id, A.displayName, E.afterData)
+    Tuple row = queries.select(c.id, r.id, r.revisionNo, r.publishedAt, A.id, A.displayName, E.afterData)
         .from(c).join(r).on(r.cityId.eq(c.id).and(r.id.eq(revisionId)))
         .join(A).on(A.id.eq(r.publishedBy))
         .join(E).on(E.id.eq(JPAExpressions.select(latest.id.max()).from(latest)
             .where(latest.cityRefId.eq(c.id), latest.revisionRefId.eq(r.id), latest.action.eq("PUBLISH"))))
         .where(c.id.eq(cityId), r.publishedAt.isNotNull()).fetchOne();
     if (row == null) return Optional.empty();
-    var node = json.createObjectNode().put("cityId", text(row.get(c.id))).put("revisionId", text(row.get(r.id)))
+    ObjectNode node = json.createObjectNode().put("cityId", text(row.get(c.id))).put("revisionId", text(row.get(r.id)))
         .put("revisionNo", row.get(r.revisionNo)).put("publishedAt", row.get(r.publishedAt).toString());
     node.set("publishedBy", actor(row));
     node.set("snapshot", snapshot(row.get(E.afterData)));

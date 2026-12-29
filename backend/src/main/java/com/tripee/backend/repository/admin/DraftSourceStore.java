@@ -22,9 +22,9 @@ class DraftSourceStore {
   }
 
   Set<Long> existingIds(JsonNode items) {
-    var requested = new HashSet<Long>();
-    for (var item : items) {
-      for (var source : item.get("sources")) {
+    HashSet<Long> requested = new HashSet<>();
+    for (JsonNode item : items) {
+      for (JsonNode source : item.get("sources")) {
         requested.add(Long.parseLong(source.get("sourceDocumentId").asString()));
       }
     }

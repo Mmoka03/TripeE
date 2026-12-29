@@ -4,8 +4,11 @@ import com.tripee.backend.common.exception.ApiException;
 import com.tripee.backend.model.admin.SafetyEvidence;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -27,7 +30,7 @@ class DraftSafetyStore {
   }
 
   void replaceSafety(long cityId, long revision, long actorId, JsonNode input) {
-    var state = jdbc.sql("""
+    SafetyPointers state = jdbc.sql("""
         SELECT c.published_safety_revision_id, r.base_safety_revision_id, r.draft_safety_revision_id
         FROM city c JOIN city_revision r ON r.id=c.draft_revision_id WHERE c.id=:city
         """).param("city", cityId).query((r, n) -> new SafetyPointers(
@@ -38,7 +41,7 @@ class DraftSafetyStore {
           java.util.Objects.toString(state.published(), null), java.util.List.of());
     }
     Long previousRevision = state.draft() == null ? state.published() : state.draft();
-    var items = prepareSafety(previousRevision, input);
+    List<SafetyInput> items = prepareSafety(previousRevision, input);
     long safetyId;
     if (state.draft() == null) {
       safetyId = jdbc.sql("""
@@ -58,19 +61,19 @@ class DraftSafetyStore {
   }
 
   private java.util.List<SafetyInput> prepareSafety(Long previousRevision, JsonNode input) {
-    var items = new java.util.ArrayList<SafetyInput>();
-    var existing = sourceStore.existingIds(input.get("items"));
-    var previous = previousChecks(previousRevision);
+    ArrayList<SafetyInput> items = new ArrayList<>();
+    Set<Long> existing = sourceStore.existingIds(input.get("items"));
+    Map<SafetyEvidence, Check> previous = previousChecks(previousRevision);
     for (int i = 0; i < input.get("items").size(); i++) {
       JsonNode item = input.get("items").get(i);
-      var sources = new java.util.ArrayList<DraftSourceStore.Link>();
+      ArrayList<DraftSourceStore.Link> sources = new ArrayList<>();
       for (int j = 0; j < item.get("sources").size(); j++) {
         JsonNode source = item.get("sources").get(j);
-        var evidence = SafetyEvidence.from(item, source);
+        SafetyEvidence evidence = SafetyEvidence.from(item, source);
         if (!existing.contains(evidence.sourceId())) {
           throw invalid("/items/" + i + "/sources/" + j + "/sourceDocumentId", "안전정보 출처를 확인해 주세요.");
         }
-        var prior = previous.get(evidence);
+        Check prior = previous.get(evidence);
         if ("RECHECKING".equals(evidence.status()) && previous.containsKey(evidence.asActive())) {
           prior = prior == null ? previous.get(evidence.asActive()) : Check.NONE;
         }
@@ -95,7 +98,7 @@ class DraftSafetyStore {
   }
 
   private long insertPublishedRevision(Long cityId, Long countryId, long actorId, Long previousRevision, JsonNode input) {
-    var items = prepareSafety(previousRevision, input);
+    List<SafetyInput> items = prepareSafety(previousRevision, input);
     long safetyId = jdbc.sql("""
         INSERT INTO safety_revision(city_id,country_id,base_revision_id,review_state,created_by,published_by,published_at)
         VALUES (:city,:country,:base,:state,:actor,:actor,CURRENT_TIMESTAMP) RETURNING id
@@ -145,7 +148,7 @@ class DraftSafetyStore {
 
   private Map<SafetyEvidence, Check> previousChecks(Long revision) {
     if (revision == null) return Map.of();
-    var result = new HashMap<SafetyEvidence, Check>();
+    HashMap<SafetyEvidence, Check> result = new HashMap<>();
     jdbc.sql("""
         SELECT i.kind, i.assessment, i.official_level, i.scope_type, i.original_scope_text,
                i.city_coverage, i.city_scope_note, i.title, i.body, i.effective_from, i.effective_until,
@@ -161,8 +164,8 @@ class DraftSafetyStore {
               instant(row.getObject("effective_until", OffsetDateTime.class)),
               row.getLong("source_document_id"), row.getString("evidence_note"), row.getString("evidence_excerpt"),
               row.getString("reliability_status"), row.getString("conflict_summary"), row.getString("exception_reason"));
-          var checked = row.getObject("checked_at", OffsetDateTime.class);
-          var check = checked == null ? Check.NONE : new Check(checked.toString(), row.getLong("checked_by"));
+          OffsetDateTime checked = row.getObject("checked_at", OffsetDateTime.class);
+          Check check = checked == null ? Check.NONE : new Check(checked.toString(), row.getLong("checked_by"));
           // 이전 중복 중 한 건만 확인됐어도 일대일 대응을 확정할 수 없다.
           result.merge(key, check, (left, right) -> Check.NONE);
         });

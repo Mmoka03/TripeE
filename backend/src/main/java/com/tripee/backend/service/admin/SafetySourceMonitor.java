@@ -48,10 +48,10 @@ public class SafetySourceMonitor {
 
   @Scheduled(cron = "0 0 9,21 * * *", zone = "Asia/Seoul")
   public void checkSources() {
-    var slot = slotAt(clock.instant());
+    OffsetDateTime slot = slotAt(clock.instant());
     for (URI uri : urls) {
       try {
-        var documents = checks.claim(uri.toString(), slot);
+        List<Long> documents = checks.claim(uri.toString(), slot);
         if (documents.isEmpty()) continue;
         String digest = null;
         try {
@@ -72,7 +72,7 @@ public class SafetySourceMonitor {
   }
 
   private String fetchDigest(URI uri) throws IOException {
-    var connection = (HttpsURLConnection) uri.toURL().openConnection();
+    HttpsURLConnection connection = (HttpsURLConnection) uri.toURL().openConnection();
     connection.setConnectTimeout(5000);
     connection.setReadTimeout(15000);
     connection.setInstanceFollowRedirects(false);

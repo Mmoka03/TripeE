@@ -5,6 +5,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.time.Clock;
 import org.springframework.http.HttpStatus;
@@ -24,7 +25,7 @@ public final class AdminSessionExpiryFilter extends OncePerRequestFilter {
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    var session = request.getSession(false);
+    HttpSession session = request.getSession(false);
     if (session != null && session.getAttribute(AdminSession.ATTRIBUTE) instanceof AdminSession state
         && state.expired(clock.instant())) {
       session.invalidate();

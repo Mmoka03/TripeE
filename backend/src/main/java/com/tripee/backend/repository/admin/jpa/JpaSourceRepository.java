@@ -3,6 +3,7 @@ package com.tripee.backend.repository.admin.jpa;
 import com.tripee.backend.repository.admin.SourceRepository;
 import com.tripee.backend.entity.admin.SourceDocumentEntity;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -39,7 +40,7 @@ public class JpaSourceRepository implements SourceRepository {
   @Override @Transactional(readOnly = true)
   public List<Source> list(Long before, String query, int fetchLimit) {
     String condition = before == null ? "" : " and s.id < :before";
-    var q = entities.createQuery("""
+    TypedQuery<SourceDocumentEntity> q = entities.createQuery("""
         select s from SourceDocumentEntity s
         where (:query = '' or locate(lower(:query), lower(s.title)) > 0
           or locate(lower(:query), lower(s.url)) > 0

@@ -15,6 +15,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.context.annotation.Profile;
@@ -43,7 +44,7 @@ public class EditLockService {
     return transactions.execute(status -> {
       locks.lockCity(cityId);
       Instant now = clock.instant();
-      var lock = locks.find(cityId).filter(item -> now.isBefore(item.expiresAt()));
+      Optional<EditLockRepository.Lock> lock = locks.find(cityId).filter(item -> now.isBefore(item.expiresAt()));
       return lock.map(item -> new View(true, actor(item), item.editorId(), item.expiresAt(), now))
           .orElseGet(() -> new View(false, null, null, null, now));
     });
@@ -63,7 +64,7 @@ public class EditLockService {
           throw conflict("EDIT_LOCK_HELD", "다른 편집 창이 이 도시를 편집 중입니다.");
         }
         locks.save(cityId, actorId, editorId, hash, now);
-        var current = locks.find(cityId).orElseThrow();
+        EditLockRepository.Lock current = locks.find(cityId).orElseThrow();
         return new Lease(Long.toString(cityId), actor(current), editorId, token, current.expiresAt(), now,
             EditLeasePolicy.HEARTBEAT_INTERVAL_SECONDS, EditLeasePolicy.DURATION_SECONDS);
       });
@@ -78,7 +79,7 @@ public class EditLockService {
         locks.lockCity(cityId);
         Instant now = clock.instant();
         AdminSession.requireActive(session, now);
-        var current = requireOwner(cityId, actorId, token, session, now);
+        EditLockRepository.Lock current = requireOwner(cityId, actorId, token, session, now);
         Instant renewed = EditLeasePolicy.nextHeartbeat(current.expiresAt(), now);
         locks.renew(cityId, renewed);
         return new Heartbeat(EditLeasePolicy.expiresAt(renewed), now);
@@ -97,7 +98,7 @@ public class EditLockService {
         locks.lockCity(cityId);
         Instant now = clock.instant();
         AdminSession.requireActive(session, now);
-        var current = locks.find(cityId).filter(item -> now.isBefore(item.expiresAt()))
+        EditLockRepository.Lock current = locks.find(cityId).filter(item -> now.isBefore(item.expiresAt()))
             .orElseThrow(() -> conflict("EDIT_LOCK_EXPIRED", "편집권이 만료되었습니다."));
         Binding bound = bindings(session).get(cityId);
         if (current.actorId() != actorId || bound == null || !current.tokenHash().equals(bound.hash())) {
@@ -120,7 +121,7 @@ public class EditLockService {
         locks.lockCity(cityId);
         Instant now = clock.instant();
         AdminSession.requireActive(session, now);
-        var lock = locks.find(cityId);
+        Optional<EditLockRepository.Lock> lock = locks.find(cityId);
         if (lock.isEmpty() || !now.isBefore(lock.get().expiresAt())) return;
         requireOwner(cityId, actorId, token, session, now);
         locks.delete(cityId);
@@ -131,8 +132,8 @@ public class EditLockService {
 
   // 게시·삭제로 DB의 잠금이 사라진 경우에만 withLease 안에서 호출한다.
   void forgetAfterCommit(long cityId, HttpSession session) {
-    var active = bindings(session);
-    var original = active.get(cityId);
+    Map<Long, Binding> active = bindings(session);
+    Binding original = active.get(cityId);
     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
       @Override
       public void afterCommit() {
@@ -146,7 +147,7 @@ public class EditLockService {
 
   public void releaseSession(HttpSession session) {
     synchronized (session) {
-      var snapshot = new HashMap<>(bindings(session));
+      HashMap<Long, Binding> snapshot = new HashMap<>(bindings(session));
       transactions.executeWithoutResult(status -> snapshot.entrySet().stream()
           .sorted(Map.Entry.comparingByKey()).forEach(entry -> {
             locks.lockCityIfPresent(entry.getKey());
@@ -171,7 +172,8 @@ public class EditLockService {
   }
 
   private EditLockRepository.Lock requireOwner(long cityId, long actorId, String token, HttpSession session, Instant now) {
-    var current = locks.find(cityId).orElseThrow(() -> conflict("EDIT_LOCK_EXPIRED", "편집권이 만료되었습니다."));
+    EditLockRepository.Lock current = locks.find(cityId)
+        .orElseThrow(() -> conflict("EDIT_LOCK_EXPIRED", "편집권이 만료되었습니다."));
     if (!now.isBefore(current.expiresAt())) throw conflict("EDIT_LOCK_EXPIRED", "편집권이 만료되었습니다.");
     Binding bound = bindings(session).get(cityId);
     if (token == null || token.isBlank() || bound == null || current.actorId() != actorId
@@ -185,7 +187,7 @@ public class EditLockService {
 
   @SuppressWarnings("unchecked")
   private static Map<Long, Binding> bindings(HttpSession session) {
-    var bindings = (Map<Long, Binding>) session.getAttribute(BINDINGS);
+    Map<Long, Binding> bindings = (Map<Long, Binding>) session.getAttribute(BINDINGS);
     if (bindings == null) {
       bindings = new HashMap<>();
       session.setAttribute(BINDINGS, bindings);

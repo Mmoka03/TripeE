@@ -62,7 +62,7 @@ public class AdminCityService {
 
   @Transactional
   public Created create(JsonNode input, long actorId) {
-    var fields = Set.of("countryId", "nameKo", "nameEn", "coordinates", "tagline");
+    Set<String> fields = Set.of("countryId", "nameKo", "nameEn", "coordinates", "tagline");
     if (!input.isObject() || input.size() != fields.size()
         || fields.stream().anyMatch(field -> !input.has(field))
         || !input.get("countryId").isString()) {
@@ -81,7 +81,7 @@ public class AdminCityService {
     String tagline = optionalText(input.get("tagline"), 200, "/tagline");
     BigDecimal latitude = null;
     BigDecimal longitude = null;
-    var coordinates = input.get("coordinates");
+    JsonNode coordinates = input.get("coordinates");
     if (!coordinates.isNull()) {
       if (!coordinates.isObject() || coordinates.size() != 2 || !coordinates.has("latitude")
           || !coordinates.has("longitude") || !coordinates.get("latitude").isNumber()
@@ -96,7 +96,8 @@ public class AdminCityService {
             ? "/coordinates/latitude" : "/coordinates/longitude", "좌표 범위를 확인해 주세요.");
       }
     }
-    var created = cities.create(countryId, actorId, nameKo, nameEn, tagline, latitude, longitude);
+    AdminCityRepository.CreatedCityIds created = cities.create(
+        countryId, actorId, nameKo, nameEn, tagline, latitude, longitude);
     City city = findById(created.cityId()).value();
     return new Created(city, Long.toString(created.draftRevisionId()));
   }
@@ -129,9 +130,9 @@ public class AdminCityService {
         throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUERY", "커서를 확인해 주세요.");
       }
     }
-    var results = cities.list(before, state, query, limit);
+    List<City> results = cities.list(before, state, query, limit);
     boolean hasNext = results.size() > limit;
-    var items = hasNext ? results.subList(0, limit) : results;
+    List<City> items = hasNext ? results.subList(0, limit) : results;
     String next = hasNext
         ? cursors.encode(new Cursor(Long.parseLong(items.getLast().id()), query, state))
         : null;

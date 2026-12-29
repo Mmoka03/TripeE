@@ -1,12 +1,14 @@
 package com.tripee.backend.service.admin;
 
 import com.tripee.backend.common.exception.ApiException;
+import com.tripee.backend.common.exception.Violation;
 import com.tripee.backend.model.admin.Versioned;
 import com.tripee.backend.repository.admin.DraftRepository;
 import com.tripee.backend.repository.admin.EditLockRepository;
 import com.tripee.backend.repository.admin.SafetyRepository;
 import jakarta.servlet.http.HttpSession;
 import java.time.Clock;
+import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -49,7 +51,7 @@ public class SafetyService {
       return transactions.execute(status -> {
         cityLocks.lockCity(cityId);
         AdminSession.requireActive(session, clock.instant());
-        var beforeResponse = current(cityId);
+        Versioned<JsonNode> beforeResponse = current(cityId);
         requireVersion(ifMatch, beforeResponse.version());
         if (input == null || input.isNull()) {
           throw ApiException.validation("", "안전정보를 입력해 주세요.");
@@ -58,9 +60,9 @@ public class SafetyService {
         JsonNode before = beforeResponse.value();
         Long previous = before.get("revisionId").isNull() ? null : Long.parseLong(before.get("revisionId").asString());
         long newId = drafts.createPublishedSafety(cityId, actorId, previous, input);
-        var afterResponse = current(cityId);
+        Versioned<JsonNode> afterResponse = current(cityId);
         JsonNode after = afterResponse.value();
-        var violations = publication.validateSafety(after, before);
+        List<Violation> violations = publication.validateSafety(after, before);
         if (!violations.isEmpty()) {
           throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "안전정보 게시 조건을 확인해 주세요.", violations);
         }

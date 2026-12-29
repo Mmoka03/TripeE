@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.io.IOException;
+import java.io.InputStream;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -28,10 +29,10 @@ public class DraftWriteValidator {
       Set.of("reliabilityStatus", "conflictSummary", "exceptionReason");
 
   private static Set<String> loadIllustrationCodes() {
-    try (var input = new ClassPathResource("illustrations/catalog.json").getInputStream()) {
-      var codes = new HashSet<String>();
+    try (InputStream input = new ClassPathResource("illustrations/catalog.json").getInputStream()) {
+      HashSet<String> codes = new HashSet<>();
       for (JsonNode entry : new JsonMapper().readTree(input)) {
-        var code = entry.path("code");
+        JsonNode code = entry.path("code");
         if (!code.isString() || !code.asString().matches("[A-Z][A-Z0-9_]{0,29}") || !codes.add(code.asString())) {
           throw new IllegalStateException("삽화 목록에 잘못되거나 중복된 코드가 있습니다.");
         }
@@ -79,7 +80,7 @@ public class DraftWriteValidator {
       if (photo.has("focusX") != photo.has("focusY")) invalid(path, "사진 초점 좌표를 함께 입력해 주세요.");
       if (photo.has("focusX")) {
         for (String axis : List.of("focusX", "focusY")) {
-          var coordinate = photo.get(axis);
+          JsonNode coordinate = photo.get(axis);
           if (!coordinate.isIntegralNumber() || !coordinate.canConvertToInt()
               || coordinate.asInt() < 0 || coordinate.asInt() > 100)
             invalid(path + "/" + axis, "초점은 0부터 100 사이의 정수로 입력해 주세요.");
@@ -161,10 +162,10 @@ public class DraftWriteValidator {
       nullableText(item.get("cityScopeNote"), 4000, path + "/cityScopeNote");
       nullableText(item.get("title"), 200, path + "/title");
       nullableText(item.get("body"), 3000, path + "/body");
-      var from = instant(item.get("effectiveFrom"), path + "/effectiveFrom");
-      var until = instant(item.get("effectiveUntil"), path + "/effectiveUntil");
+      Instant from = instant(item.get("effectiveFrom"), path + "/effectiveFrom");
+      Instant until = instant(item.get("effectiveUntil"), path + "/effectiveUntil");
       if (from != null && until != null && !until.isAfter(from)) invalid(path + "/effectiveUntil", "종료 시각은 시작 시각보다 늦어야 합니다.");
-      var links = item.get("sources");
+      JsonNode links = item.get("sources");
       sources(links, path + "/sources", true);
       for (int j = 0; j < links.size(); j++) {
         JsonNode link = links.get(j);

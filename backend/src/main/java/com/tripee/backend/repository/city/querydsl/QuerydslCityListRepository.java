@@ -22,9 +22,9 @@ public class QuerydslCityListRepository implements CityListRepository {
 
   @Override
   public List<CitySummary> list(String countryCode) {
-    var c = QCityEntity.cityEntity;
-    var k = QCountryEntity.countryEntity;
-    var r = QCityRevisionEntity.cityRevisionEntity;
+    QCityEntity c = QCityEntity.cityEntity;
+    QCountryEntity k = QCountryEntity.countryEntity;
+    QCityRevisionEntity r = QCityRevisionEntity.cityRevisionEntity;
     // 스칼라 투영으로 JDBC 변경 이후에도 영속성 컨텍스트의 이전 엔티티를 재사용하지 않음.
     return queries.select(c.id, c.visibility, k.id, k.code, k.nameKo, k.nameEn,
             r.nameKo, r.nameEn, r.latitude, r.longitude)

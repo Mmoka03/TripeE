@@ -3,10 +3,14 @@ package com.tripee.backend.service.admin;
 import com.tripee.backend.common.exception.ApiException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Iterator;
 import java.util.UUID;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -43,10 +47,10 @@ final class PhotoPrivateFiles {
   }
 
   private static String validate(byte[] bytes, String type) {
-    try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
-      var readers = ImageIO.getImageReaders(input);
+    try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+      Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
       if (!readers.hasNext()) throw unsupported();
-      var reader = readers.next();
+      ImageReader reader = readers.next();
       try {
         String format = reader.getFormatName();
         boolean jpeg = "JPEG".equalsIgnoreCase(format) && "image/jpeg".equalsIgnoreCase(type);
@@ -83,7 +87,7 @@ final class PhotoPrivateFiles {
       if (!root.resolve(folder).equals(path.getParent())
           || !path.toRealPath().equals(root.toRealPath().resolve(root.relativize(path)))
           || !Files.isRegularFile(path) || Files.size(path) > LIMIT) throw PhotoService.notFound();
-      try (var stream = Files.newInputStream(path)) {
+      try (InputStream stream = Files.newInputStream(path)) {
         byte[] bytes = stream.readNBytes(LIMIT + 1);
         if (bytes.length == 0 || bytes.length > LIMIT) throw PhotoService.notFound();
         return bytes;

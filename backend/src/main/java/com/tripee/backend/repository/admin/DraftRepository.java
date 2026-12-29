@@ -4,6 +4,7 @@ import com.tripee.backend.common.exception.ApiException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Types;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -91,7 +92,7 @@ public class DraftRepository {
   }
 
   private void copyContentWithSources(long publishedRevisionId, long draftRevisionId) {
-    var sourceItemIds = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:published ORDER BY id")
+    List<Long> sourceItemIds = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:published ORDER BY id")
         .param("published", publishedRevisionId).query(Long.class).list();
     for (long sourceItemId : sourceItemIds) {
       long copiedItemId = jdbc.sql("""
@@ -191,7 +192,7 @@ public class DraftRepository {
 
   public void discard(long cityId, long actorId, JsonNode before) {
     long revision = Long.parseLong(before.get("revisionId").asString());
-    var pointers = jdbc.sql("SELECT visibility, published_revision_id FROM city WHERE id=:id")
+    DiscardState pointers = jdbc.sql("SELECT visibility, published_revision_id FROM city WHERE id=:id")
         .param("id", cityId).query((r, n) -> new DiscardState(
             r.getString("visibility"), r.getObject("published_revision_id", Long.class))).single();
     if ("PREPARING".equals(pointers.visibility()) && pointers.published() == null) {

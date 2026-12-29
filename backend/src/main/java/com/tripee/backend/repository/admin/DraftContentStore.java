@@ -1,6 +1,11 @@
 package com.tripee.backend.repository.admin;
 
 import com.tripee.backend.common.exception.ApiException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,10 +41,10 @@ class DraftContentStore {
           .param("city", cityId).query(Boolean.class).single();
       if (!valid) throw invalid("/photos/" + i + "/photoAssetId", "사진 소속 도시를 확인해 주세요.");
     }
-    var existingIds = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:revision")
+    List<Long> existingIds = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:revision")
         .param("revision", revision).query(Long.class).list();
-    var sourceIds = sourceStore.existingIds(input.get("contentItems"));
-    var keptIds = new java.util.HashSet<Long>();
+    Set<Long> sourceIds = sourceStore.existingIds(input.get("contentItems"));
+    HashSet<Long> keptIds = new HashSet<>();
     for (int i = 0; i < input.get("contentItems").size(); i++) {
       JsonNode item = input.get("contentItems").get(i);
       if (!item.get("id").isNull()) {
@@ -60,10 +65,10 @@ class DraftContentStore {
           .param("revision", revision).param("tag", Long.parseLong(tag.asString())).update();
     }
     jdbc.sql("DELETE FROM revision_photo WHERE revision_id=:revision").param("revision", revision).update();
-    var existingPhotos = new java.util.HashMap<String, JsonNode>();
-    for (var photo : before.get("photos")) existingPhotos.put(photo.at("/asset/id").asString(), photo);
+    HashMap<String, JsonNode> existingPhotos = new HashMap<>();
+    for (JsonNode photo : before.get("photos")) existingPhotos.put(photo.at("/asset/id").asString(), photo);
     for (JsonNode photo : input.get("photos")) {
-      var focus = photo.has("focusX") ? photo : existingPhotos.get(photo.get("photoAssetId").asString());
+      JsonNode focus = photo.has("focusX") ? photo : existingPhotos.get(photo.get("photoAssetId").asString());
       jdbc.sql("""
           INSERT INTO revision_photo(revision_id,photo_asset_id,display_order,alt_text,caption,focus_x,focus_y)
           VALUES (:revision,:asset,:position,:alt,:caption,:x,:y)
@@ -114,13 +119,13 @@ class DraftContentStore {
             .param("position", item.get("displayOrder").asInt()).param("selected", item.get("isSelected").asBoolean()).update();
       }
       jdbc.sql("DELETE FROM content_source WHERE content_item_id=:id").param("id", itemId).update();
-      var previous = new java.util.HashMap<String, JsonNode>();
+      HashMap<String, JsonNode> previous = new HashMap<>();
       if (unchanged) {
         for (JsonNode link : old.get("sources")) {
           previous.put(link.at("/sourceDocument/id").asString(), link);
         }
       }
-      var links = new java.util.ArrayList<DraftSourceStore.Link>();
+      ArrayList<DraftSourceStore.Link> links = new ArrayList<>();
       for (JsonNode source : item.get("sources")) {
         String id = source.get("sourceDocumentId").asString();
         JsonNode oldSource = previous.get(id);

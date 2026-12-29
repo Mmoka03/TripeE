@@ -33,7 +33,8 @@ public class EditLockController {
     if (input.editorInstanceId() == null) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "편집 창 ID를 확인해 주세요.");
     }
-    var lease = locks.acquire(city, Long.parseLong(auth.getName()), input.editorInstanceId(), request.getSession(false));
+    EditLockService.Lease lease = locks.acquire(
+        city, Long.parseLong(auth.getName()), input.editorInstanceId(), request.getSession(false));
     return ResponseEntity.created(URI.create("/api/v1/admin/cities/" + city + "/edit-lock")).body(lease);
   }
 

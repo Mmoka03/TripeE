@@ -32,7 +32,7 @@ public class AdminCityController {
 
   @PostMapping("/api/v1/admin/cities")
   public ResponseEntity<AdminCityService.Created> create(@RequestBody JsonNode input, Authentication authentication) {
-    var created = cities.create(input, Long.parseLong(authentication.getName()));
+    AdminCityService.Created created = cities.create(input, Long.parseLong(authentication.getName()));
     return ResponseEntity.created(URI.create("/api/v1/admin/cities/" + created.city().id())).body(created);
   }
 

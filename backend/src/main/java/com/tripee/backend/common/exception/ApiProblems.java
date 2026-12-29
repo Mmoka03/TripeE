@@ -26,7 +26,7 @@ public class ApiProblems {
   private static final Logger log = LoggerFactory.getLogger(ApiProblems.class);
 
   public static ProblemDetail problem(HttpStatus status, String code, String detail, HttpServletRequest request) {
-    var problem = ProblemDetail.forStatusAndDetail(status, detail);
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
     problem.setType(URI.create("about:blank"));
     problem.setInstance(URI.create(request.getRequestURI()));
     problem.setProperty("code", code);
@@ -36,7 +36,7 @@ public class ApiProblems {
 
   @ExceptionHandler(ApiException.class)
   ProblemDetail applicationError(ApiException ex, HttpServletRequest request) {
-    var response = problem(ex.status(), ex.code(), ex.getMessage(), request);
+    ProblemDetail response = problem(ex.status(), ex.code(), ex.getMessage(), request);
     if (!ex.context().isEmpty()) response.setProperty("context", ex.context());
     if (!ex.violations().isEmpty()) response.setProperty("violations", ex.violations());
     return response;
@@ -75,7 +75,7 @@ public class ApiProblems {
 
   @ExceptionHandler(DataAccessException.class)
   ProblemDetail databaseError(HttpServletRequest request) {
-    var response = problem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "데이터를 조회할 수 없습니다.", request);
+    ProblemDetail response = problem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "데이터를 조회할 수 없습니다.", request);
     log.error("Database query failed at {} (traceId={})", request.getRequestURI(),
         response.getProperties().get("traceId"));
     return response;

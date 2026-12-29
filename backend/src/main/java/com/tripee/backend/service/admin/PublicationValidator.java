@@ -1,6 +1,7 @@
 package com.tripee.backend.service.admin;
 
 import com.tripee.backend.common.exception.Violation;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -25,7 +26,7 @@ public class PublicationValidator {
     int index = 0;
     for (JsonNode photo : draft.get("photos")) {
       if (photo.get("altText").isNull()) add(errors, "/photos/" + index + "/altText", "REQUIRED", "대체 텍스트가 필요합니다.");
-      var asset = photo.get("asset");
+      JsonNode asset = photo.get("asset");
       if (!asset.hasNonNull("blockedAt")) {
         if (!asset.hasNonNull("rightsCheckedAt")) add(errors, "/photos/" + index, "RIGHTS_UNCHECKED", "사진 권리를 확인해 주세요.");
         else usablePhoto = true;
@@ -103,8 +104,8 @@ public class PublicationValidator {
 
   private static boolean matchesPublishedEvidence(JsonNode item, JsonNode publishedSafety) {
     if (publishedSafety == null) return false;
-    for (var prior : publishedSafety.path("items")) {
-      var priorStatus = prior.path("reliabilityStatus").asString("ACTIVE");
+    for (JsonNode prior : publishedSafety.path("items")) {
+      String priorStatus = prior.path("reliabilityStatus").asString("ACTIVE");
       if (Set.of("ACTIVE", "RECHECKING").contains(priorStatus)
           && REVIEWED_FIELDS.stream().allMatch(field -> prior.path(field).equals(item.path(field)))) return true;
     }
@@ -117,11 +118,12 @@ public class PublicationValidator {
     Set<String> publishers = new HashSet<>();
     boolean official = item.get("kind").asString().equals("OFFICIAL_ADVISORY");
     boolean exception = item.hasNonNull("exceptionReason");
-    var until = item.hasNonNull("effectiveUntil") ? OffsetDateTime.parse(item.get("effectiveUntil").asString()).toInstant() : null;
+    Instant until = item.hasNonNull("effectiveUntil")
+        ? OffsetDateTime.parse(item.get("effectiveUntil").asString()).toInstant() : null;
     boolean reviewedAfterEnd = false;
     for (JsonNode source : item.get("sources")) {
       if (!source.hasNonNull("checkedAt") || !source.hasNonNull("evidenceNote")) continue;
-      var document = source.path("sourceDocument");
+      JsonNode document = source.path("sourceDocument");
       if (document.hasNonNull("url")) urls.add(document.get("url").asString().split("#", 2)[0]);
       String publisher = document.path("publisherType").asString("UNKNOWN");
       publishers.add(publisher);

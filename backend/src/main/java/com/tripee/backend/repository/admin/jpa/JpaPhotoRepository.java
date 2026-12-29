@@ -2,6 +2,7 @@ package com.tripee.backend.repository.admin.jpa;
 
 import com.tripee.backend.entity.admin.PhotoAssetEntity;
 import com.tripee.backend.repository.admin.PhotoRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.context.annotation.Profile;
@@ -29,7 +30,7 @@ public class JpaPhotoRepository implements PhotoRepository {
   @Override @Transactional
   public PhotoAsset insert(long cityId, String key, String sourceUrl, String creatorName, String licenseName,
                            String licenseUrl, String usageNote, boolean confirmed) {
-    var checkedAt = confirmed ? assets.transactionTime().toInstant() : null;
+    Instant checkedAt = confirmed ? assets.transactionTime().toInstant() : null;
     // 이후 JDBC 초안 저장·삭제가 같은 트랜잭션에서 바로 참조할 수 있게 flush함.
     return map(assets.saveAndFlush(new PhotoAssetEntity(cityId, key, sourceUrl, creatorName, licenseName,
         licenseUrl, usageNote, checkedAt)));

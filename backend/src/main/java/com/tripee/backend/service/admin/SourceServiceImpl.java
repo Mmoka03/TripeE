@@ -46,7 +46,7 @@ public class SourceServiceImpl implements SourceService {
     String channel = classification(input, "channel", CHANNELS);
     Instant sourcePublishedAt = null;
     if (input.hasNonNull("sourcePublishedAt")) {
-      var value = input.get("sourcePublishedAt");
+      JsonNode value = input.get("sourcePublishedAt");
       if (!value.isString()) throw error(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST");
       try {
         sourcePublishedAt = OffsetDateTime.parse(value.asString()).toInstant();
@@ -71,7 +71,7 @@ public class SourceServiceImpl implements SourceService {
 
   private static String classification(JsonNode input, String field, Set<String> allowed) {
     if (!input.has(field)) return "UNKNOWN";
-    var value = input.get(field);
+    JsonNode value = input.get(field);
     if (!value.isString()) throw error(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST");
     if (!allowed.contains(value.asString())) throw error(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED");
     return value.asString();
@@ -89,16 +89,16 @@ public class SourceServiceImpl implements SourceService {
     Long before = null;
     if (cursor != null) {
       try {
-        var parsed = cursors.decode(cursor, Cursor.class);
+        SourceService.Cursor parsed = cursors.decode(cursor, Cursor.class);
         if (!query.equals(parsed.query()) || parsed.before() <= 0) throw new IllegalArgumentException();
         before = parsed.before();
       } catch (RuntimeException invalid) {
         throw error(HttpStatus.BAD_REQUEST, "INVALID_QUERY");
       }
     }
-    var results = sources.list(before, query, limit + 1);
+    List<Source> results = sources.list(before, query, limit + 1);
     boolean hasNext = results.size() > limit;
-    var items = hasNext ? results.subList(0, limit) : results;
+    List<Source> items = hasNext ? results.subList(0, limit) : results;
     String next = hasNext
         ? cursors.encode(new Cursor(Long.parseLong(items.getLast().id()), query))
         : null;

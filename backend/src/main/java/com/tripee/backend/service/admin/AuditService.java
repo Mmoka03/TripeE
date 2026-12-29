@@ -43,9 +43,9 @@ public class AuditService {
         throw invalid();
       }
     }
-    var results = audit.list(city, before, limit + 1);
+    List<JsonNode> results = audit.list(city, before, limit + 1);
     boolean hasNext = results.size() > limit;
-    var items = hasNext ? results.subList(0, limit) : results;
+    List<JsonNode> items = hasNext ? results.subList(0, limit) : results;
     String next = hasNext
         ? cursors.encode(new Cursor(Long.parseLong(items.getLast().get("id").asString()), city))
         : null;
