@@ -10,6 +10,9 @@
     "visibility": "HIDDEN",
     "nameKo": "교토",
     "nameEn": "Kyoto",
+    "draftNameKo": "교토",
+    "draftNameEn": "Kyoto",
+    "coordinates": { "latitude": 35, "longitude": 135 },
     "publishedRevisionId": null,
     "draftRevisionId": "101",
     "draftEditVersion": "9007199254740993",
@@ -278,6 +281,7 @@
   "event": {
     "id": "41",
     "cityRefId": "9007199254740993",
+    "cityName": "교토",
     "revisionRefId": "101",
     "safetyRevisionRefId": null,
     "actor": {
@@ -290,6 +294,7 @@
   "auditDetail": {
     "id": "41",
     "cityRefId": "9007199254740993",
+    "cityName": "교토",
     "revisionRefId": "101",
     "safetyRevisionRefId": null,
     "actor": {

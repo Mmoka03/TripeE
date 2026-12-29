@@ -30,6 +30,11 @@ public class AdminCityController {
     this.cities = cities;
   }
 
+  @PostMapping("/api/v1/admin/cities/duplicates")
+  public AdminCityService.Duplicates duplicates(@RequestBody JsonNode input) {
+    return cities.duplicates(input);
+  }
+
   @PostMapping("/api/v1/admin/cities")
   public ResponseEntity<AdminCityService.Created> create(@RequestBody JsonNode input, Authentication authentication) {
     var created = cities.create(input, Long.parseLong(authentication.getName()));

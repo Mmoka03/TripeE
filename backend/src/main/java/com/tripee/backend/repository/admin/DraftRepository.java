@@ -191,11 +191,10 @@ public class DraftRepository {
 
   public void discard(long cityId, long actorId, JsonNode before) {
     long revision = Long.parseLong(before.get("revisionId").asString());
-    var pointers = jdbc.sql("SELECT visibility, published_revision_id FROM city WHERE id=:id")
-        .param("id", cityId).query((r, n) -> new DiscardState(
-            r.getString("visibility"), r.getObject("published_revision_id", Long.class))).single();
-    if ("PREPARING".equals(pointers.visibility()) && pointers.published() == null) {
-      throw new ApiException(HttpStatus.CONFLICT, "PREPARING_REQUIRES_REVISION", "먼저 도시를 비공개로 전환해 주세요.");
+    boolean published = jdbc.sql("SELECT published_revision_id IS NOT NULL FROM city WHERE id=:id")
+        .param("id", cityId).query(Boolean.class).single();
+    if (!published) {
+      throw new ApiException(HttpStatus.CONFLICT, "INITIAL_DRAFT_REQUIRED", "게시본이 없는 도시의 첫 초안은 폐기할 수 없습니다.");
     }
     jdbc.sql("""
         INSERT INTO audit_event(actor_id, city_ref_id, revision_ref_id, action, before_data)
@@ -217,6 +216,5 @@ public class DraftRepository {
   }
 
   private record CityPointers(Long published, Long draft, Long safety) {}
-  private record DiscardState(String visibility, Long published) {}
   private record SafetyReference(Long id) {}
 }

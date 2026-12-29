@@ -1,0 +1,139 @@
+.admin-api-app .adm-city-heading button,
+.admin-api-app .adm-city-create button {
+  min-height: 44px;
+  padding-inline: 18px;
+}
+.adm-city-heading {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.adm-city-create {
+  display: block;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.adm-city-create h1:focus {
+  outline: none;
+}
+.adm-city-create .adm-page-heading {
+  margin-bottom: 20px;
+}
+.adm-city-create fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.adm-city-create legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: -0.03em;
+}
+.adm-city-create legend span {
+  font-size: 12px;
+  color: var(--adm-accent);
+  margin-left: 4px;
+}
+.adm-city-create p {
+  color: #59685d;
+  margin: 4px 0 16px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  clear: both;
+}
+.adm-city-create fieldset + fieldset {
+  border-top: 1px solid var(--adm-border);
+  padding-top: 22px;
+  margin-top: 6px;
+}
+.adm-create-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.adm-city-create .adm-field > span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.adm-city-create .adm-field input,
+.adm-city-create .adm-field textarea,
+.adm-city-create .adm-field select {
+  font-size: 14px;
+  scroll-margin-top: 120px;
+}
+.adm-city-create [aria-invalid='true'] {
+  border-color: #b24034;
+}
+.adm-city-create .adm-field small[role='alert'] {
+  font-size: 13px;
+  color: #9e3026;
+}
+.adm-create-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.adm-create-review {
+  grid-template-columns: minmax(0, 1fr);
+  background: #f4f6ef;
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  scroll-margin-top: 120px;
+  overflow-wrap: anywhere;
+}
+.adm-create-review p {
+  margin: 0;
+}
+.adm-create-review button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.adm-create-review:focus {
+  outline: 2px solid var(--adm-accent);
+}
+.adm-city-create .adm-field {
+  scroll-margin-top: 112px;
+}
+@media (max-height: 540px) {
+  .admin-api-app .adm-city-create :is(.adm-field, input, textarea, select, .adm-create-review) {
+    scroll-margin-top: 0;
+  }
+}
+@media (max-width: 600px) {
+  .adm-city-create .adm-create-pair:not(.adm-coordinate-pair) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-coordinate-pair {
+    column-gap: 8px;
+  }
+  .adm-coordinate-pair .adm-field > span {
+    font-size: 12px;
+  }
+  .admin-api-app .adm-city-create .adm-field input,
+  .admin-api-app .adm-city-create .adm-field textarea,
+  .admin-api-app .adm-city-create .adm-field select {
+    font-size: 16px;
+  }
+  .admin-api-app .adm-city-create button {
+    padding-inline: 10px;
+  }
+  .adm-create-actions button:last-child {
+    flex: 1;
+  }
+  .adm-city-create .adm-card {
+    padding: 18px 16px;
+  }
+}

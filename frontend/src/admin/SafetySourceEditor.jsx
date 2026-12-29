@@ -33,10 +33,11 @@ export function InstantField({ label, value, onChange }) {
   );
 }
 
-function SourcePicker({ api, onSelect, linked }) {
+export function SourcePicker({ api, onSelect, linked, onEntryEnd }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
   const [source, setSource] = useState(null);
+  const [savedId, setSavedId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const update = (key, value) => setSource((previous) => ({ ...previous, [key]: value }));
@@ -60,9 +61,12 @@ function SourcePicker({ api, onSelect, linked }) {
           publisher: source.publisher.trim() || null,
         });
         setResults([saved]);
+        setSavedId(saved.id);
         setSource(null);
+        onEntryEnd?.();
       } else {
         setResults((await api.sources(query.trim())).items);
+        setSavedId(null);
       }
     } catch (failure) {
       setError(failure.message);
@@ -74,7 +78,16 @@ function SourcePicker({ api, onSelect, linked }) {
     <details className="adm-source-picker">
       <summary>출처 검색·등록</summary>
       <Field label="제목·발행처·URL 검색">
-        <input maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input
+          maxLength={100}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!busy) load(false);
+          }}
+        />
       </Field>
       <div className="adm-actions">
         <button type="button" disabled={busy} onClick={() => load(false)}>
@@ -98,9 +111,16 @@ function SourcePicker({ api, onSelect, linked }) {
         </button>
       </div>
       {source && (
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy} data-source-entry="">
+          {onEntryEnd && (
+            <p className="adm-hint">
+              출처를 먼저 저장한 뒤 ‘이 항목에 연결’을 눌러 주세요. 연결한 내용은 초안 저장 시
+              반영돼요.
+            </p>
+          )}
           <Field label="원문 링크">
             <input
+              data-draft-field={onEntryEnd ? 'content.pending' : undefined}
               type="url"
               maxLength={4096}
               value={source.url}
@@ -150,7 +170,14 @@ function SourcePicker({ api, onSelect, linked }) {
             <button type="button" onClick={() => load(true)}>
               출처 저장
             </button>
-            <button type="button" onClick={() => setSource(null)}>
+            <button
+              type="button"
+              onClick={() => {
+                setSource(null);
+                setError('');
+                onEntryEnd?.();
+              }}
+            >
               등록 취소
             </button>
           </div>
@@ -162,6 +189,9 @@ function SourcePicker({ api, onSelect, linked }) {
         </p>
       )}
       {busy && <p role="status">출처를 확인하고 있어요.</p>}
+      {savedId && onEntryEnd && !linked.some((entry) => entry.sourceDocument.id === savedId) && (
+        <p role="status">출처를 저장했어요. 이 항목에는 아직 연결되지 않았어요.</p>
+      )}
       {results && !results.length && <p role="status">검색한 출처가 없어요.</p>}
       {results?.map((doc) => {
         const exists = linked.some((entry) => entry.sourceDocument.id === doc.id);

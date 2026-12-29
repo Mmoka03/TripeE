@@ -151,6 +151,35 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
   }
 
   @Test
+  void auditNameFollowsTheDraftAndSurvivesDeletionAcrossPages() throws Exception {
+    startEditing();
+    String events = "/api/v1/admin/audit-events";
+    mvc.perform(get(events).param("cityRefId", cityId).session(session)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].cityName").value(org.hamcrest.Matchers.nullValue()));
+    mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+        .header("X-Edit-Lock-Token", lease).header("If-Match", initialDraft().etag())
+        .contentType(MediaType.APPLICATION_JSON).content("""
+            {"nameKo":null,"nameEn":"Kyoto","coordinates":null,"tagline":null,
+             "tagIds":[],"photos":[],"contentItems":[],"safetyDraft":null}
+            """)).andExpect(status().isOk());
+    var city = mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn();
+    mvc.perform(delete(path).session(session).header("X-CSRF-TOKEN", csrf)
+        .header("X-Edit-Lock-Token", lease).header("If-Match", city.getResponse().getHeader("ETag")))
+        .andExpect(status().isNoContent());
+    var page = mvc.perform(get(events).session(session).param("limit", "1"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].action").value("DELETE"))
+        .andExpect(jsonPath("$.items[0].cityName").value("Kyoto"))
+        .andExpect(jsonPath("$.items[0].beforeData").doesNotHaveJsonPath()).andReturn();
+    var cursor = json.readTree(page.getResponse().getContentAsByteArray()).get("nextCursor").asString();
+    var previous = mvc.perform(get(events).session(session).param("cursor", cursor).param("limit", "1"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].action").value("UPDATE_DRAFT"))
+        .andExpect(jsonPath("$.items[0].cityName").value("Kyoto")).andReturn();
+    var id = json.readTree(previous.getResponse().getContentAsByteArray()).at("/items/0/id").asString();
+    mvc.perform(get(events + "/" + id).session(session)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.cityName").value("Kyoto"));
+  }
+
+  @Test
   void rejectsLeaseTokenFromAnotherSession() throws Exception {
     startEditing();
     var sessionB = AdminTestSessions.authenticated("2", "B");
@@ -585,7 +614,8 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(jsonPath("$.snapshot.safety.publishedBy.id").value("1"))
         .andExpect(jsonPath("$.snapshot.country.nameKo").value("일본"));
     var events = mvc.perform(get("/api/v1/admin/audit-events").param("cityRefId", cityId).session(session))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].action").value("PUBLISH")).andReturn();
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].action").value("PUBLISH"))
+        .andExpect(jsonPath("$.items[0].cityName").value("교토")).andReturn();
     String eventId = json.readTree(events.getResponse().getContentAsByteArray()).at("/items/0/id").asString();
     mvc.perform(get("/api/v1/admin/audit-events/" + eventId).session(session))
         .andExpect(status().isOk()).andExpect(jsonPath("$.action").value("PUBLISH"))
@@ -625,8 +655,28 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .header("X-Edit-Lock-Token", lease)).andExpect(status().isCreated()).andReturn();
     mvc.perform(get(path + "/draft").session(session).header("X-Edit-Lock-Token", lease))
         .andExpect(status().isOk()).andExpect(jsonPath("$.nameKo").value("교토"));
-    var partial = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+    var renamed = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", createdDraft.getResponse().getHeader("ETag"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(BASIC_DRAFT.replace("교토", "교토수정안").replace("Kyoto", "Kyoto Revision")))
+        .andExpect(status().isOk()).andReturn();
+    for (String query : List.of("교토수정안", "kyoto revision")) {
+      mvc.perform(get("/api/v1/admin/cities").session(session).param("q", query))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+          .andExpect(jsonPath("$.items[0].id").value(cityId))
+          .andExpect(jsonPath("$.items[0].nameKo").value("교토"))
+          .andExpect(jsonPath("$.items[0].nameEn").value("Kyoto"))
+          .andExpect(jsonPath("$.items[0].draftNameKo").value("교토수정안"))
+          .andExpect(jsonPath("$.items[0].draftNameEn").value("Kyoto Revision"));
+      mvc.perform(get("/api/v1/search").param("q", query))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+    }
+    mvc.perform(get("/api/v1/cities/" + cityId)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.nameKo").value("교토"))
+        .andExpect(jsonPath("$.draftNameKo").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.draftNameEn").doesNotHaveJsonPath());
+    var partial = mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+        .header("X-Edit-Lock-Token", lease).header("If-Match", renamed.getResponse().getHeader("ETag"))
         .contentType(MediaType.APPLICATION_JSON).content("""
             {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,
              "tagIds":[],"photos":[],"contentItems":[],"safetyDraft":null}
@@ -647,7 +697,9 @@ class DraftWorkflowPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(status().isNoContent());
     mvc.perform(get(path).session(session)).andExpect(status().isNotFound());
     mvc.perform(get("/api/v1/admin/audit-events").param("cityRefId", cityId).session(session))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].action").value("DELETE"));
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].action").value("DELETE"))
+        .andExpect(jsonPath("$.items[0].cityName").value("교토"))
+        .andExpect(jsonPath("$.items[1].cityName").value("교토"));
     cleanup.cleanup();
     mvc.perform(get(asset + "/original").session(session)).andExpect(status().isNotFound());
     mvc.perform(get(proof).session(session)).andExpect(status().isOk()).andExpect(content().bytes(bytes));

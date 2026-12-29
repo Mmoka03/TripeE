@@ -163,7 +163,10 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
 
   @Test
   void savingAndDiscardingSafetyDraftPreservesPreviousRevisionAndRejectsMissingSources() {
-    long city = cities.create(1, 1, null, null, null, null, null).cityId();
+    var ids = cities.create(1, 1, "교토", "Kyoto", "여행", BigDecimal.ONE, BigDecimal.ONE);
+    long city = ids.cityId();
+    RepositoryFixtures.publish(jdbc, city, ids.draftRevisionId());
+    drafts.create(city, 1);
     String source = sources.create("https://example.org/safety-draft", "안전 출처", null).id();
     var input = (ObjectNode) json.readTree("""
         {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,

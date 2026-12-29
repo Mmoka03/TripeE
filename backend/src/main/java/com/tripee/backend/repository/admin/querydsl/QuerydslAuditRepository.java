@@ -2,15 +2,19 @@ package com.tripee.backend.repository.admin.querydsl;
 
 import com.querydsl.core.Tuple;
 import com.querydsl.jpa.JPAExpressions;
+import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.tripee.backend.entity.admin.QAdminAccountEntity;
 import com.tripee.backend.entity.admin.QAuditEventEntity;
 import com.tripee.backend.entity.city.QCityEntity;
 import com.tripee.backend.entity.city.QCityRevisionEntity;
 import com.tripee.backend.repository.admin.AuditRepository;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -23,21 +27,26 @@ import tools.jackson.databind.node.ObjectNode;
 public class QuerydslAuditRepository implements AuditRepository {
   private static final QAuditEventEntity E = QAuditEventEntity.auditEventEntity;
   private static final QAdminAccountEntity A = QAdminAccountEntity.adminAccountEntity;
+  private static final QCityEntity C = QCityEntity.cityEntity;
+  private static final QCityRevisionEntity R = QCityRevisionEntity.cityRevisionEntity;
   private final JPAQueryFactory queries;
+  private final JdbcClient jdbc;
   private final ObjectMapper json;
 
-  public QuerydslAuditRepository(JPAQueryFactory queries, ObjectMapper json) {
+  public QuerydslAuditRepository(JPAQueryFactory queries, JdbcClient jdbc, ObjectMapper json) {
+    this.jdbc = jdbc;
     this.queries = queries;
     this.json = json;
   }
 
   @Override
   public Optional<JsonNode> find(long id) {
-    var row = queries.select(E.id, E.cityRefId, E.revisionRefId, E.safetyRevisionRefId, A.id, A.displayName,
-            E.action, E.occurredAt, E.snapshotSchemaVersion, E.beforeData, E.afterData)
-        .from(E).join(A).on(A.id.eq(E.actorId)).where(E.id.eq(id)).fetchOne();
+    var row = withCity(queries.select(C.id, R.nameKo, R.nameEn, E.id, E.cityRefId, E.revisionRefId,
+            E.safetyRevisionRefId, A.id, A.displayName, E.action, E.occurredAt,
+            E.snapshotSchemaVersion, E.beforeData, E.afterData))
+        .where(E.id.eq(id)).fetchOne();
     if (row == null) return Optional.empty();
-    var node = summary(row);
+    var node = summary(row, deletedNames(List.of(row)));
     node.put("snapshotSchemaVersion", row.get(E.snapshotSchemaVersion));
     node.set("beforeData", snapshot(row.get(E.beforeData)));
     node.set("afterData", snapshot(row.get(E.afterData)));
@@ -47,17 +56,45 @@ public class QuerydslAuditRepository implements AuditRepository {
   @Override
   public List<JsonNode> list(Long cityId, Long before, int fetchLimit) {
     // 목록에서는 큰 JSON 스냅샷을 읽지 않음.
-    return queries.select(E.id, E.cityRefId, E.revisionRefId, E.safetyRevisionRefId, A.id, A.displayName,
-            E.action, E.occurredAt)
-        .from(E).join(A).on(A.id.eq(E.actorId))
+    var rows = withCity(queries.select(C.id, R.nameKo, R.nameEn, E.id, E.cityRefId, E.revisionRefId,
+            E.safetyRevisionRefId, A.id, A.displayName, E.action, E.occurredAt))
         .where(cityId == null ? null : E.cityRefId.eq(cityId), before == null ? null : E.id.lt(before))
-        .orderBy(E.id.desc()).limit(fetchLimit).fetch().stream().<JsonNode>map(this::summary).toList();
+        .orderBy(E.id.desc()).limit(fetchLimit).fetch();
+    var deleted = deletedNames(rows);
+    return rows.stream().<JsonNode>map(row -> summary(row, deleted)).toList();
   }
 
-  private ObjectNode summary(Tuple row) {
+  private JPAQuery<Tuple> withCity(JPAQuery<Tuple> query) {
+    return query.from(E).join(A).on(A.id.eq(E.actorId))
+        .leftJoin(C).on(C.id.eq(E.cityRefId))
+        .leftJoin(R).on(R.id.eq(C.publishedRevisionId.coalesce(C.draftRevisionId)));
+  }
+
+  // 삭제 이력이 다른 페이지에 있어도 도시별로 한 번만 복원하고 이름만 가져온다.
+  private Map<Long, String> deletedNames(List<Tuple> rows) {
+    var ids = rows.stream().filter(row -> row.get(C.id) == null)
+        .map(row -> row.get(E.cityRefId)).distinct().toList();
+    if (ids.isEmpty()) return Map.of();
+    var names = new HashMap<Long, String>();
+    jdbc.sql("""
+        SELECT e.city_ref_id, coalesce(r->>'name_ko', r->>'name_en')
+        FROM audit_event e
+        CROSS JOIN LATERAL jsonb_array_elements(
+          CASE WHEN jsonb_typeof(e.before_data->'revisions') = 'array' THEN e.before_data->'revisions' END
+        ) AS r
+        WHERE e.action = 'DELETE' AND e.city_ref_id IN (:ids)
+          AND r->>'id' = coalesce(e.before_data->'city'->>'published_revision_id',
+                                  e.before_data->'city'->>'draft_revision_id')
+        """).param("ids", ids).query(rs -> { names.put(rs.getLong(1), rs.getString(2)); });
+    return names;
+  }
+
+  private ObjectNode summary(Tuple row, Map<Long, String> deleted) {
     var node = json.createObjectNode();
     node.put("id", text(row.get(E.id)));
     node.put("cityRefId", text(row.get(E.cityRefId)));
+    String current = row.get(R.nameKo) != null ? row.get(R.nameKo) : row.get(R.nameEn);
+    node.put("cityName", deleted.getOrDefault(row.get(E.cityRefId), current));
     node.put("revisionRefId", text(row.get(E.revisionRefId)));
     node.put("safetyRevisionRefId", text(row.get(E.safetyRevisionRefId)));
     node.set("actor", actor(row));

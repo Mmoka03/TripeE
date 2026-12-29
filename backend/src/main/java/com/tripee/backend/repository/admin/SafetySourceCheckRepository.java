@@ -17,22 +17,27 @@ public class SafetySourceCheckRepository {
   }
 
   public record Pending(String sourceDocumentId, String title, String url, String outcome,
-                        OffsetDateTime checkedAt, String cityId, String countryCode) {}
+                        OffsetDateTime checkedAt, String cityId, String cityName, String countryCode) {}
 
   public List<Pending> pending() {
     return jdbc.sql("""
         SELECT d.id, d.title, d.url, c.checked_at, s.city_id, s.country_code,
+          CASE WHEN s.city_id IS NOT NULL THEN
+            coalesce(p.name_ko,p.name_en,draft.name_ko,draft.name_en,'이름 미등록') END AS city_name,
           CASE WHEN bool_or(c.outcome='FAILED' AND c.checked_at >= s.human_checked_at) THEN 'FAILED'
                WHEN bool_or(c.changed_at > s.human_checked_at) THEN 'CHANGED' ELSE 'DUE' END AS reason
         FROM safety_source_check c JOIN safety_current_source s ON s.source_document_id=c.source_document_id
         JOIN source_document d ON d.id=c.source_document_id
+        LEFT JOIN city target ON target.id=s.city_id
+        LEFT JOIN city_revision p ON p.id=target.published_revision_id
+        LEFT JOIN city_revision draft ON draft.id=target.draft_revision_id
         WHERE (c.outcome='FAILED' AND c.checked_at >= s.human_checked_at)
            OR c.changed_at > s.human_checked_at
            OR (c.outcome<>'FAILED' AND s.human_checked_at < s.effective_until AND c.checked_at >= s.effective_until)
-        GROUP BY d.id,c.checked_at,s.city_id,s.country_code ORDER BY c.checked_at DESC,d.id,s.city_id
+        GROUP BY d.id,c.checked_at,s.city_id,s.country_code,p.id,draft.id ORDER BY c.checked_at DESC,d.id,s.city_id
         """).query((r,n) -> new Pending(r.getString("id"), r.getString("title"), r.getString("url"),
             r.getString("reason"), r.getObject("checked_at", OffsetDateTime.class),
-            r.getString("city_id"), r.getString("country_code"))).list();
+            r.getString("city_id"), r.getString("city_name"), r.getString("country_code"))).list();
   }
 
   @Transactional

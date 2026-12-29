@@ -326,6 +326,22 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.list(city, null, 10)).isEqualTo(events);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"HIDDEN", "PREPARING"})
+  void unpublishedCityKeepsItsOnlyDraft(String visibility) throws Exception {
+    if ("PREPARING".equals(visibility)) cities.changeVisibility(city, 1, visibility, cities.find(city));
+    var before = drafts.find(city);
+    var tag = draftEtag();
+    var events = audit.list(city, null, 10);
+    mvc.perform(delete(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
+        .header("X-Edit-Lock-Token", lease).header("If-Match", tag))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INITIAL_DRAFT_REQUIRED"));
+    assertThat(drafts.find(city)).isEqualTo(before);
+    assertThat(draftEtag()).isEqualTo(tag);
+    assertThat(audit.list(city, null, 10)).isEqualTo(events);
+    assertThat(cities.find(city).visibility()).isEqualTo(visibility);
+  }
+
   @Test
   void hiddenCityMayStillHaveIncompleteDraft() throws Exception {
     save(draft().putNull("coordinates")).andExpect(status().isOk());

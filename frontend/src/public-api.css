@@ -514,6 +514,15 @@
   font-size: 16px;
   line-height: 1.65;
 }
+.guide-content .guide-tagline {
+  margin-top: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: pretty;
+}
+.guide-tagline + .experience-list {
+  margin-top: 16px;
+}
 .guide-tags {
   display: flex;
   flex-wrap: wrap;

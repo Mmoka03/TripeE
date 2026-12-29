@@ -19,6 +19,8 @@ class AdminCityControllerTest extends AdminHttpTestBase {
     when(cities.list("cursor",7,"교토","HIDDEN")).thenReturn(new AdminCityService.Page(List.of(city()),"next"));
     mvc.perform(auth(get(ROOT+"/cities").param("cursor","cursor").param("limit","7").param("q","교토").param("visibility","HIDDEN")))
         .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.items[0].id").value(CITY))
+        .andExpect(jsonPath("$.items[0].draftNameKo").value("교토"))
+        .andExpect(jsonPath("$.items[0].draftNameEn").value("Kyoto"))
         .andExpect(jsonPath("$.items[0].draftEditVersion").value(VERSION)).andExpect(jsonPath("$.nextCursor").value("next"));
     verify(cities).list("cursor",7,"교토","HIDDEN");
   }

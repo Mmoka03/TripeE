@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { publisherTypes, reliabilityStatuses, reviewStates, sourceChannels } from '../safetyLabels';
 import { safeLink } from '../publicApi';
-import { safetyPublicationIssue, safetyToWrite } from './draftModel';
-import AdminSafetyFields from './AdminSafetyFields';
+import { safetyPublicationProblem, safetyToWrite } from './draftModel';
+import AdminSafetyFields, { safetyProblemControl } from './AdminSafetyFields';
 import './admin-draft.css';
+import './admin-safety.css';
 
 export function SafetySnapshot({ data }) {
   const when = (value) => value && new Date(value).toLocaleString('ko-KR');
@@ -129,13 +130,27 @@ export default function AdminSafetyEditor({
   const [needsReview, setNeedsReview] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [previousInput, setPreviousInput] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [previousInputs, setPreviousInputs] = useState([]);
+  const loadError = useRef(null);
+  const message = useRef(null);
+  const comparison = useRef(null);
   const running = useRef(false);
   const dirty =
     form && JSON.stringify(safetyToWrite(form)) !== JSON.stringify(safetyToWrite(version.data));
-  const leave = () =>
-    !running.current && (!dirty || window.confirm('게시하지 않은 안전정보를 닫을까요?'));
+  const comparing = previousInputs.length > 0;
+  const pending = dirty || comparing;
+  const leave = useCallback(
+    () =>
+      !running.current &&
+      (!pending ||
+        window.confirm(
+          comparing
+            ? '비교용으로 보관한 내 입력과 게시하지 않은 수정 내용을 모두 버리고 나갈까요? 취소하면 문안을 복사할 수 있어요.'
+            : '게시하지 않은 안전정보를 버리고 나갈까요?',
+        )),
+    [pending, comparing],
+  );
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
@@ -148,21 +163,24 @@ export default function AdminSafetyEditor({
         setNeedsReview(false);
         setHistory(null);
         setError('');
+        setFeedback(null);
+        if (attempt) comparison.current?.focus();
       })
       .catch((failure) => {
         if (!signal.aborted) {
           if (failure.status === 401) onUnauthorized(failure);
           else setError(failure.message);
         }
+      })
+      .finally(() => {
+        if (!signal.aborted) setBusy(false);
       });
     return () => controller.abort();
   }, [api, country, cityId, attempt, onUnauthorized]);
   useEffect(() => {
-    const guard = () =>
-      !running.current && (!dirty || window.confirm('게시하지 않은 안전정보를 닫을까요?'));
-    onGuardChange(guard);
+    onGuardChange(leave);
     const beforeUnload = (event) => {
-      if (dirty || running.current) {
+      if (pending || running.current) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -172,20 +190,36 @@ export default function AdminSafetyEditor({
       onGuardChange(() => true);
       window.removeEventListener('beforeunload', beforeUnload);
     };
-  }, [dirty, onGuardChange]);
+  }, [leave, pending, onGuardChange]);
+  useLayoutEffect(() => {
+    const result = error ? loadError.current : message.current;
+    if (!result) return;
+    const control =
+      !error && feedback?.field && safetyProblemControl(result.closest('form'), feedback);
+    const target = control && !control.disabled ? control : result;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  }, [feedback, error]);
   async function publish(event) {
     event.preventDefault();
-    if (running.current || needsReview || !dirty) return;
-    const issue = safetyPublicationIssue(form);
-    if (issue) {
-      setError(issue);
+    if (running.current || busy || needsReview || !dirty) return;
+    setError('');
+    const problem = safetyPublicationProblem(form);
+    if (problem) {
+      setFeedback(problem);
       return;
     }
-    if (!window.confirm(label + ' 안전정보를 검토하고 지금 게시할까요?')) return;
+    if (
+      !window.confirm(
+        label +
+          ' 안전정보를 검토하고 지금 게시할까요?' +
+          (comparing ? ' 게시가 완료되면 비교용으로 보관한 입력이 사라져요.' : ''),
+      )
+    )
+      return;
     running.current = true;
     setBusy(true);
-    setError('');
-    setNotice('');
+    setFeedback(null);
     try {
       const body = safetyToWrite(form);
       const saved = country
@@ -194,12 +228,17 @@ export default function AdminSafetyEditor({
       setVersion(saved);
       setForm(saved.data);
       setHistory(null);
-      setPreviousInput(null);
-      setNotice('안전정보를 게시했어요.');
+      setPreviousInputs([]);
+      setFeedback({ success: true, message: '안전정보를 게시했어요.' });
     } catch (failure) {
       if (failure.status === 401) onUnauthorized(failure);
       else {
-        setError(failure.message);
+        setFeedback({
+          message:
+            failure.status >= 500
+              ? '게시 결과를 확인하지 못했어요. 최신 게시본과 내 입력을 비교해주세요.'
+              : failure.message,
+        });
         if (failure.status === 412 || failure.status >= 500) setNeedsReview(true);
       }
     } finally {
@@ -224,7 +263,11 @@ export default function AdminSafetyEditor({
   }
   function compareLatest() {
     if (!form || window.confirm('현재 입력을 비교용으로 보관하고 최신 게시본을 다시 불러올까요?')) {
-      if (form) setPreviousInput(form);
+      if (form)
+        setPreviousInputs((previous) => (previous[0] === form ? previous : [form, ...previous]));
+      setFeedback(null);
+      setError('');
+      setBusy(true);
       setAttempt((v) => v + 1);
     }
   }
@@ -246,18 +289,13 @@ export default function AdminSafetyEditor({
           : '도시 초안 편집 중에도 안전정보를 따로 게시할 수 있어요.'}
       </p>
       {error && (
-        <p className="adm-message error" role="alert">
+        <p ref={loadError} tabIndex={-1} className="adm-message error" role="alert">
           {error}
         </p>
       )}
-      {notice && (
-        <p className="adm-message" role="status">
-          {notice}
-        </p>
-      )}
-      {(!version || needsReview) && (
+      {(!version || (needsReview && !feedback)) && (
         <div>
-          {!version && !error ? (
+          {busy || (!version && !error) ? (
             <p role="status">게시본을 불러오고 있어요.</p>
           ) : (
             <button disabled={busy} onClick={compareLatest}>
@@ -266,10 +304,32 @@ export default function AdminSafetyEditor({
           )}
         </div>
       )}
-      {previousInput && (
-        <details>
-          <summary>다시 불러오기 전 내 입력과 비교</summary>
-          <SafetySnapshot data={previousInput} />
+      {comparing && (
+        <details className="adm-safety-compare">
+          <summary ref={comparison}>다시 불러오기 전 내 입력과 비교</summary>
+          <p>
+            필요한 문안과 근거를 아래 편집란에 복사하세요. 비교용 입력은 이 화면에서만 보관해요.
+          </p>
+          {previousInputs.map((input, index) => (
+            <div key={previousInputs.length - index}>
+              {previousInputs.length > 1 && <h3>내 입력 {previousInputs.length - index}</h3>}
+              <SafetySnapshot data={input} />
+            </div>
+          ))}
+          <button
+            type="button"
+            disabled={busy || needsReview}
+            onClick={() => {
+              if (
+                window.confirm(
+                  '비교용으로 보관한 입력을 모두 버릴까요? 아래 편집란은 그대로 유지돼요.',
+                )
+              )
+                setPreviousInputs([]);
+            }}
+          >
+            비교용 입력 버리기
+          </button>
         </details>
       )}
       {version && (
@@ -300,8 +360,31 @@ export default function AdminSafetyEditor({
           )}
           <form onSubmit={publish} className="adm-draft-form">
             <fieldset disabled={busy || needsReview}>
-              <AdminSafetyFields api={api} form={form} onChange={setForm} country={country} />
+              <AdminSafetyFields
+                api={api}
+                form={form}
+                onChange={(next) => {
+                  setFeedback(null);
+                  setForm(next);
+                }}
+                country={country}
+              />
             </fieldset>
+            {feedback && (
+              <p
+                ref={message}
+                tabIndex={-1}
+                className={`adm-message${feedback.success ? '' : ' error'}${feedback.field ? ' adm-safety-problem' : ''}`}
+                role={feedback.success ? 'status' : 'alert'}
+              >
+                {feedback.message}
+              </p>
+            )}
+            {needsReview && feedback && (
+              <button type="button" disabled={busy} onClick={compareLatest}>
+                최신 게시본 다시 확인
+              </button>
+            )}
             <button className="adm-primary" disabled={busy || needsReview || !dirty}>
               검토 후 안전정보 게시
             </button>

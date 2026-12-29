@@ -1,10 +1,45 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createAdminApi } from './adminApi';
 import { useAdminSession } from './useAdminSession';
 import { Field } from './AdminFields';
 import AdminCityBrowser from './AdminCityBrowser';
 import './admin.css';
 import './admin-api.css';
+import './admin-session.css';
+
+// 사진·삽화 선택 대화상자가 열린 상태에서도 그 위에서만 재시도를 허용함.
+function SessionShield({ session }) {
+  const dialog = useRef(null);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="adm-session-shield"
+      aria-labelledby="session-heading"
+      onCancel={(event) => event.preventDefault()}
+    >
+      <h1 id="session-heading">로그인 상태를 다시 확인해야 해요</h1>
+      {session.status === 'checking' ? (
+        <p role="status">로그인 상태를 확인하고 있어요.</p>
+      ) : (
+        <>
+          <p role="alert">{session.notice}</p>
+          <p>
+            작성 중인 내용은 이 창에 남아 있어요. 같은 관리자 계정으로 확인되면 이어서 작업할 수
+            있어요.
+          </p>
+          <button type="button" className="adm-primary" onClick={session.retry}>
+            다시 시도
+          </button>
+        </>
+      )}
+    </dialog>
+  );
+}
 
 function LoginForm({ session }) {
   const [loginId, setLoginId] = useState('');
@@ -81,9 +116,12 @@ export default function AdminApiApp() {
   const onGuardChange = useCallback((guard) => {
     leaveGuard.current = guard;
   }, []);
+  const shielded = session.status === 'checking' || session.status === 'error';
   return (
     <div className="admin-app admin-api-app">
-      {session.status === 'checking' ? (
+      {session.session ? (
+        shielded && <SessionShield session={session} />
+      ) : session.status === 'checking' ? (
         <main className="adm-api-status">
           <p role="status">로그인 상태를 확인하고 있어요.</p>
         </main>
@@ -94,10 +132,11 @@ export default function AdminApiApp() {
           <button onClick={session.retry}>다시 시도</button>
           <a href="/">지도로 돌아가기</a>
         </main>
-      ) : session.status === 'anonymous' ? (
-        <LoginForm session={session} />
       ) : (
-        <>
+        <LoginForm session={session} />
+      )}
+      {session.session && (
+        <div className={shielded ? 'adm-session-hidden' : undefined} inert={shielded}>
           <header className="adm-header">
             <a
               className="adm-logo"
@@ -126,15 +165,7 @@ export default function AdminApiApp() {
             </div>
           </header>
           <main className="adm-main">
-            <div className="adm-page-heading">
-              <div>
-                <span className="adm-eyebrow">CITY MANAGEMENT</span>
-                <h1>도시 관리</h1>
-                <p>등록된 도시와 게시 상태를 확인하세요.</p>
-              </div>
-            </div>
-            <p className="adm-hint">입력이나 클릭 없이 1시간이 지나면 로그인이 만료돼요.</p>
-            {session.notice && (
+            {!shielded && session.notice && (
               <p className="adm-message error" role="alert">
                 {session.notice}
               </p>
@@ -143,6 +174,7 @@ export default function AdminApiApp() {
               <p role="status">로그아웃하고 있어요.</p>
             ) : (
               <AdminCityBrowser
+                key={session.session.admin.id}
                 api={api}
                 onUnauthorized={session.onUnauthorized}
                 adminId={session.session.admin.id}
@@ -151,7 +183,7 @@ export default function AdminApiApp() {
               />
             )}
           </main>
-        </>
+        </div>
       )}
     </div>
   );

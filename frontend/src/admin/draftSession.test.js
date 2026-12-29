@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DraftSession } from './draftSession.js';
+import { rightsViolation } from './photoPolicy.js';
 import {
+  changeContentItem,
+  contentItemKey,
+  contentRemovalPrompt,
   draftToForm,
   draftToWrite,
+  linkContentSource,
+  newContentItem,
   safetyPublicationIssue,
   safetyToWrite,
   validateDraftForm,
@@ -63,6 +69,111 @@ const fixture = () => ({
   updatedAt: '2026-11-23T00:00:00Z',
 });
 const failure = (status, code) => Object.assign(new Error(code), { status, code });
+
+test('빈 초안에서 게시 필수 네 종류와 선택 항목을 추가하고 화면 키 없이 저장함', async () => {
+  const { editor, calls } = setup({
+    draft: async () => ({ data: { ...fixture(), contentItems: [] }, etag: '"draft-9-1"' }),
+  });
+  await editor.open();
+  const kinds = ['EXPERIENCE', 'VISIT_PERIOD', 'ARRIVAL', 'LOCAL_TRANSPORT', 'CONSIDERATION'];
+  for (const kind of kinds) {
+    editor.change((form) => ({
+      ...form,
+      contentItems: [...form.contentItems, newContentItem(form.contentItems, kind)],
+    }));
+  }
+  assert.equal(editor.state.dirty, true);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(
+    publicPreviewItems(editor.state.form.contentItems).map((item) => item.kind),
+    kinds,
+  );
+  await editor.save();
+  assert.deepEqual(
+    calls[0][2].contentItems,
+    kinds.map((kind) => ({
+      id: null,
+      kind,
+      title: null,
+      body: null,
+      isSelected: true,
+      displayOrder: 1,
+      sources: [],
+    })),
+  );
+});
+
+test('새 항목은 같은 종류의 마지막 순서 뒤에 붙고 다른 항목을 취소해도 삽화와 키를 유지함', () => {
+  const form = draftToForm(fixture());
+  const saved = form.contentItems[0];
+  saved.displayOrder = '7';
+  const arrival = newContentItem(form.contentItems, 'ARRIVAL');
+  arrival.displayOrder = '20';
+  form.contentItems.push(arrival);
+  const first = newContentItem(form.contentItems, 'EXPERIENCE');
+  form.contentItems.push(first);
+  const second = newContentItem(form.contentItems, 'EXPERIENCE');
+  form.contentItems.push(second);
+  assert.equal(first.displayOrder, 8);
+  assert.equal(second.displayOrder, 9);
+  assert.equal(contentItemKey(saved), saved.id);
+  assert.equal(new Set(form.contentItems.map(contentItemKey)).size, 4);
+  const key = contentItemKey(second);
+  form.contentItems = form.contentItems
+    .filter((item) => item !== first)
+    .map((item) => (contentItemKey(item) === key ? { ...item, illustrationCode: 'MARKET' } : item));
+  assert.equal(contentItemKey(form.contentItems.at(-1)), key);
+  const written = draftToWrite(form).contentItems;
+  assert.deepEqual(
+    written.map((item) => item.illustrationCode),
+    [undefined, undefined, 'MARKET'],
+  );
+  assert.equal(written[2].id, null);
+  assert.equal(Object.hasOwn(written[2], 'editKey'), false);
+});
+
+test('출처 연결·해제를 실제 항목 갱신 경로로 반영하고 문안 변경 시 다시 검토함', () => {
+  const form = draftToForm(fixture());
+  const item = newContentItem(form.contentItems, 'VISIT_PERIOD');
+  form.contentItems.push(item);
+  const doc = { id: '8', title: '운영 안내', url: 'https://example.org/info' };
+  const change = (key, value) => {
+    form.contentItems = changeContentItem(form.contentItems, 1, key, value);
+  };
+  const sources = () => form.contentItems[1].sources;
+  change('sources', linkContentSource(sources(), doc));
+  change('sources', linkContentSource(sources(), { ...doc }));
+  const links = () => draftToWrite(form).contentItems.at(-1).sources;
+  assert.deepEqual(links(), [{ sourceDocumentId: '8', evidenceNote: null, reviewAction: 'KEEP' }]);
+  change('sources', [{ ...sources()[0], reviewAction: 'CONFIRM' }]);
+  assert.match(validateDraftForm(form).join(' '), /근거 메모/);
+  change('sources', [{ ...sources()[0], evidenceNote: '운영 기간 대조' }]);
+  assert.deepEqual(validateDraftForm(form), []);
+  assert.equal(links()[0].reviewAction, 'CONFIRM');
+  change('body', '새 문안');
+  assert.equal(links()[0].reviewAction, 'KEEP');
+  change(
+    'sources',
+    sources().filter((entry) => entry.sourceDocument.id !== doc.id),
+  );
+  assert.deepEqual(links(), []);
+  assert.equal(form.contentItems[0].sources.length, 1);
+});
+
+test('빈 항목만 바로 취소하고 작성 중인 항목과 저장된 항목은 제거 전에 확인함', () => {
+  const item = newContentItem([], 'EXPERIENCE');
+  assert.equal(contentRemovalPrompt(item), null);
+  for (const patch of [
+    { title: '시장' },
+    { body: '본문' },
+    { illustrationCode: 'MARKET' },
+    { sources: linkContentSource([], { id: '8' }) },
+  ]) {
+    assert.match(contentRemovalPrompt({ ...item, ...patch }), /취소/);
+  }
+  assert.match(contentRemovalPrompt({ ...item, id: '5' }), /삭제/);
+});
+
 test('삽화 변경과 명시적 해제는 경험에만 전송하고 구버전의 필드 생략을 보존함', () => {
   const form = draftToForm(fixture());
   const item = form.contentItems[0];
@@ -469,6 +580,58 @@ test('좌표 한쪽 누락·순서 중복·근거 없는 확인을 저장 전에
   form.contentItems[0].sources[0].evidenceNote = '';
   assert.ok(validateDraftForm(form).some((error) => error.includes('근거')));
 });
+test('초안 저장과 게시 전 검사에서 첫 오류의 탭과 입력 위치를 구분함', async () => {
+  const { editor, calls } = setup();
+  await editor.open();
+  editor.change((form) => ({ ...form, coordinates: { latitude: '91', longitude: '' } }));
+  assert.equal(await editor.save(), false);
+  assert.equal(editor.state.invalidField, 'basic.latitude');
+  editor.change((form) => ({ ...form, coordinates: { latitude: '0', longitude: '' } }));
+  assert.equal(await editor.preparePublication(), false);
+  assert.equal(editor.state.invalidField, 'basic.longitude');
+  editor.change((form) => ({
+    ...form,
+    coordinates: { latitude: '0', longitude: '0' },
+    photos: [...form.photos, { ...form.photos[0], asset: { id: '7' } }],
+  }));
+  assert.equal(await editor.save(), false);
+  assert.equal(editor.state.invalidField, 'photos.1.displayOrder');
+  editor.change((form) => ({
+    ...form,
+    photos: [],
+    contentItems: form.contentItems.map((item) => ({
+      ...item,
+      sources: item.sources.map((source) => ({
+        ...source,
+        evidenceNote: '',
+        reviewAction: 'CONFIRM',
+      })),
+    })),
+  }));
+  assert.equal(await editor.save(), false);
+  assert.equal(editor.state.invalidField, 'content.0.evidenceNote.0');
+  editor.change((form) => ({ ...form, contentItems: [] }));
+  assert.equal(editor.state.invalidField, null);
+  assert.equal(calls.length, 0);
+  editor.dispose();
+});
+test('사진 출처 및 권리 오류마다 수정할 입력 이름을 지정함', () => {
+  const info = {};
+  assert.equal(rightsViolation(info).field, 'licenseName');
+  info.sourceKind = 'CC_BY';
+  assert.equal(rightsViolation(info).field, 'sourceUrl');
+  info.sourceKind = 'SELF';
+  assert.equal(rightsViolation(info).field, 'creatorName');
+  info.creatorName = '저작자';
+  assert.equal(rightsViolation(info).field, 'usageNote');
+  info.usageNote = '직접 촬영';
+  info.evidence = { size: 2, type: 'text/plain' };
+  assert.equal(rightsViolation(info).field, 'evidence');
+  info.evidence = null;
+  assert.equal(rightsViolation(info).field, 'rightsConfirmed');
+  info.rightsConfirmed = true;
+  assert.equal(rightsViolation(info), null);
+});
 test('초안을 읽고 갱신된 ETag로 다음 저장을 수행하며 공개 API는 호출하지 않음', async () => {
   const { editor, calls } = setup();
   await editor.open();
@@ -669,6 +832,7 @@ for (const [status, code] of [
   [409, 'DRAFT_VERSION_MISMATCH'],
   [409, 'SAFETY_CHANGED'],
   [422, 'PUBLICATION_NOT_READY'],
+  [502, 'INVALID_RESPONSE'],
   [503, 'NETWORK_ERROR'],
 ]) {
   test(`게시 ${code} 응답 후 내용을 유지하고 확인 없이 재게시하지 않음`, async () => {
@@ -688,6 +852,8 @@ for (const [status, code] of [
     assert.equal(attempts, 1);
     if (status >= 500) {
       assert.equal(editor.state.publicationUncertain, true);
+      assert.deepEqual(editor.state.errors, []);
+      assert.equal(editor.state.message, '게시 결과를 확인하지 못했어요.');
       await editor.open();
       assert.equal(await editor.preparePublication(), false);
       assert.deepEqual(
@@ -698,6 +864,28 @@ for (const [status, code] of [
     editor.dispose();
   });
 }
+test('게시 응답 누락 후 늦은 편집권 오류에도 안내를 유지하고 목록 복귀 시 잠금을 반납함', async () => {
+  let rejectHeartbeat;
+  const { editor, timers, calls } = setup({
+    publishDraft: async () => null,
+    heartbeat: () =>
+      new Promise((_, reject) => {
+        rejectHeartbeat = reject;
+      }),
+  });
+  await editor.open();
+  await editor.preparePublication();
+  const checking = editor.heartbeat();
+  assert.equal(await editor.publish(), false);
+  rejectHeartbeat(failure(409, 'EDIT_LOCK_NOT_OWNED'));
+  await checking;
+  assert.equal(timers.size, 0);
+  assert.equal(editor.state.publicationUncertain, true);
+  assert.deepEqual(editor.state.errors, []);
+  assert.equal(editor.state.message, '게시 결과를 확인하지 못했어요.');
+  assert.equal(await editor.close(), true);
+  assert.equal(calls.at(-1)[0], 'release');
+});
 test('미리보기 후 편집권을 잃으면 게시하지 않음', async () => {
   const { editor, calls } = setup({
     heartbeat: async () => {

@@ -92,6 +92,11 @@
   padding: 20px 4px;
   text-align: left;
 }
+@media (max-height: 540px) {
+  .admin-api-app .adm-header {
+    position: static;
+  }
+}
 .adm-api-city-name {
   display: grid;
   flex: 1;
@@ -106,32 +111,17 @@
   color: #647060;
   font-size: 12px;
 }
+.adm-api-city-name .adm-api-draft-name {
+  color: #2f5b50;
+  font-size: 14px;
+  font-weight: 600;
+}
 .adm-api-more {
   margin-top: 20px;
 }
-.adm-api-detail h2 {
-  margin-top: 28px;
-  font-size: 26px;
-}
-.adm-api-english {
-  color: #647060;
-}
-.adm-api-facts {
-  margin: 28px 0;
-}
-.adm-api-facts > div {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  padding: 16px 0;
-  border-bottom: 1px solid var(--adm-border);
-  gap: 16px;
-}
-.adm-api-facts dt {
-  color: #647060;
-}
-.adm-api-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.adm-api-more[aria-disabled='true'] {
+  cursor: wait;
+  opacity: 0.65;
 }
 .adm-api-link {
   display: inline-flex;
@@ -182,8 +172,5 @@
   }
   .adm-api-filters .adm-field:first-child {
     grid-column: 1 / -1;
-  }
-  .adm-api-facts > div {
-    grid-template-columns: 80px minmax(0, 1fr);
   }
 }
