@@ -39,7 +39,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 공개 상태 변경 실패와 재시도가 미게시 초안, 공개 API 응답, 사진 증빙에 미치는 영향을 검증함. */
+/**
+ * 도시를 숨기거나 준비 중으로 전환하는 도중 실패해도 사용자에게 보이는 정보와 관리자 기록이 일치해야 함.
+ * 상태 변경 실패와 재시도가 미게시 초안, 공개 API 응답과 사진 증빙에 미치는 영향을 검증함.
+ *
+ * @see "docs/backend/api-v1.md §5 관리자 API 목록"
+ */
 @Tag("postgres")
 @Tag("integration")
 @ActiveProfiles("postgres")
@@ -63,11 +68,17 @@ class CityVisibilityRollbackPostgresTest extends PostgresIntegrationTestBase {
   private long city;
   private String lease;
 
+  /**
+   * 게시된 사진과 초안에 연결된 사진의 접근 권한을 같은 임시 저장소에서 검사하도록 설정함.
+   *
+   * @param registry 사진 저장 경로를 주입할 테스트 환경
+   */
   @DynamicPropertySource
   static void photoDirectory(DynamicPropertyRegistry registry) {
     registry.add("tripee.photos.directory", storage::toString);
   }
 
+  /** 실패 후에도 남아 있을 수 있는 테스트 세션의 편집권을 반납함. */
   @AfterEach
   void releaseLease() {
     locks.releaseSession(session);
@@ -76,6 +87,10 @@ class CityVisibilityRollbackPostgresTest extends PostgresIntegrationTestBase {
   /**
    * 네 가지 상태 전환에서 감사 기록에 실패하면 이전 상태와 노출 범위가 유지되어야 함.
    * 같은 버전으로 재시도하면 지정한 감사 이력이 한 건 추가되고 미게시 초안은 그대로 남아야 함.
+   *
+   * @param from 실패를 주입하기 직전의 공개 상태
+   * @param to 재시도에 성공하면 도달할 상태
+   * @param action 쓰기 실패를 유도하고 재시도 후 한 건만 남아야 하는 감사 작업 코드
    */
   @ParameterizedTest
   @CsvSource({
@@ -140,6 +155,10 @@ class CityVisibilityRollbackPostgresTest extends PostgresIntegrationTestBase {
   /**
    * 공개 상태별로 도시 상세 응답과 두 크기의 사진 접근 권한을 확인함.
    * 롤백 전후의 상세 응답을 비교할 수 있도록 비공개 도시는 null, 나머지는 응답 본문을 반환함.
+   *
+   * @param visibility 공개 응답과 사진 접근 여부를 결정하는 도시 상태
+   * @param photo 두 크기의 URL을 검사할 게시 사진
+   * @return 조회한 도시 JSON 또는 비공개 상태일 때 {@code null}
    */
   private JsonNode checkAccess(String visibility, PhotoRightsRepository.Asset photo) throws Exception {
     ResultActions detail = mvc.perform(get("/api/v1/cities/" + city));
@@ -165,7 +184,11 @@ class CityVisibilityRollbackPostgresTest extends PostgresIntegrationTestBase {
     return visibility.equals("HIDDEN") ? null : json.readTree(detail.andReturn().getResponse().getContentAsByteArray());
   }
 
-  /** 이름, 좌표와 소개 문구를 구분해 상태 전환 시 미게시 정보가 노출되거나 사라지는지 확인함. */
+  /**
+   * 이름, 좌표와 소개 문구를 구분해 상태 전환 시 미게시 정보가 노출되거나 사라지는지 확인함.
+   *
+   * @return 게시본과 초안에서 접근 여부를 비교할 사진
+   */
   private PhotoRightsRepository.Asset publishAndStartDraft() throws IOException {
     city = cities.create(1, 1, null, null, null, null, null).cityId();
     lease = locks.acquire(city, 1, UUID.randomUUID(), session).leaseToken();

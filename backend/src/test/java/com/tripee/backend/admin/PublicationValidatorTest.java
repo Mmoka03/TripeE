@@ -105,7 +105,11 @@ class PublicationValidatorTest {
     assertThat(validator.validateSafety(official)).extracting(Violation::code).contains("SOURCE_UNCHECKED");
   }
 
-  /** 출처 유형과 신뢰 상태를 바꿔 비교할 수 있도록 운영기관 공지를 확인한 지역 주의사항을 구성함. */
+  /**
+   * 출처 유형과 신뢰 상태를 바꿔 비교할 수 있도록 운영기관 공지를 확인한 지역 주의사항을 구성함.
+   *
+   * @return 출처와 신뢰 상태를 변경하면서 게시 요건을 검사할 현지 주의사항 본문
+   */
   private tools.jackson.databind.node.ObjectNode localNotice() {
     return (tools.jackson.databind.node.ObjectNode) json.readTree("""
         {"reviewState":"PARTIAL","items":[{"kind":"LOCAL_CAUTION","title":"입구 통제","body":"동쪽 입구",

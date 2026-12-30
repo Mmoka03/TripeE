@@ -32,7 +32,12 @@ import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 관리자 A의 초안 작업과 B의 독립 게시가 같은 도시에서 겹칠 때 편집본과 공개본이 어떻게 보호되는지 검증함. */
+/**
+ * 관리자 A가 일반 초안을 작성하는 동안 B가 긴급 안전정보를 게시해도 양쪽 작업을 잃지 않아야 함.
+ * 도시 잠금 대기 전후로 게시 순서를 바꿔 오래된 버전으로 최신 안전정보를 덮어쓸 수 없는지 검증함.
+ *
+ * @see "docs/backend/api-v1.md §7 안전정보 독립 게시와 재검토"
+ */
 @Tag("postgres")
 @Tag("integration")
 @ActiveProfiles("postgres")
@@ -71,6 +76,7 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     general = drafts.replace(city, 1, lease, currentDraft().version(), input, editor).value();
   }
 
+  /** 게시나 재검토 충돌 후에도 남아 있는 관리자 A의 편집권을 정리함. */
   @AfterEach
   void releaseLease() {
     locks.releaseSession(editor);
@@ -93,6 +99,7 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     assertThat(currentDraft().value()).isEqualTo(draftBeforeReview);
     List<JsonNode> events = audit.list(city, null, 10);
     assertThat(events.getFirst().get("action").asString()).isEqualTo("SAFETY_PUBLISH");
+    // 성공한 독립 게시 한 건을 제외한 나머지를 비교해 실패한 재검토가 별도 이력을 남기지 않았는지 확인함.
     assertThat(events.subList(1, events.size())).isEqualTo(priorAudit);
     JsonNode retriedDraft = review(draftBeforeReview, latestSafety.value(), "최종 검토");
     assertThat(retriedDraft.get("baseSafetyRevisionId")).isEqualTo(latestSafety.value().get("revisionId"));
@@ -175,6 +182,7 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     JsonNode current = safety.current(city).value();
     assertThat(current.at("/items/0/title").asString()).isEqualTo("최신 안전정보");
     assertThat(current.at("/publishedBy/id").asString()).isEqualTo("2");
+    // 전체 게시 당시의 감사 기록을 따로 읽어 최신 안전정보와 독립 게시자의 ID가 함께 보존되는지 확인함.
     JsonNode snapshot = audit.historicalPublication(city, publication.revisionId()).orElseThrow().get("snapshot");
     assertThat(snapshot.get("safety")).isEqualTo(current);
     assertGeneralContent(snapshot.get("draft"));
@@ -249,15 +257,31 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     assertThat(event.get("afterData")).isEqualTo(retried);
   }
 
+  /**
+   * 경합 전후 일반 초안의 내용과 버전을 비교하기 위해 현재 편집권으로 조회함.
+   *
+   * @return 초안 전체 내용과 해당 시점의 ETag
+   */
   private Versioned<JsonNode> currentDraft() {
     return drafts.find(city, 1, lease, editor);
   }
 
+  /**
+   * 관리자 B가 최신 ETag로 안전정보를 독립 게시해 일반 초안과 기준 시점이 달라지게 함.
+   *
+   * @param title 새 공개본을 구분할 안전 공지 제목
+   * @return 게시가 확정된 안전정보와 변경된 안전정보 ETag
+   */
   private Versioned<JsonNode> publishSafety(String title) {
     return safety.publish(city, 2, safety.current(city).version(), notice(title), publisher);
   }
 
-  /** 제목으로 게시 버전을 구분할 수 있도록 같은 출처와 조건을 사용하는 안전정보 입력을 생성함. */
+  /**
+   * 제목으로 게시 버전을 구분할 수 있도록 같은 출처와 조건을 사용하는 안전정보 입력을 생성함.
+   *
+   * @param title 다른 안전 버전과 구분할 공지 제목
+   * @return 공식 경보 미발령과 확인할 근거 한 건을 담은 안전정보 입력
+   */
   private ObjectNode notice(String title) {
     ObjectNode input = (ObjectNode) json.readTree("""
         {"reviewState":"CHECKED","items":[{"kind":"OFFICIAL_ADVISORY","assessment":"NOT_ISSUED",
@@ -270,7 +294,14 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     return input;
   }
 
-  /** 저장 당시의 초안 버전과 실제로 검토한 공개 안전정보 ID를 함께 보내 두 종류의 충돌을 구분함. */
+  /**
+   * 저장 당시의 초안 버전과 실제로 검토한 공개 안전정보 ID를 함께 보내 두 종류의 충돌을 구분함.
+   *
+   * @param draft 관리자 A가 편집한 초안 버전의 본문
+   * @param published 재검토 시 확인한 공개 안전정보
+   * @param title 재검토 결과에 기록할 제목
+   * @return 검토 기준과 편집 버전이 갱신된 초안 본문
+   */
   private JsonNode review(JsonNode draft, JsonNode published, String title) {
     ObjectNode input = PublicationFixtures.expectedVersion(json, draft);
     input.set("reviewedPublicSafetyRevisionId", published.get("revisionId"));
@@ -278,14 +309,26 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     return drafts.reviewSafety(city, 1, lease, input, editor).value();
   }
 
-  /** 현재 게시 가능한 초안의 버전을 보관해 미리보기 이후 독립 게시가 발생하는 상황에 사용함. */
+  /**
+   * 현재 게시 가능한 초안의 버전을 보관해 미리보기 이후 독립 게시가 발생하는 상황에 사용함.
+   *
+   * @param draft 게시 조건을 평가할 저장된 초안
+   * @return 이후 게시 요청에 사용할 미리보기 시점의 초안 ID와 편집 버전
+   */
   private ObjectNode approvedPreview(JsonNode draft) {
     ObjectNode expected = PublicationFixtures.expectedVersion(json, draft);
     assertThat(drafts.preview(city, 1, lease, expected, editor).canPublish()).isTrue();
     return expected;
   }
 
-  /** 충돌 응답의 두 버전과 실제 공개본에 남은 관리자 B의 게시 내용 및 게시자를 확인함. */
+  /**
+   * 충돌 응답의 두 버전과 실제 공개본에 남은 관리자 B의 게시 내용 및 게시자를 확인함.
+   *
+   * @param failure 이전 안전 버전에 근거한 요청에서 발생한 API 예외
+   * @param expected 요청의 기준이었던 안전정보
+   * @param current 경합 이후 현재 공개된 안전정보
+   * @param title 남아 있어야 할 관리자 B의 공지 제목
+   */
   private void assertSafetyConflict(ApiException failure, JsonNode expected, JsonNode current, String title) {
     assertThat(current.at("/items/0/title").asString()).isEqualTo(title);
     assertThat(current.at("/publishedBy/id").asString()).isEqualTo("2");
@@ -296,18 +339,31 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
         .containsEntry("currentSafetyRevisionId", current.get("revisionId").asString());
   }
 
-  /** 안전정보만 갱신하는 동안 일반 콘텐츠와 연결된 태그 및 사진이 바뀌지 않았는지 비교함. */
+  /**
+   * 안전정보만 갱신하는 동안 일반 콘텐츠와 연결된 태그 및 사진이 바뀌지 않았는지 비교함.
+   *
+   * @param saved 안전정보 변경 후 원래 일반 초안과 대조할 저장 결과
+   */
   private void assertGeneralContent(JsonNode saved) {
     for (String field : List.of("nameKo", "nameEn", "coordinates", "tagline", "tagIds", "photos", "contentItems")) {
       assertThat(saved.get(field)).as(field).isEqualTo(general.get(field));
     }
   }
 
+  /**
+   * 게시와 재검토에 실패한 작업의 감사 이벤트가 남지 않는지 확인하도록 작업 코드를 조회함.
+   *
+   * @return 최근 감사 이벤트 최대 열 건의 작업 코드 목록
+   */
   private List<String> actions() {
     return audit.list(city, null, 10).stream().map(event -> event.get("action").asString()).toList();
   }
 
-  /** 게시 실패로 생성된 리비전이 남아 있는지 확인하기 위해 미게시 리비전까지 포함해 집계함. */
+  /**
+   * 게시 실패로 생성된 리비전이 남아 있는지 확인하기 위해 미게시 리비전까지 포함해 집계함.
+   *
+   * @return 테스트 도시의 전체 안전정보 리비전 수
+   */
   private long safetyRevisionCount() {
     return jdbc.sql("select count(*) from safety_revision where city_id=?").param(city).query(Long.class).single();
   }

@@ -43,6 +43,7 @@ class AdminSessionTest {
   MockHttpSession session;
   String token;
 
+  /** 모의 시각을 고정하고 활성 관리자 계정과 로그인 요청용 CSRF 토큰을 준비함. */
   @BeforeEach
   void prepare() throws Exception {
     when(clock.instant()).thenReturn(now);

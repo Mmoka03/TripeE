@@ -76,7 +76,12 @@ class SafetySourceCheckPostgresTest extends PostgresIntegrationTestBase {
         .singleElement().satisfies(row -> assertThat(row.outcome()).isEqualTo("DUE"));
   }
 
-  /** 출처 문서를 공개 안전정보에 연결하고 필요하면 점검 대상이 될 유효 기한을 지정함. */
+  /**
+   * 출처 문서를 공개 안전정보에 연결하고 필요하면 점검 대상이 될 유효 기한을 지정함.
+   *
+   * @param sourceId 점검 대상 원문으로 연결할 등록 출처 ID
+   * @param deadline 안전정보의 종료 시각으로, 기한 없는 자료는 {@code null}
+   */
   private void publishLinkedCity(String sourceId, OffsetDateTime deadline) {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
     JsonNode input = json.readTree("""

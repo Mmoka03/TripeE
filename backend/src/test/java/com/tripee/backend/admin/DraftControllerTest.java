@@ -54,7 +54,12 @@ class DraftControllerTest extends AdminHttpTestBase {
     mvc.perform(lease(delete(PATH)).header("If-Match","\"old\"")).andExpect(status().isNoContent()).andExpect(content().string(""));
     verify(drafts).discard(CITY_ID,ACTOR,TOKEN,"\"old\"",session);
   }
-  /** 초안 저장 실패 시 버전 충돌, 안전정보 변경 등 사유별 HTTP 상태와 오류 코드가 유지되는지 확인함. */
+  /**
+   * 초안 저장 실패 시 버전 충돌, 안전정보 변경 등 사유별 HTTP 상태와 오류 코드가 유지되는지 확인함.
+   *
+   * @param status 초안 쓰기 실패 시 응답에 기대하는 HTTP 상태
+   * @param code 응답 본문이 유지해야 하는 초안 오류 코드
+   */
   @ParameterizedTest @CsvSource({"404,DRAFT_NOT_FOUND","409,DRAFT_VERSION_MISMATCH","409,SAFETY_CHANGED","412,RESOURCE_VERSION_MISMATCH","422,VALIDATION_FAILED","428,PRECONDITION_REQUIRED"})
   void writeFailuresPreserveProblemContract(int status,String code) throws Exception {
     when(drafts.replace(eq(CITY_ID),eq(ACTOR),eq(TOKEN),isNull(),any(),same(session))).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"초안 오류"));

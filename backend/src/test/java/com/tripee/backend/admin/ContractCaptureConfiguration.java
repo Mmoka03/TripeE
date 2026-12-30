@@ -15,7 +15,12 @@ import tools.jackson.databind.node.ObjectNode;
 /** API 계약 검증용 출력 경로를 지정했을 때만 MockMvc 요청과 응답을 기록하도록 설정함. */
 @TestConfiguration(proxyBeanMethods = false)
 class ContractCaptureConfiguration {
-  /** HTTP 메서드와 상대 경로, 상태, 주요 헤더와 JSON 응답 본문을 요청당 한 줄씩 파일에 추가함. */
+  /**
+   * HTTP 메서드와 상대 경로, 상태, 주요 헤더와 JSON 응답 본문을 요청당 한 줄씩 파일에 추가함.
+   *
+   * @param json 응답 JSON을 읽고 계약 검사용 한 줄 기록을 직렬화할 매퍼
+   * @return MockMvc에 응답 기록기를 설치하는 설정 객체
+   */
   @Bean
   MockMvcBuilderCustomizer captureContractResponses(ObjectMapper json) {
     return builder -> builder.alwaysDo(result -> {
@@ -32,6 +37,7 @@ class ContractCaptureConfiguration {
       for (String name : new String[]{"Cache-Control", "ETag", "Location", "Content-Disposition"}) {
         if (response.getHeader(name) != null) headers.put(name.toLowerCase(Locale.ROOT), response.getHeader(name));
       }
+      // 사진처럼 본문이 바이너리인 응답은 상태와 헤더만 기록하고 본문 파싱을 생략함.
       if (response.getContentType() != null && response.getContentType().contains("json")) {
         record.set("body", json.readTree(response.getContentAsByteArray()));
       }

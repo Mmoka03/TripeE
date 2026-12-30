@@ -45,7 +45,12 @@ class SourceControllerTest extends AdminHttpTestBase {
     when(sources.list("bad",20,null)).thenThrow(new ApiException(HttpStatus.BAD_REQUEST,"INVALID_QUERY","조회 조건 오류"));
     mvc.perform(auth(get(PATH).param("cursor","bad"))).andExpect(problem(400,"INVALID_QUERY",PATH));
   }
-  /** 등록 요청의 형식 오류와 값 검증 오류가 각각 400과 422로 구분되는지 확인함. */
+  /**
+   * 등록 요청의 형식 오류와 값 검증 오류가 각각 400과 422로 구분되는지 확인함.
+   *
+   * @param status 출처 등록 요청의 형식과 값 오류에 따라 기대하는 HTTP 상태
+   * @param code 문제 상세 본문에 포함될 오류 코드
+   */
   @ParameterizedTest @CsvSource({"400,MALFORMED_REQUEST","422,VALIDATION_FAILED"})
   void registrationFailuresPreserveProblemContract(int status,String code) throws Exception {
     when(sources.create(any())).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"출처 입력 오류"));

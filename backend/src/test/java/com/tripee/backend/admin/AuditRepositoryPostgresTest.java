@@ -123,6 +123,11 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.historicalPublication(ids.cityId(), ids.draftRevisionId())).isEmpty();
   }
 
+  /**
+   * 감사 이력에 남길 게시 작업자의 관리자 세션을 준비함.
+   *
+   * @return 관리자 ID 1과 표시 이름 A가 설정된 모의 세션
+   */
   private MockHttpSession editor() {
     var session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));

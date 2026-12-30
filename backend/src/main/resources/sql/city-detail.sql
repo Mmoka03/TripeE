@@ -1,4 +1,5 @@
 -- 한 스냅샷에서 현재 공개 본문과 현재 공개 안전정보를 함께 조회함.
+-- 입력은 도시 ID 하나임. 공개 가능한 도시만 상세 JSON 한 행으로 만들고 나머지는 결과 행을 반환하지 않음.
 WITH visible_city AS (
     SELECT c.id, c.country_id, k.code AS country_code, c.visibility, c.published_revision_id, c.published_safety_revision_id,
            r.tagline, r.published_at,
@@ -15,6 +16,7 @@ WITH visible_city AS (
       AND r.name_ko IS NOT NULL AND r.name_en IS NOT NULL
       AND r.latitude IS NOT NULL AND r.longitude IS NOT NULL
 ), public_city AS (
+    -- 준비 중 도시에서 초안의 본문이나 검수 자료가 노출되지 않도록 상세 조회 대상을 공개 도시로 좁힘.
     SELECT * FROM visible_city WHERE visibility = 'PUBLIC'
 ), selected_content AS (
     SELECT i.id, i.kind, i.display_order, i.title, i.body, i.illustration_code,
@@ -34,8 +36,10 @@ WITH visible_city AS (
                )) || CASE WHEN i.kind = 'EXPERIENCE' THEN jsonb_build_object('illustrationCode', i.illustration_code)
                           ELSE '{}'::jsonb END AS item
     FROM selected_content i
+    -- 종류별로 순위를 계산하되 대표 경험만 표시 순서대로 최대 세 건을 제공함.
     WHERE i.kind <> 'EXPERIENCE' OR i.position <= 3
 ), safety_versions AS (
+    -- 도시가 가리키는 안전 게시본과 일본의 최신 전국 공지를 구분하여 각각의 공개 항목을 구성함.
     SELECT s.*, 'city' AS scope FROM public_city c JOIN safety_revision s ON s.id=c.published_safety_revision_id
     UNION ALL
     SELECT s.*, 'country' AS scope FROM public_city c JOIN LATERAL (
@@ -54,6 +58,7 @@ WITH visible_city AS (
         'conflictSummary', i.conflict_summary,
         'effectiveFrom', to_char(i.effective_from AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
         'effectiveUntil', to_char(i.effective_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+        -- 효력 기간으로 계산한 표시 상태와 관리자가 재검토해 확정한 종료 상태는 구분함.
         'temporalStatus', CASE WHEN i.effective_from > CURRENT_TIMESTAMP THEN 'UPCOMING'
                                WHEN i.effective_until <= CURRENT_TIMESTAMP THEN 'EXPIRED'
                                ELSE 'CURRENT' END,
@@ -85,6 +90,7 @@ SELECT c.summary || CASE c.visibility
                 'labelEn', t.label_en, 'isActive', t.is_active) ORDER BY t.id)
             FROM revision_tag rt JOIN tag t ON t.id = rt.tag_id WHERE rt.revision_id = c.published_revision_id
         ), '[]'),
+        -- 권리 검수를 마친 미차단 사진만 노출함. 남은 사진이 없어도 상세 응답은 빈 사진 배열과 본문을 유지함.
         'photos', COALESCE((
             SELECT
                 jsonb_agg(jsonb_build_object('assetId', a.id::text, 'imageUrl', '/api/v1/media/photo-assets/' || a.id,

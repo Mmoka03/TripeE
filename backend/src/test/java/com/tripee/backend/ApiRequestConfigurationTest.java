@@ -64,13 +64,30 @@ class ApiRequestConfigurationTest {
   @TestComponent
   @RestController
   static class RequestController {
+    /**
+     * 요청에 허용된 필드만 선언해 알 수 없는 JSON 키가 거부되는지 확인하는 입력 모델임.
+     *
+     * @param nameKo 한국어 도시 이름
+     */
     record Input(String nameKo) {}
 
+    /**
+     * JSON 역직렬화 결과를 그대로 응답해 입력 필드 처리 여부를 확인함.
+     *
+     * @param input 본문에서 읽은 도시 이름
+     * @return 요청과 같은 이름을 가진 응답 객체
+     */
     @PostMapping("/test/request")
     Input echo(@RequestBody Input input) {
       return input;
     }
 
+    /**
+     * 검색어의 길이 제한이 요청 바인딩 시 적용되는지 확인함.
+     *
+     * @param query 길이가 1~100자인 검색어
+     * @return 길이 검사를 통과한 원문
+     */
     @GetMapping("/test/request")
     String search(@RequestParam("q") @Size(min = 1, max = 100) String query) {
       return query;

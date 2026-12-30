@@ -85,7 +85,11 @@ class EditLockServiceTest {
     verify(repository, never()).renew(anyLong(), any());
   }
 
-  /** 도시 잠금 대기 중 세션이 무효화되면 편집 작업을 401로 거부하고 잠금 행을 변경하지 않는지 확인함. */
+  /**
+   * 도시 잠금 대기 중 세션이 무효화되면 편집 작업을 401로 거부하고 잠금 행을 변경하지 않는지 확인함.
+   *
+   * @param operation 도시 잠금을 얻기 전에 세션을 무효화할 편집권 작업의 종류
+   */
   @ParameterizedTest
   @ValueSource(strings = {"acquire", "resume", "heartbeat", "release", "write"})
   @SuppressWarnings("unchecked")

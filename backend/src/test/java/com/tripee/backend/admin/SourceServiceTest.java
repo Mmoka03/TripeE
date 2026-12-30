@@ -25,7 +25,11 @@ class SourceServiceTest {
   private final JsonMapper json = new JsonMapper();
   private final SourceService service = new SourceServiceImpl(repository, json);
 
-  /** 잘못된 숫자 형식이나 범위를 벗어난 문서 ID는 저장소 조회 전에 거절하는지 확인함. */
+  /**
+   * 잘못된 숫자 형식이나 범위를 벗어난 문서 ID는 저장소 조회 전에 거절하는지 확인함.
+   *
+   * @param id 숫자 표기가 잘못됐거나 양의 long 범위를 벗어난 출처 ID
+   */
   @ParameterizedTest
   @ValueSource(strings = {"0", "01", "-1", "9223372036854775808"})
   void rejectsMalformedAndOverflowingIds(String id) {
@@ -98,7 +102,11 @@ class SourceServiceTest {
         e -> assertThat(e.code()).isEqualTo("RESOURCE_NOT_FOUND"));
   }
 
-  /** 요청 구조, 필수 필드 또는 값의 타입이 잘못되면 문서 저장 전에 형식 오류를 반환하는지 확인함. */
+  /**
+   * 요청 구조, 필수 필드 또는 값의 타입이 잘못되면 문서 저장 전에 형식 오류를 반환하는지 확인함.
+   *
+   * @param request 구조, 필수 필드 또는 값의 타입이 잘못된 출처 등록 JSON 문자열
+   */
   @ParameterizedTest
   @ValueSource(strings = {
       "null", "[]", "{}", "{\"url\":\"https://example.org\",\"title\":\"자료\"}",

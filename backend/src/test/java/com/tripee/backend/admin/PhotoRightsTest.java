@@ -20,6 +20,12 @@ import static org.mockito.Mockito.*;
 class PhotoRightsTest {
   private final JsonMapper json = new JsonMapper();
 
+  /**
+   * 버전별 CC BY 라이선스 이름과 공식 주소를 짝지어 권리 입력을 만듦.
+   *
+   * @param version 지원 여부를 확인할 라이선스 버전
+   * @return 해당 버전의 저작자 표시 라이선스 메타데이터
+   */
   private ObjectNode by(String version) {
     return json.createObjectNode().put("sourceKind", "CC_BY").put("sourceUrl", "https://example.org/a")
         .put("creatorName", "작가").put("licenseName", "CC BY " + version)
@@ -27,7 +33,11 @@ class PhotoRightsTest {
         .putNull("usageNote").put("rightsConfirmed", true);
   }
 
-  /** 지원하는 CC BY 버전별 공식 URL은 허용하고 4.1 URL은 거부하는지 확인함. */
+  /**
+   * 지원하는 CC BY 버전별 공식 URL은 허용하고 4.1 URL은 거부하는지 확인함.
+   *
+   * @param version 공식 URL과 지원하지 않는 주소를 대조할 CC BY 버전
+   */
   @ParameterizedTest
   @ValueSource(strings = {"1.0", "2.0", "2.5", "3.0", "4.0"})
   void acceptsOnlyMatchingOfficialAttributionVersion(String version) {

@@ -12,7 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Tag("integration")
 class TripeEApplicationTest {
-  /** 웹 서버가 시작되면 운영체제가 할당한 양수 포트가 주입되는지 확인함. */
+  /**
+   * 웹 서버가 시작되면 운영체제가 할당한 양수 포트가 주입되는지 확인함.
+   *
+   * @param port 테스트 웹 서버가 실제로 바인딩한 임의 포트
+   */
   @Test
   void startsTheWebServer(@LocalServerPort int port) {
     assertTrue(port > 0);

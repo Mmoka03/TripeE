@@ -54,7 +54,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * 사진 권리 변경과 도시 게시가 겹칠 때의 노출 범위와 검수 증빙을 실제 임시 파일과 PostgreSQL로 검증함.
+ * 긴급 차단한 사진이 일반 게시나 이전 버전의 차단 해제 요청으로 다시 공개되지 않아야 함.
+ * 임시 파일과 PostgreSQL로 권리 변경 전후의 공개 범위와 검수 증빙을 검증함.
+ *
+ * @see "docs/backend/api-v1.md §8 사진과 AI 입력"
  */
 @Tag("postgres")
 @Tag("integration")
@@ -79,7 +82,11 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
   @Autowired PhotoFileService files;
   @TempDir static Path storage;
 
-  /** 업로드와 조회 서비스가 같은 임시 디렉터리를 사용하도록 지정해 실패 전후의 파일을 직접 비교함. */
+  /**
+   * 업로드와 조회 서비스가 같은 임시 디렉터리를 사용하도록 지정해 실패 전후의 파일을 직접 비교함.
+   *
+   * @param registry 테스트 전용 사진 경로를 주입할 Spring 테스트 환경
+   */
   @DynamicPropertySource
   static void photoDirectory(DynamicPropertyRegistry registry) {
     registry.add("tripee.photos.directory", storage::toString);
@@ -91,6 +98,7 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
   private long city;
   private String lease;
 
+  /** 테스트별로 독립된 도시와 편집권을 확보하고 두 연결의 잠금 대기를 제어할 도구를 준비함. */
   @BeforeEach
   void prepareCity() {
     contention = new PostgresContention(transactions, jdbc);
@@ -98,6 +106,7 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     lease = locks.acquire(city, 1, UUID.randomUUID(), editor).leaseToken();
   }
 
+  /** 게시 실패 등으로 남아 있을 수 있는 편집권을 테스트 종료 시 반납함. */
   @AfterEach
   void releaseLease() {
     locks.releaseSession(editor);
@@ -286,6 +295,8 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
   /**
    * 공개 사진의 차단 또는 해제 이력을 기록할 수 없으면 파일 접근 권한과 증빙의 노출 종료 시각도 롤백되어야 함.
    * 같은 요청을 다시 실행하면 권리 버전과 감사 이력은 한 번만 증가해야 함.
+   *
+   * @param action 감사 기록 실패와 재시도를 검증할 사진 공개 상태 변경 동작
    */
   @ParameterizedTest
   @ValueSource(strings = {"PHOTO_BLOCK", "PHOTO_RELEASE"})
@@ -385,6 +396,12 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     assertThat(files.read(photo, false, true).bytes()).isEqualTo(bytes);
   }
 
+  /**
+   * 공공기관 출처가 연결된 일반 콘텐츠와 지정한 사진들로 게시 후보를 만듦.
+   *
+   * @param ids 표시 순서대로 배치할 같은 도시의 사진 ID
+   * @return 사진과 필수 콘텐츠를 갖춘 저장용 초안
+   */
   private ObjectNode draft(long... ids) {
     String source = sources.create("https://example.org/rights-" + city,
         "출처", "공공기관", "GOVERNMENT", "WEBSITE", null).id();
@@ -397,7 +414,12 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     drafts.create(city, 1, lease, editor);
   }
 
-  /** 초안을 저장한 뒤 게시 조건 통과를 확인하고 실제 게시 요청에 재사용할 버전 정보를 반환함. */
+  /**
+   * 초안을 저장한 뒤 게시 조건 통과를 확인하고 실제 게시 요청에 재사용할 버전 정보를 반환함.
+   *
+   * @param input 저장 후 게시 조건을 확인할 초안 전체 본문
+   * @return 실제 게시에서 대조할 초안 ID와 편집 버전
+   */
   private JsonNode preview(JsonNode input) {
     Versioned<JsonNode> currentDraft = drafts.find(city, 1, lease, editor);
     JsonNode savedDraftData = drafts.replace(city, 1, lease, currentDraft.version(), input, editor).value();
@@ -408,11 +430,25 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     return expected;
   }
 
+  /**
+   * 저장한 초안의 미리보기를 통과한 버전으로 도시를 게시함.
+   *
+   * @param input 게시 전에 저장할 일반 초안 본문
+   * @return 게시가 확정된 일반 콘텐츠의 리비전 ID
+   */
   private long publish(JsonNode input) {
     return drafts.publish(city, 1, lease, preview(input), editor).revisionId();
   }
 
-  /** 감사 상세에서 변경 전후의 권리 상태를 구분하고 비공개 메모와 파일 경로가 복제되지 않는지 확인함. */
+  /**
+   * 감사 상세에서 변경 전후의 권리 상태를 구분하고 비공개 메모와 파일 경로가 복제되지 않는지 확인함.
+   *
+   * @param history 변경 직전의 도시 감사 이력 목록
+   * @param action 한 건 추가되어야 할 권리 변경 동작
+   * @param actorId 해당 동작을 실행한 관리자 ID
+   * @param before 동작 직전의 사진 권리 상태
+   * @param after 동작 직후의 사진 권리 상태
+   */
   private void assertRightsAudit(List<JsonNode> history, String action, String actorId, Asset before, Asset after) {
     List<JsonNode> events = audit.list(city, null, 20);
     assertThat(events).hasSize(history.size() + 1);
@@ -425,7 +461,12 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     assertRightsSnapshot(event.get("afterData"), after);
   }
 
-  /** 감사 기록은 해당 시점의 권리 상태를 보존하되 원본과 증빙에 접근할 수 있는 정보를 제외해야 함. */
+  /**
+   * 감사 기록은 해당 시점의 권리 상태를 보존하되 원본과 증빙에 접근할 수 있는 정보를 제외해야 함.
+   *
+   * @param snapshot 감사 이벤트에서 읽은 변경 전 또는 변경 후 데이터
+   * @param asset 해당 시점의 실제 사진 권리 정보
+   */
   private void assertRightsSnapshot(JsonNode snapshot, Asset asset) {
     assertThat(snapshot.get("photoId").asString()).isEqualTo(asset.id());
     assertThat(snapshot.get("creatorName").asString()).isEqualTo(asset.creatorName());
@@ -438,7 +479,12 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     if (asset.usageNote() != null) assertThat(snapshot.toString()).doesNotContain(asset.usageNote());
   }
 
-  /** 상세 응답과 두 크기의 파일 접근 결과가 한 장뿐인 사진의 공개 상태와 일치하는지 검사함. */
+  /**
+   * 상세 응답과 두 크기의 파일 접근 결과가 한 장뿐인 사진의 공개 상태와 일치하는지 검사함.
+   *
+   * @param photo 도시 상세와 이미지 조회에서 확인할 사진 ID
+   * @param visible 일반 사용자에게 사진이 보여야 하는지 여부
+   */
   private void assertPhotoExposure(long photo, boolean visible) {
     if (visible) {
       assertOnlyVisible(photo);
@@ -451,13 +497,22 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     }
   }
 
+  /**
+   * 공개 도시 상세에 남은 유일한 사진이 예상한 자산인지 확인함.
+   *
+   * @param photo 차단이나 게시본 교체 후에도 노출할 사진 ID
+   */
   private void assertOnlyVisible(long photo) {
     JsonNode visible = details.find(city).orElseThrow().get("photos");
     assertThat(visible.size()).isEqualTo(1);
     assertThat(visible.at("/0/assetId").asLong()).isEqualTo(photo);
   }
 
-  /** 관리자가 두 크기의 파일을 읽을 수 있는지도 확인해 실제 파일 누락과 일반 사용자 접근 차단을 구분함. */
+  /**
+   * 관리자가 두 크기의 파일을 읽을 수 있는지도 확인해 실제 파일 누락과 일반 사용자 접근 차단을 구분함.
+   *
+   * @param photo 일반 요청은 차단되고 관리자는 읽을 수 있어야 하는 사진 ID
+   */
   private void assertNotPublic(long photo) {
     for (boolean large : List.of(false, true)) {
       ApiException failure = assertThrows(ApiException.class, () -> files.read(photo, false, large));
@@ -466,7 +521,11 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     }
   }
 
-  /** DB에 연결되지 않은 첨부 파일도 발견할 수 있도록 증빙 디렉터리의 파일 경로를 정렬해 반환함. */
+  /**
+   * DB에 연결되지 않은 첨부 파일도 발견할 수 있도록 증빙 디렉터리의 파일 경로를 정렬해 반환함.
+   *
+   * @return 전체 증빙 경로 목록으로, 증빙 폴더가 없으면 빈 목록
+   */
   private List<Path> evidenceFiles() throws IOException {
     Path evidence = storage.resolve("evidence");
     if (Files.notExists(evidence)) return List.of();
@@ -475,14 +534,32 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     }
   }
 
+  /**
+   * 사진을 구별할 수 있도록 색이 다른 PNG를 직접 촬영 사진으로 등록함.
+   *
+   * @param color 이미지 첫 픽셀의 RGB 값
+   * @return 등록한 사진 자산 ID
+   */
   private long upload(int color) throws IOException {
     return Long.parseLong(photos.upload(city, 1, lease, editor, png(color), self("A"), null).id());
   }
 
+  /**
+   * 재검수나 업로드에 사용할 직접 촬영 권리 정보를 생성함.
+   *
+   * @param creator 사진에 기록할 촬영자 이름
+   * @return 원본 보유를 이용 근거로 명시한 권리 메타데이터
+   */
   private JsonNode self(String creator) {
     return PublicationFixtures.self(json, creator);
   }
 
+  /**
+   * 권리 변경 요청이 특정 검수 버전을 조건으로 실행되도록 헤더 값을 만듦.
+   *
+   * @param asset 조건부 변경의 기준 사진
+   * @return 큰따옴표를 포함한 권리 버전 문자열
+   */
   private static String etag(Asset asset) {
     return '"' + asset.rightsVersion() + '"';
   }

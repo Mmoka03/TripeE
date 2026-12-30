@@ -53,6 +53,14 @@ class CountrySafetyStoragePostgresTest extends PostgresIntegrationTestBase {
     assertThat(safety.countryRevision("KR", first)).isEmpty();
   }
 
+  /**
+   * 일본 전국 공지의 검토 상태를 바꾸면서 동일한 출처 기록의 유지 여부를 검사할 요청을 구성함.
+   *
+   * @param sourceId 원문 발췌와 연결할 출처 문서 ID
+   * @param status 공식 여행경보의 자료 신뢰 상태
+   * @param action 출처를 새로 확인하거나 기존 기록을 유지할 검토 동작
+   * @return 일본 전역에 적용되는 1단계 공식 여행경보 본문
+   */
   private JsonNode bulletin(String sourceId, String status, String action) {
     return json.readTree("""
         {"reviewState":"CHECKED","items":[{

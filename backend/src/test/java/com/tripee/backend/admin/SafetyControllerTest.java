@@ -24,7 +24,12 @@ class SafetyControllerTest extends AdminHttpTestBase {
         .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(header().string("ETag",result.version())).andExpect(jsonPath("$.items").isEmpty());
     verify(safety).publish(CITY_ID,ACTOR,"\"previous\"",input,session);verifyNoInteractions(locks,drafts);
   }
-  /** 독립 게시에서 입력, 도시 조회, 버전 검사가 실패하면 해당 상태와 안전정보 오류 코드가 유지되는지 확인함. */
+  /**
+   * 독립 게시에서 입력, 도시 조회, 버전 검사가 실패하면 해당 상태와 안전정보 오류 코드가 유지되는지 확인함.
+   *
+   * @param status 독립 안전정보 게시 실패에 대응하는 HTTP 상태
+   * @param code 응답에 기대하는 안전정보 오류 코드
+   */
   @ParameterizedTest @CsvSource({"400,MALFORMED_REQUEST","404,CITY_NOT_FOUND","412,SAFETY_VERSION_MISMATCH","422,VALIDATION_FAILED","428,PRECONDITION_REQUIRED"})
   void safetyFailuresAreNotGeneralDraftErrors(int status,String code) throws Exception {
     when(safety.publish(eq(CITY_ID),eq(ACTOR),isNull(),any(),same(session))).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"안전정보 오류"));

@@ -76,7 +76,11 @@ class CityListControllerTest {
         .andExpect(jsonPath("$.traceId").isNotEmpty());
   }
 
-  /** 빈 값, 소문자 또는 세 글자 국가 코드는 도시 목록을 조회하기 전에 거절하는지 확인함. */
+  /**
+   * 빈 값, 소문자 또는 세 글자 국가 코드는 도시 목록을 조회하기 전에 거절하는지 확인함.
+   *
+   * @param invalidCode 대문자 두 글자 규칙을 위반한 국가 코드
+   */
   @ParameterizedTest
   @ValueSource(strings = {"", "jp", "JPN"})
   void rejectsInvalidCountryCodesBeforeQuerying(String invalidCode) throws Exception {

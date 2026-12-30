@@ -10,6 +10,7 @@ name = "tripee-tests-" + secrets.token_hex(5)
 admin_password = secrets.token_hex(24)
 app_password = secrets.token_hex(24)
 
+# 실행할 명령과 환경·입출력 옵션을 받고 완료 결과를 반환함. 종료 코드가 0이 아니면 예외로 후속 단계를 중단함.
 def run(args, **kwargs):
     return subprocess.run(args, check=True, text=True, **kwargs)
 
@@ -19,6 +20,7 @@ try:
          "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=tripee",
          "postgres:18.6-trixie"], stdout=subprocess.DEVNULL,
         env=os.environ | {"POSTGRES_PASSWORD": admin_password})
+    # 컨테이너 기동과 DB 접속 가능 시점이 달라 준비 상태를 확인하고 Flyway 연결 재시도도 허용함.
     for attempt in range(60):
         if subprocess.run(["docker", "exec", name, "pg_isready", "-U", "postgres"],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
@@ -35,6 +37,7 @@ try:
          "psql", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1", "-1"],
         input=(root / "infra/provision-backend.sql").read_text(), stdout=subprocess.DEVNULL,
         env=os.environ | {"TRIPEE_DB_PASSWORD": app_password})
+    # 테스트 요청에서 참조할 관리자와 도시를 만들고 다음 도시 ID가 기존 행과 겹치지 않도록 시퀀스를 맞춤.
     seed = """
         INSERT INTO tripee.admin_account(id,login_id,password_hash,display_name) OVERRIDING SYSTEM VALUE
           VALUES (1,'test-a','test-placeholder','A'),(2,'test-b','test-placeholder','B');
@@ -45,6 +48,7 @@ try:
     """
     run(["docker", "exec", "-i", name, "psql", "-U", "postgres", "-d", "tripee", "-v", "ON_ERROR_STOP=1"],
         input=seed, stdout=subprocess.DEVNULL)
+    # Docker가 배정한 임시 포트를 읽어 Gradle 테스트의 DB 연결 설정으로 전달함.
     inspect = json.loads(subprocess.check_output(["docker", "inspect", name], text=True))
     port = inspect[0]["NetworkSettings"]["Ports"]["5432/tcp"][0]["HostPort"]
     env = os.environ | {"POSTGRES_HOST_PORT": port, "TRIPEE_DB_PASSWORD": app_password,

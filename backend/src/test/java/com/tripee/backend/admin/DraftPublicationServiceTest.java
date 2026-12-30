@@ -34,8 +34,14 @@ class DraftPublicationServiceTest {
   final JsonNode before=fixture("draft"), publicSafety=fixture("safety");
   static final String TOKEN="test-lease";
   static final String ETAG="\"draft-101-"+VERSION+"\"";
+  /**
+   * 미리보기와 게시 요청에서 비교할 초안 버전을 고정함.
+   *
+   * @return 기대 리비전 ID와 편집 버전을 담은 요청 본문
+   */
   JsonNode expected(){return body("{\"expectedRevisionId\":\"101\",\"expectedEditVersion\":\""+VERSION+"\"}");}
 
+  /** 편집권 검사를 통과한 요청이 현재 초안을 조회하도록 세션과 저장소 동작을 준비함. */
   @SuppressWarnings("unchecked")
   @BeforeEach void prepare() {
     session.setAttribute(AdminSession.ATTRIBUTE,new AdminSession("3","테스트 관리자",NOW));
@@ -52,7 +58,12 @@ class DraftPublicationServiceTest {
     assertThat(result.value()).isEqualTo(after);assertThat(result.version()).isEqualTo("\"draft-101-9007199254740994\"");
     verify(repository).replace(CITY_ID,ACTOR,before,input);
   }
-  /** If-Match 누락, 약한 ETag, 이전 버전을 구별해 오류를 반환하고 초안 교체를 실행하지 않는지 확인함. */
+  /**
+   * If-Match 누락, 약한 ETag, 이전 버전을 구별해 오류를 반환하고 초안 교체를 실행하지 않는지 확인함.
+   *
+   * @param kind 누락, 약한 ETag 또는 이전 버전 중 요청에 적용할 조건
+   * @param code 해당 조건에서 기대하는 서비스 오류 코드
+   */
   @ParameterizedTest @CsvSource({"NULL,PRECONDITION_REQUIRED","weak,MALFORMED_REQUEST","stale,RESOURCE_VERSION_MISMATCH"})
   void invalidValidatorsStopReplaceBeforeWriting(String kind,String code) {
     String validator=kind.equals("NULL") ? null : kind.equals("weak") ? "W/"+ETAG : "\"draft-stale\"";

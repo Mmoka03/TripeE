@@ -22,7 +22,11 @@ class AuditServiceTest {
   private final JsonMapper json = new JsonMapper();
   private final AuditService service = new AuditService(repository, json);
 
-  /** 감사 이벤트나 게시 리비전 ID의 형식 또는 범위가 잘못되면 저장소 조회를 생략하는지 확인함. */
+  /**
+   * 감사 이벤트나 게시 리비전 ID의 형식 또는 범위가 잘못되면 저장소 조회를 생략하는지 확인함.
+   *
+   * @param id 조회 전에 거부해야 하는 형식 또는 범위의 식별자
+   */
   @ParameterizedTest
   @ValueSource(strings = {"0", "01", "-1", "9223372036854775808"})
   void rejectsInvalidIdsWithoutQueryingDatabase(String id) {

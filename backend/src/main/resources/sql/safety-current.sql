@@ -6,6 +6,7 @@ jsonb_build_object(
     'publishedBy', CASE WHEN a.id IS NULL THEN NULL ELSE
         jsonb_build_object('id', a.id::text, 'displayName', a.display_name)
     END,
+    -- SafetyRepository에서 전달한 버전 행 sr을 기준으로 항목을 표시 순서대로 묶으며, 항목이 없으면 빈 배열을 반환함.
     'items', COALESCE((
         SELECT jsonb_agg(
             jsonb_build_object(
@@ -25,6 +26,7 @@ jsonb_build_object(
                 'reliabilityStatus', i.reliability_status,
                 'conflictSummary', i.conflict_summary,
                 'exceptionReason', i.exception_reason,
+                -- 재검토 화면에서 근거를 대조할 수 있도록 문서 발행 정보와 항목별 검수 정보를 함께 제공함.
                 'sources', COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -48,6 +50,7 @@ jsonb_build_object(
                     )
                     FROM safety_source ss
                     JOIN source_document d ON d.id = ss.source_document_id
+                    -- 출처가 등록만 되고 검수되지 않은 경우에도 문서를 남기고 검수자는 null로 표현함.
                     LEFT JOIN admin_account reviewer ON reviewer.id = ss.checked_by
                     WHERE ss.safety_item_id = i.id
                 ), '[]'::jsonb)

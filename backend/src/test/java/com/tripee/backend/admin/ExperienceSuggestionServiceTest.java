@@ -48,7 +48,13 @@ class ExperienceSuggestionServiceTest {
     when(drafts.find(1)).thenReturn(Optional.of(json.readTree("{\"revisionId\":\"3\",\"editVersion\":\"0\"}")));
     when(sources.find(4)).thenReturn(Optional.of(new SourceRepository.Source("4", "https://example.org", "출처", null, Instant.EPOCH)));
   }
+  /** 이전 테스트의 추천 요청이 다음 테스트까지 실행되지 않도록 전용 실행기를 종료함. */
   @AfterEach void stop() { service.shutdown(); }
+  /**
+   * 입력 검증과 추천 출처 대조에 공통으로 사용할 유효한 요청을 생성함.
+   *
+   * @return 초안 ID, 편집 버전과 출처 문서 한 건의 본문을 담은 추천 요청
+   */
   private tools.jackson.databind.JsonNode input() {
     return json.readTree("{\"expectedRevisionId\":\"3\",\"expectedEditVersion\":\"0\",\"sources\":[{\"sourceDocumentId\":\"4\",\"text\":\"자료 본문\"}]}");
   }

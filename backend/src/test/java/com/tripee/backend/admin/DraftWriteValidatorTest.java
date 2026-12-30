@@ -22,6 +22,11 @@ class DraftWriteValidatorTest {
   private final JsonMapper json = new JsonMapper();
   private final DraftWriteValidator validator = new DraftWriteValidator();
 
+  /**
+   * 검증하려는 항목만 바꿀 수 있도록 필수 키와 빈 배열을 갖춘 초안을 생성함.
+   *
+   * @return 테스트마다 새로 만든 수정 가능한 초안
+   */
   private ObjectNode draft() {
     return (ObjectNode) json.readTree("""
         {"nameKo":null,"nameEn":null,"coordinates":null,"tagline":null,
@@ -61,7 +66,12 @@ class DraftWriteValidatorTest {
         e -> assertThat(e.violations().getFirst().path()).isEqualTo("/safety/reviewState"));
   }
 
-  /** 초안 검증 오류가 422 상태와 지정한 필드 경로, 비어 있지 않은 메시지 한 건을 포함하는지 확인함. */
+  /**
+   * 초안 검증 오류가 422 상태와 지정한 필드 경로, 비어 있지 않은 메시지 한 건을 포함하는지 확인함.
+   *
+   * @param input 검증에 실패할 필드가 있는 초안
+   * @param path 위반 항목에 표시되어야 하는 JSON Pointer
+   */
   private void assertPath(ObjectNode input, String path) {
     assertThatThrownBy(() -> validator.validate(input)).isInstanceOfSatisfying(ApiException.class, e -> {
       assertThat(e.status().value()).isEqualTo(422);
@@ -71,7 +81,11 @@ class DraftWriteValidatorTest {
     });
   }
 
-  /** 세 가지 검토 상태에서 안전정보 단독 입력과 초안 내 입력이 모두 허용되고 정의되지 않은 필드는 거부되는지 확인함. */
+  /**
+   * 세 가지 검토 상태에서 안전정보 단독 입력과 초안 내 입력이 모두 허용되고 정의되지 않은 필드는 거부되는지 확인함.
+   *
+   * @param state 독립 게시와 일반 초안에서 같은 입력 규칙을 적용할 안전정보 검토 상태
+   */
   @ParameterizedTest
   @ValueSource(strings = {"UNVERIFIED", "PARTIAL", "CHECKED"})
   void validatesStandaloneSafetyWithoutSyntheticDraftFields(String state) {
@@ -117,7 +131,12 @@ class DraftWriteValidatorTest {
     assertThatThrownBy(() -> validator.validate(combined)).isInstanceOf(ApiException.class);
   }
 
-  /** 위도와 경도의 양쪽 경계값과 원점이 유효한 좌표로 인정되는지 확인함. */
+  /**
+   * 위도와 경도의 양쪽 경계값과 원점이 유효한 좌표로 인정되는지 확인함.
+   *
+   * @param latitude 허용 범위의 경계에 있는 위도
+   * @param longitude 허용 범위의 경계에 있는 경도
+   */
   @ParameterizedTest
   @CsvSource({"-90,-180", "90,180", "0,0"})
   void acceptsCoordinateBoundaries(double latitude, double longitude) {
@@ -126,7 +145,12 @@ class DraftWriteValidatorTest {
     assertThatCode(() -> validator.validate(input)).doesNotThrowAnyException();
   }
 
-  /** 위도나 경도가 허용 범위를 0.000001도라도 벗어나면 입력을 거부하는지 확인함. */
+  /**
+   * 위도나 경도가 허용 범위를 0.000001도라도 벗어나면 입력을 거부하는지 확인함.
+   *
+   * @param latitude 좌표 범위 검증에 사용할 위도
+   * @param longitude 좌표 범위 검증에 사용할 경도
+   */
   @ParameterizedTest
   @CsvSource({"-90.000001,0", "90.000001,0", "0,-180.000001", "0,180.000001"})
   void rejectsCoordinatesOutsideBoundaries(double latitude, double longitude) {
@@ -176,7 +200,11 @@ class DraftWriteValidatorTest {
     assertThatThrownBy(() -> validator.validate(input)).isInstanceOf(ApiException.class);
   }
 
-  /** 태그 ID에 공백, 음수, 앞자리 0, 소수나 범위를 벗어난 정수를 입력하면 거부하는지 확인함. */
+  /**
+   * 태그 ID에 공백, 음수, 앞자리 0, 소수나 범위를 벗어난 정수를 입력하면 거부하는지 확인함.
+   *
+   * @param id 형식이나 값의 범위가 잘못된 태그 ID
+   */
   @ParameterizedTest
   @ValueSource(strings = {"", " ", "-1", "01", "1.0", "9223372036854775808"})
   void rejectsMalformedTagIds(String id) {
@@ -220,7 +248,14 @@ class DraftWriteValidatorTest {
     assertThatThrownBy(() -> validator.validate(input)).isInstanceOf(ApiException.class);
   }
 
-  /** 공식 여행경보와 현지 주의사항의 유형에 맞는 평가 및 경보 단계 조합만 허용하는지 확인함. */
+  /**
+   * 공식 여행경보와 현지 주의사항의 유형에 맞는 평가 및 경보 단계 조합만 허용하는지 확인함.
+   *
+   * @param kind 공식 여행경보 또는 현지 주의사항 유형
+   * @param assessment 유형별 발령 여부나 주의 평가
+   * @param level 공식 경보 단계로, {@code NONE}이면 null을 유지함
+   * @param valid 해당 조합이 검증을 통과해야 하는지 여부
+   */
   @ParameterizedTest
   @CsvSource({"OFFICIAL_ADVISORY,ISSUED,LEVEL_1,true", "OFFICIAL_ADVISORY,NOT_ISSUED,NONE,true",
       "LOCAL_CAUTION,CAUTION,NONE,true", "OFFICIAL_ADVISORY,ISSUED,NONE,false",
@@ -335,7 +370,11 @@ class DraftWriteValidatorTest {
     assertThatThrownBy(() -> validator.validate(input)).isInstanceOf(ApiException.class);
   }
 
-  /** 필수 배열인 태그, 사진, 콘텐츠 중 하나를 null로 입력하면 검증 오류를 반환하는지 확인함. */
+  /**
+   * 필수 배열인 태그, 사진, 콘텐츠 중 하나를 null로 입력하면 검증 오류를 반환하는지 확인함.
+   *
+   * @param field 배열 대신 null을 넣어 검증할 필수 필드명
+   */
   @ParameterizedTest
   @ValueSource(strings = {"tagIds", "photos", "contentItems"})
   void rejectsNullRequiredCollections(String field) {
@@ -345,7 +384,11 @@ class DraftWriteValidatorTest {
         error -> org.assertj.core.api.Assertions.assertThat(error.code()).isEqualTo("VALIDATION_FAILED"));
   }
 
-  /** 한영 도시명과 소개 문구에 null은 허용하고 공백 문자열과 숫자는 거부하는지 확인함. */
+  /**
+   * 한영 도시명과 소개 문구에 null은 허용하고 공백 문자열과 숫자는 거부하는지 확인함.
+   *
+   * @param field null, 공백, 숫자를 차례로 대입할 선택 문구의 필드명
+   */
   @ParameterizedTest
   @ValueSource(strings = {"nameKo", "nameEn", "tagline"})
   void acceptsNullOptionalTextButRejectsBlankAndNonString(String field) {

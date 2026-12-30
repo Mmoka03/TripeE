@@ -79,7 +79,11 @@ class SafetyPublicationServiceTest {
         .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("CITY_NOT_FOUND"));
     verifyNoInteractions(drafts);
   }
-  /** 검토 상태에 맞게 지역 주의사항과 공식 권고를 구성하면 게시 결과와 변경 전후의 감사 기록이 일치하는지 확인함. */
+  /**
+   * 검토 상태에 맞게 지역 주의사항과 공식 권고를 구성하면 게시 결과와 변경 전후의 감사 기록이 일치하는지 확인함.
+   *
+   * @param state 지역 주의사항만 있는 부분 검토 상태 또는 공식 경보까지 포함한 검토 완료 상태
+   */
   @ParameterizedTest @ValueSource(strings={"PARTIAL","CHECKED"})
   void verifiedMultipleSafetyItemsCanPublish(String state) {
     JsonNode first = body("""

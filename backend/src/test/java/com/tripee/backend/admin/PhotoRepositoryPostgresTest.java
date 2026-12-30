@@ -111,7 +111,11 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
         .query(Integer.class).single()).isEqualTo(1);
   }
 
-  /** 앞선 100건의 실패가 다음 파일을 막지 않도록 재시도를 늦추고 8회 실패 시 자동 재시도를 멈추는지 확인함. */
+  /**
+   * 앞선 100건의 실패가 다음 파일을 막지 않도록 재시도를 늦추고 8회 실패 시 자동 재시도를 멈추는지 확인함.
+   *
+   * @param root 정리 작업이 삭제를 시도할 파일을 준비하는 임시 저장소
+   */
   @Test
   void hundredFailuresDoNotBlockLaterFileAndRetriesAreDeferred(
       @TempDir Path root) throws Exception {
@@ -147,7 +151,11 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
         """).query(Boolean.class).single()).isTrue();
   }
 
-  /** 저장소를 벗어나는 키는 점검용으로 보존하되 다음 정리 대상에서는 제외하는지 확인함. */
+  /**
+   * 저장소를 벗어나는 키는 점검용으로 보존하되 다음 정리 대상에서는 제외하는지 확인함.
+   *
+   * @param root 안전한 삭제 범위와 경로 이탈을 판별할 임시 테스트 경로
+   */
   @Test
   void unsafeKeysAreKeptForInspectionOutsideOfPendingBatch(
       @TempDir Path root) {

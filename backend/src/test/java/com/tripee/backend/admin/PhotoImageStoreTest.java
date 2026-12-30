@@ -57,7 +57,13 @@ class PhotoImageStoreTest {
     checkJpeg(asset.largeKey(), 19, 35);
   }
 
-  /** 파일 헤더와 EXIF 식별자를 검사하고 JPEG를 다시 읽어 변환된 너비와 높이를 비교함. */
+  /**
+   * 파일 헤더와 EXIF 식별자를 검사하고 JPEG를 다시 읽어 변환된 너비와 높이를 비교함.
+   *
+   * @param key 임시 저장소 안의 가공 이미지 키
+   * @param width 방향 보정 후 기대하는 너비(픽셀)
+   * @param height 방향 보정 후 기대하는 높이(픽셀)
+   */
   private void checkJpeg(String key, int width, int height) throws IOException {
     Path file = root.resolve(key);
     assertThat(HexFormat.of().formatHex(Files.readAllBytes(file))).startsWith("ffd8").doesNotContain("457869660000");

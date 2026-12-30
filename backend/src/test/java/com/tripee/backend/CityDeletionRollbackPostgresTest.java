@@ -28,7 +28,12 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 도시 삭제의 각 단계에서 실패를 유도해 데이터, 감사 이력, 파일 정리 요청이 함께 롤백되는지 검증함. */
+/**
+ * 도시 삭제 실패 후 잘못된 삭제 이력이 남거나 사용 중인 사진이 삭제되는 상황을 방지하기 위한 테스트임.
+ * 삭제 단계별로 실패를 유도해 도시 데이터, 감사 이력과 파일 정리 요청이 함께 롤백되는지 검증함.
+ *
+ * @see "docs/backend/api-v1.md §10 동시성·재시도·일관성"
+ */
 @Tag("postgres")
 @Tag("integration")
 @ActiveProfiles("postgres")
@@ -46,12 +51,15 @@ class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
   @Autowired JdbcClient jdbc;
   @Autowired ObjectMapper json;
 
+  /** 삭제 트랜잭션 안에서 실패를 주입할 단계와 실제 커밋 단계의 실패를 구분함. */
   enum Failure { AUDIT_INSERT, CLEANUP_INSERT, CITY_DELETE, COMMIT }
 
   /**
    * 감사 기록, 정리 요청 등록, 도시 삭제, 커밋 시점에 각각 실패를 재현함.
    * 커밋 시점의 제약조건 위반까지 확인하려고 서비스가 직접 트랜잭션을 종료하도록 함.
    * 같은 편집권과 ETag로 재시도하면 삭제 이력과 정리 요청이 한 번씩만 남고 증빙은 보존되어야 함.
+   *
+   * @param failure 감사 이력 추가, 파일 정리 등록, 도시 삭제 또는 커밋 중 실패를 재현할 지점
    */
   @ParameterizedTest
   @EnumSource(Failure.class)
@@ -114,7 +122,14 @@ class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
     assertDeletionSnapshot(deleted.get("beforeData"), before.value(), photo, key);
   }
 
-  /** 삭제 이력에 게시본과 초안의 본문·사진 연결이 모두 남고 비공개 정보는 제외되는지 확인함. */
+  /**
+   * 삭제 이력에 게시본과 초안의 본문·사진 연결이 모두 남고 비공개 정보는 제외되는지 확인함.
+   *
+   * @param snapshot 삭제 이벤트의 변경 전 데이터
+   * @param city 삭제 직전의 게시본과 초안 ID가 담긴 도시
+   * @param photo 두 버전이 공유하는 사진 ID
+   * @param key 이력에 노출되지 않아야 할 파일 이름
+   */
   private void assertDeletionSnapshot(JsonNode snapshot, City city, long photo, String key) {
     assertThat(snapshot.at("/city/id").asLong()).isEqualTo(Long.parseLong(city.id()));
     long publishedId = Long.parseLong(city.publishedRevisionId());
@@ -142,7 +157,13 @@ class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
     assertThat(snapshot.toString()).doesNotContain(key, "원본 보유", "a".repeat(64));
   }
 
-  /** 한 사진을 공개본과 새 초안에서 함께 사용하도록 구성해 어느 한쪽의 연결만 누락돼도 감지할 수 있게 함. */
+  /**
+   * 한 사진을 공개본과 새 초안에서 함께 사용하도록 구성해 어느 한쪽의 연결만 누락돼도 감지할 수 있게 함.
+   *
+   * @param ids 생성한 도시와 최초 초안의 ID
+   * @param key 이미지와 증빙의 공통 파일 이름
+   * @return 게시본과 복사한 초안이 함께 참조하는 사진 ID
+   */
   private long publishAndCopyDraft(AdminCityRepository.CreatedCityIds ids, String key) {
     long city = ids.cityId();
     return transactions.execute(status -> {
@@ -168,11 +189,22 @@ class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
     });
   }
 
-  /** 삭제 대상 이미지 세 종류와 보존할 증빙 키까지 포함해 잘못 등록된 정리 요청도 찾을 수 있게 함. */
+  /**
+   * 삭제 대상 이미지 세 종류와 보존할 증빙 키까지 포함해 잘못 등록된 정리 요청도 찾을 수 있게 함.
+   *
+   * @param key 검사할 사진의 파일 이름
+   * @return 패널용·확대용·원본·증빙의 저장 키 네 개
+   */
   private static List<String> fileKeys(String key) {
     return List.of("display/" + key, "large/" + key, "originals/" + key, "evidence/" + key);
   }
 
+  /**
+   * 참조 여부와 관계없이 테스트 사진의 정리 요청을 대기열에서 직접 찾음.
+   *
+   * @param key 이번 삭제에 사용한 파일 이름
+   * @return 실제로 등록된 저장 키 목록으로, 롤백 후에는 비어 있어야 함
+   */
   private List<String> queuedKeys(String key) {
     return jdbc.sql("select storage_key from photo_cleanup_job where storage_key in (:keys)")
         .param("keys", fileKeys(key))

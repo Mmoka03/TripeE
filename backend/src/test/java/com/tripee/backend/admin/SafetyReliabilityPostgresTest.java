@@ -38,7 +38,12 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
   @Autowired SafetyService safety;
   @Autowired ObjectMapper json;
 
-  /** 같은 출처와 근거를 두고 검토 상태만 변경할 수 있도록 일부 구역의 통제 안내를 구성함. */
+  /**
+   * 같은 출처와 근거를 두고 검토 상태만 변경할 수 있도록 일부 구역의 통제 안내를 구성함.
+   *
+   * @param id 원문 발췌와 확인 메모를 연결할 출처 문서 ID
+   * @return 도시 일부에 적용되는 입구 통제 주의사항 본문
+   */
   private ObjectNode input(String id) {
     return (ObjectNode) json.readTree("""
         {"reviewState":"PARTIAL","items":[{"kind":"LOCAL_CAUTION","assessment":"CAUTION",
@@ -49,6 +54,11 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
         """.formatted(id));
   }
 
+  /**
+   * 검수자가 누구인지 확인할 수 있도록 관리자 정보가 담긴 세션을 준비함.
+   *
+   * @return 관리자 A의 현재 활동 시각이 설정된 모의 세션
+   */
   private static MockHttpSession session() {
     var session = new MockHttpSession();
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));

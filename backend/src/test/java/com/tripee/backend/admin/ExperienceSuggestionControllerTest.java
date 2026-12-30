@@ -23,7 +23,12 @@ class ExperienceSuggestionControllerTest extends AdminHttpTestBase {
         .andExpect(jsonPath("$.experiences[0].sourceDocumentIds[0]").value("7")).andExpect(jsonPath("$.warnings[0]").value("수동 검토 필요"));
     verify(suggestions).suggest(CITY_ID,ACTOR,TOKEN,session,input);verifyNoInteractions(drafts);
   }
-  /** 초안 버전 충돌, 입력 검증 실패와 AI 제공자 오류를 각각 409, 422, 502로 구별하는지 확인함. */
+  /**
+   * 초안 버전 충돌, 입력 검증 실패와 AI 제공자 오류를 각각 409, 422, 502로 구별하는지 확인함.
+   *
+   * @param status 입력 오류나 추천 제공자 실패에 대응하는 HTTP 상태
+   * @param code 추천 요청의 문제 상세 응답에 기대하는 오류 코드
+   */
   @ParameterizedTest @CsvSource({"409,DRAFT_VERSION_MISMATCH","422,VALIDATION_FAILED","502,AI_UPSTREAM_ERROR"})
   void providerAndInputFailuresRemainProblemResponses(int status,String code) throws Exception {
     when(suggestions.suggest(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any())).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"경험 후보 생성 실패"));

@@ -32,7 +32,11 @@ class CityDetailControllerTest {
   @Autowired MockMvc mvc;
   @MockitoBean CityDetailService cities;
 
-  /** 도시 ID가 양의 정수 표기나 허용 범위를 벗어나면 조회 서비스 호출 전에 400을 반환하는지 확인함. */
+  /**
+   * 도시 ID가 양의 정수 표기나 허용 범위를 벗어나면 조회 서비스 호출 전에 400을 반환하는지 확인함.
+   *
+   * @param id 상세 조회 경로에 포함할 잘못된 도시 ID
+   */
   @ParameterizedTest
   @ValueSource(strings = {"0", "01", "-1", "+1", "1.0", "a", "9223372036854775808"})
   void rejectsMalformedIdsBeforeQuerying(String id) throws Exception {

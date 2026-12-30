@@ -79,7 +79,11 @@ class CitySearchControllerTest {
         .andExpect(jsonPath("$.items[9].city.id").value("10"));
   }
 
-  /** 검색 건수가 1~50 범위를 벗어나거나 정수 형식이 아니면 데이터 조회 전에 거절하는지 확인함. */
+  /**
+   * 검색 건수가 1~50 범위를 벗어나거나 정수 형식이 아니면 데이터 조회 전에 거절하는지 확인함.
+   *
+   * @param limit 허용 범위나 숫자 형식에 맞지 않는 결과 수 제한값
+   */
   @ParameterizedTest
   @ValueSource(strings = {"0", "51", "1.5", "", "xyz"})
   void rejectsInvalidLimitsBeforeReadingData(String limit) throws Exception {
@@ -100,6 +104,13 @@ class CitySearchControllerTest {
     verifyNoInteractions(cities);
   }
 
+  /**
+   * 검색 결과의 이름 일치 순위와 ID 순서를 검사하기 위해 한국어 이름과 좌표를 고정함.
+   *
+   * @param id 동일 순위의 결과를 구분할 도시 ID
+   * @param nameEn 검색어와 비교할 영어 이름
+   * @return 고정된 국가에 속한 준비 중 도시 요약
+   */
   private static CitySummary city(String id, String nameEn) {
     return new CitySummary(id, COUNTRY, "교토", nameEn,
         new CitySummary.Coordinates(BigDecimal.valueOf(35), BigDecimal.valueOf(135)),

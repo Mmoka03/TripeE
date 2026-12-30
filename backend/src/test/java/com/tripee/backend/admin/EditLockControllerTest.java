@@ -38,12 +38,21 @@ class EditLockControllerTest extends AdminHttpTestBase {
     mvc.perform(lease(post(PATH+"/heartbeats"))).andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json")).andExpect(jsonPath("$.serverTime").value(NOW.toString()));verify(locks).heartbeat(CITY_ID,ACTOR,TOKEN,session);
     mvc.perform(lease(delete(PATH))).andExpect(status().isNoContent()).andExpect(content().string(""));verify(locks).release(CITY_ID,ACTOR,TOKEN,session);
   }
-  /** 편집기 인스턴스 ID가 없거나 UUID 형식이 아니면 잠금 획득 요청을 서비스 호출 전에 거부하는지 확인함. */
+  /**
+   * 편집기 인스턴스 ID가 없거나 UUID 형식이 아니면 잠금 획득 요청을 서비스 호출 전에 거부하는지 확인함.
+   *
+   * @param body 편집 창 ID가 누락됐거나 올바른 UUID가 아닌 요청 본문
+   */
   @ParameterizedTest @ValueSource(strings={"{}","{\"editorInstanceId\":null}","{\"editorInstanceId\":\"bad\"}"})
   void rejectsInvalidEditorBeforeService(String body) throws Exception {
     mvc.perform(auth(post(PATH)).contentType("application/json").content(body)).andExpect(problem(400,"MALFORMED_REQUEST",PATH));verifyNoInteractions(locks);
   }
-  /** 갱신 중 잠금 충돌과 세션 만료가 발생하면 원인별 HTTP 상태와 오류 코드가 전달되는지 확인함. */
+  /**
+   * 갱신 중 잠금 충돌과 세션 만료가 발생하면 원인별 HTTP 상태와 오류 코드가 전달되는지 확인함.
+   *
+   * @param status 잠금 갱신 실패 시 기대하는 HTTP 상태
+   * @param code 편집권 충돌과 세션 만료를 구별할 오류 코드
+   */
   @ParameterizedTest @CsvSource({"409,EDIT_LOCK_HELD","409,EDIT_LOCK_NOT_OWNED","409,EDIT_LOCK_EXPIRED","401,SESSION_EXPIRED"})
   void leaseErrorsReachClient(int status,String code) throws Exception {
     when(locks.heartbeat(CITY_ID,ACTOR,TOKEN,session)).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"편집권 오류"));

@@ -50,6 +50,7 @@ class JpaJdbcTransactionPostgresTest extends com.tripee.backend.PostgresIntegrat
           null, null, null, null, false).id());
       assertThat(jdbc.sql("select count(*) from photo_asset where id=:id")
           .param("id", photo).query(Integer.class).single()).isEqualTo(1);
+      // 롤백 전에 감사 이력이 실제로 생성됐는지 확인하고 같은 ID로 롤백 결과를 조회함.
       long event = Long.parseLong(audit.list(city, null, 1).getFirst().get("id").asString());
       status.setRollbackOnly();
       return new long[]{city, photo, event};

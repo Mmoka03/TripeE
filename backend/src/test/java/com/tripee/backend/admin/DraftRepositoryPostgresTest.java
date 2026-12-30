@@ -67,6 +67,14 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(jdbc.sql(query).param("id", original).query(String.class).single()).isEqualTo("MARKET");
   }
 
+  /**
+   * 출처 확인 동작과 제목을 바꿔 이전 근거를 유지할 수 있는지 검사할 안전정보를 구성함.
+   *
+   * @param sourceId 근거로 연결할 출처 ID
+   * @param action 출처 확인 또는 기존 검토 유지 동작
+   * @param title 검토 기록과 대조할 안전 공지 제목
+   * @return 공식 경보 미발령 항목이 포함된 안전정보 본문
+   */
   private ObjectNode safetyInput(String sourceId, String action, String title) {
     return (ObjectNode) json.readTree("""
         {"reviewState":"CHECKED","items":[{"kind":"OFFICIAL_ADVISORY","assessment":"NOT_ISSUED",
@@ -77,6 +85,12 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
         """.formatted(title, sourceId, action));
   }
 
+  /**
+   * 확인 시각이 복사되거나 재설정됐는지 비교할 값을 읽음.
+   *
+   * @param data 안전 항목과 출처가 있는 조회 결과
+   * @return 첫 항목의 첫 출처를 확인한 시각 문자열
+   */
   private String checkedAt(tools.jackson.databind.JsonNode data) {
     return data.at("/items/0/sources/0/checkedAt").asString();
   }
@@ -100,6 +114,14 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(saved.get("editVersion").asString()).isEqualTo("1");
     assertThat(reviewed.get("editVersion").asString()).isEqualTo("2");
 
+    /**
+     * 초안 변경 이력에서 작업자와 같은 리비전의 변경 전후 내용을 한 건으로 비교함.
+     *
+     * @param actor 초안 변경을 실행한 관리자 ID
+     * @param revision 변경한 초안 리비전 ID
+     * @param before 수정 직전의 저장 내용
+     * @param after 수정 직후의 저장 내용
+     */
     record Update(long actor, long revision, JsonNode before, JsonNode after) {}
     List<Update> events = jdbc.sql("""
         SELECT actor_id, revision_ref_id, before_data, after_data

@@ -19,6 +19,12 @@ public class PhotoCleanupService {
   private final PhotoCleanupRepository jobs;
   private final Path storage;
 
+  /**
+   * DB에서 예약한 파일 삭제를 지정된 저장소 안에서만 처리하도록 구성함.
+   *
+   * @param jobs 실행할 파일 키와 실패 이력을 관리하는 대기열 저장소
+   * @param directory 사진 저장소의 기준 디렉터리 경로
+   */
   public PhotoCleanupService(PhotoCleanupRepository jobs,
       @Value("${tripee.photos.directory:./data/photos}") String directory) {
     this.jobs = jobs;
@@ -36,6 +42,7 @@ public class PhotoCleanupService {
           jobs.failed(key, false);
           continue;
         }
+        // 상위 디렉터리가 심볼릭 링크일 수 있으므로 실제 경로도 저장소 안인지 확인함.
         Path parent = candidate.getParent();
         if (Files.exists(parent) && (!parent.toRealPath().startsWith(storage.toRealPath()))) {
           log.warn("Photo cleanup skipped a path outside the storage directory");

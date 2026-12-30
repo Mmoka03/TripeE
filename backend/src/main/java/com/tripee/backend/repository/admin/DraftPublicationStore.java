@@ -14,15 +14,34 @@ class DraftPublicationStore {
   private final ObjectMapper json;
   private final SafetyRepository safety;
 
+  /**
+   * 일반 게시를 확정한 뒤 안전정보를 다시 조회해 게시 시점의 이력을 남기도록 구성함.
+   *
+   * @param jdbc 호출자의 트랜잭션에 참여하는 JDBC 클라이언트
+   * @param json 조회한 JSON을 읽거나 감사 기록을 직렬화할 매퍼
+   * @param safety 게시 당시의 안전정보와 게시자를 조회할 저장소
+   */
   DraftPublicationStore(JdbcClient jdbc, ObjectMapper json, SafetyRepository safety) {
     this.safety = safety;
     this.jdbc = jdbc;
     this.json = json;
   }
 
-  /** 안전 초안, 현재 안전 게시본, 미검증 신규 버전 순으로 적용할 안전정보를 정하고 게시 이력 한 건을 기록한 뒤 편집권을 해제함. */
+  /**
+   * 검토한 안전 초안이 있으면 함께 게시하고, 없으면 현재 안전 게시본을 유지함. 둘 다 없으면 미검증 버전을 생성함.
+   * 나중에 독립 게시로 안전정보가 달라져도 게시 당시 내용을 조회할 수 있도록 확정된 버전을 이력에 남긴 뒤 편집권을 해제함.
+   *
+   * @param cityId 대상 도시 ID
+   * @param actorId 작업을 수행한 관리자 ID
+   * @param draft 게시 검증을 마친 일반 초안과 연결된 안전 초안
+   * @param effectiveSafety 일반 게시 시 적용할 안전정보. 안전 초안이 없으면 현재 안전 게시본을 사용함
+   * @return 새 일반 게시본의 리비전 ID
+   * @throws IllegalStateException 게시 결과를 감사 이력 한 건으로 기록하지 못한 경우
+   * @see "docs/backend/api-v1.md §5 관리자 API 목록"
+   */
   long publish(long cityId, long actorId, JsonNode draft, JsonNode effectiveSafety) {
     long revision = Long.parseLong(draft.get("revisionId").asString());
+    // 일반 본문만 수정한 경우에는 초안 작성 중 독립 게시된 최신 안전정보를 그대로 연결함.
     Long safetyId;
     if (!draft.get("safetyDraft").isNull()) {
       safetyId = Long.parseLong(draft.get("safetyDraft").get("revisionId").asString());
@@ -63,6 +82,7 @@ class DraftPublicationStore {
         """).param("actor", actorId).param("city", cityId).param("revision", revision)
         .param("safety", safetyId).param("draft", json.writeValueAsString(draft))
         .param("safetyView", json.writeValueAsString(publishedSafety)).update();
+    // 도시와 안전정보의 게시 버전이 이력과 정확히 대응하지 않으면 편집권 해제 전에 전체 게시를 롤백함.
     if (recorded != 1) throw new IllegalStateException("게시 이력을 기록하지 못했습니다.");
     jdbc.sql("DELETE FROM city_edit_lock WHERE city_id=:city").param("city", cityId).update();
     return revision;

@@ -35,7 +35,11 @@ class AuditControllerTest extends AdminHttpTestBase {
     when(audit.list(null,"bad",20)).thenThrow(new ApiException(HttpStatus.BAD_REQUEST,"INVALID_QUERY","이력 조건 오류"));
     mvc.perform(auth(get(PATH).param("cursor","bad"))).andExpect(problem(400,"INVALID_QUERY",PATH));
   }
-  /** 감사 이벤트와 과거 게시본을 찾을 수 없을 때 해당 요청 경로를 포함한 404 오류를 받는지 확인함. */
+  /**
+   * 감사 이벤트와 과거 게시본을 찾을 수 없을 때 해당 요청 경로를 포함한 404 오류를 받는지 확인함.
+   *
+   * @param historical 참이면 과거 게시본, 거짓이면 감사 이벤트의 조회 실패를 검증함
+   */
   @ParameterizedTest @ValueSource(booleans={false,true})
   void missingHistoryIs404(boolean historical) throws Exception {
     ApiException error = new ApiException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","이력 없음");

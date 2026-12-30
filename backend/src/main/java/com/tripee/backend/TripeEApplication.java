@@ -12,8 +12,13 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableScheduling
 @Import(AdminSecurity.class)
 public class TripeEApplication {
-  /** 실행 인자를 Spring Boot에 전달해 애플리케이션을 시작함. */
+  /**
+   * 실행 인자를 Spring Boot에 전달해 애플리케이션을 시작함.
+   *
+   * @param args 활성 프로필과 실행 시 설정을 덮어쓸 수 있는 명령행 인자
+   */
   public static void main(String[] args) {
+    // 활성 프로필에 따라 외부 DB 없이 시작하거나 PostgreSQL 전용 API와 예약 작업을 함께 구성함.
     SpringApplication.run(TripeEApplication.class, args);
   }
 }

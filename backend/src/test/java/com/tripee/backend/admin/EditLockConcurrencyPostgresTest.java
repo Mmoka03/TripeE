@@ -52,6 +52,12 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
   @Autowired AuditRepository audit;
   @Autowired ObjectMapper json;
 
+  /**
+   * 서버 시각이 달라져도 편집권의 만료 및 갱신 기준이 일관적인지 검사할 서비스를 구성함.
+   *
+   * @param time 테스트에서 현재 시각으로 사용할 기준값
+   * @return 실제 잠금 저장소와 고정된 UTC 시계를 사용하는 편집권 서비스
+   */
   private EditLockService at(Instant time) {
     return new EditLockService(rows, transactions, Clock.fixed(time, ZoneOffset.UTC));
   }
@@ -212,7 +218,15 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     }
   }
 
-  /** 별도 세션에서 시작 신호를 기다린 뒤 잠금 획득을 시도하고 다른 사용자가 선점한 경우에만 실패로 집계함. */
+  /**
+   * 별도 세션에서 시작 신호를 기다린 뒤 잠금 획득을 시도하고 다른 사용자가 선점한 경우에만 실패로 집계함.
+   *
+   * @param cityId 두 관리자가 동시에 편집권을 요청할 도시 ID
+   * @param actor 이번 요청의 관리자 ID
+   * @param ready 세션 준비 완료를 호출자에게 알리는 래치
+   * @param start 두 요청을 동시에 시작시키는 래치
+   * @return 편집권을 획득하면 참, 다른 창이 이미 보유 중이면 거짓을 반환하는 작업
+   */
   private Callable<Boolean> attempt(long cityId, long actor, CountDownLatch ready, CountDownLatch start) {
     return () -> {
       var session = new MockHttpSession();

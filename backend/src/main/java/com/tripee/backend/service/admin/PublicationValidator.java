@@ -14,11 +14,19 @@ import tools.jackson.databind.JsonNode;
 /** 초안 저장보다 엄격한 공개 요건을 적용하고 게시를 가로막는 모든 위반 항목을 수집함. */
 @Component
 public class PublicationValidator {
+  /** 공식 여행경보 외의 자료에서 별도 예외 사유 없이 근거로 인정하는 발행 기관 유형임. */
   private static final Set<String> INSTITUTIONS = Set.of("GOVERNMENT", "OPERATOR", "TOURISM");
+  /** 재확인 중인 항목이 이전 공개본과 동일한지 대조할 필드임. 표시 순서와 신뢰 상태 자체는 비교에서 제외함. */
   private static final List<String> REVIEWED_FIELDS = List.of("kind", "assessment", "officialLevel", "scopeType",
       "originalScopeText", "cityCoverage", "cityScopeNote", "title", "body", "effectiveFrom",
       "effectiveUntil", "conflictSummary", "exceptionReason", "sources");
-  /** 필수 정보, 사진 권리, 선정한 콘텐츠와 출처를 검사하고 게시에 적용될 안전정보를 검증함. */
+  /**
+   * 필수 정보, 사진 권리, 선정한 콘텐츠와 출처를 검사하고 게시에 적용될 안전정보를 검증함.
+   *
+   * @param draft 저장된 도시 초안과 사진 권리·출처 검토 상태
+   * @param publishedSafety 비교 기준이 되는 현재 공개 안전정보
+   * @return 필수 정보와 게시 근거의 위반 목록, 게시 기준을 모두 충족하면 빈 목록
+   */
   public List<Violation> validate(JsonNode draft, JsonNode publishedSafety) {
     List<Violation> errors = new ArrayList<>();
     for (String field : List.of("nameKo", "nameEn", "coordinates", "tagline")) {
@@ -55,17 +63,36 @@ public class PublicationValidator {
     return errors;
   }
 
-  /** 이전 공개본 없이 안전정보를 검증하고 초안 내부 경로로 위반 사유를 반환함. */
+  /**
+   * 이전 공개본 없이 안전정보를 검증하고 초안 내부 경로로 위반 사유를 반환함.
+   *
+   * @param safety 검토 상태와 안전 항목, 각 항목의 출처 정보
+   * @return 초안 내부 경로로 표시한 위반 목록, 조건을 모두 충족하면 빈 목록
+   */
   public List<Violation> validateSafety(JsonNode safety) {
     return validateSafety(safety, null, "/safetyDraft", true);
   }
 
-  /** 독립 게시용 안전정보를 이전 공개본과 비교하고 요청 본문 기준의 경로로 오류를 반환함. */
+  /**
+   * 독립 게시용 안전정보를 이전 공개본과 비교하고 요청 본문 기준의 경로로 오류를 반환함.
+   *
+   * @param safety 독립 게시할 안전정보와 출처의 검토 결과
+   * @param publishedSafety 비교 기준이 되는 현재 공개 안전정보
+   * @return 안전정보 본문 기준 경로의 위반 목록, 조건을 모두 충족하면 빈 목록
+   */
   public List<Violation> validateSafety(JsonNode safety, JsonNode publishedSafety) {
     return validateSafety(safety, publishedSafety, "", true);
   }
 
-  /** 검토 상태와 필수 항목을 검사하고 근거 재검증이 필요한 경우 재확인 중인 자료를 별도로 대조함. */
+  /**
+   * 검토 상태와 필수 항목을 검사하고 근거 재검증이 필요한 경우 재확인 중인 자료를 별도로 대조함.
+   *
+   * @param safety 실제 게시 검증에 사용할 안전정보
+   * @param publishedSafety 재확인 항목 대조에 사용할 이전 안전정보, 없으면 {@code null}
+   * @param prefix 위반 항목 경로 앞에 붙일 요청 내 위치
+   * @param reviewEvidence 현재 분류로 출처의 신뢰 상태까지 재검사할지 여부
+   * @return 검토 상태와 출처·적용 범위에 대한 위반 목록
+   */
   private List<Violation> validateSafety(JsonNode safety, JsonNode publishedSafety, String prefix, boolean reviewEvidence) {
     List<Violation> errors = new ArrayList<>();
     String state = safety.get("reviewState").asString();
@@ -100,7 +127,12 @@ public class PublicationValidator {
     return errors;
   }
 
-  /** 확인 시각과 근거 메모가 모두 있는 출처가 하나 이상인지 검사함. */
+  /**
+   * 확인 시각과 근거 메모가 모두 있는 출처가 하나 이상인지 검사함.
+   *
+   * @param item 게시할 일반 콘텐츠 또는 안전 항목
+   * @return 확인 시각과 근거가 모두 있는 출처를 한 건이라도 찾으면 {@code true}
+   */
   private static boolean hasVerifiedSource(JsonNode item) {
     for (JsonNode source : item.get("sources")) {
       if (!source.get("checkedAt").isNull() && !source.get("evidenceNote").isNull()) return true;
@@ -108,7 +140,13 @@ public class PublicationValidator {
     return false;
   }
 
-  /** 재확인 중인 항목의 문안과 출처가 직전 공개본의 활성 또는 재확인 중인 항목과 같은지 비교함. */
+  /**
+   * 재확인 중인 항목의 문안과 출처가 직전 공개본의 활성 또는 재확인 중인 항목과 같은지 비교함.
+   *
+   * @param item 재확인 중으로 표시하려는 안전 항목
+   * @param publishedSafety 직전 공개 안전정보, 없으면 {@code null}
+   * @return 재사용 가능한 기존 자료와 검토 대상 필드가 모두 같으면 {@code true}
+   */
   private static boolean matchesPublishedEvidence(JsonNode item, JsonNode publishedSafety) {
     if (publishedSafety == null) return false;
     for (JsonNode prior : publishedSafety.path("items")) {
@@ -119,7 +157,13 @@ public class PublicationValidator {
     return false;
   }
 
-  /** 출처의 발행 기관을 확인하고 상충 자료에는 복수 원문과 요약을, 종료 자료에는 종료 후 확인 기록을 요구함. */
+  /**
+   * 출처의 발행 기관을 확인하고 상충 자료에는 복수 원문과 요약을, 종료 자료에는 종료 시각 또는 그 이후의 확인 기록을 요구함.
+   *
+   * @param item 발령 기관과 신뢰 상태를 검토할 안전 항목
+   * @param path 위반한 입력을 가리키는 JSON Pointer
+   * @param errors 발견한 위반 항목을 추가할 목록
+   */
   private static void validateEvidence(JsonNode item, String path, List<Violation> errors) {
     String status = item.hasNonNull("reliabilityStatus") ? item.get("reliabilityStatus").asString() : "ACTIVE";
     Set<String> urls = new HashSet<>();
@@ -132,6 +176,7 @@ public class PublicationValidator {
     for (JsonNode source : item.get("sources")) {
       if (!source.hasNonNull("checkedAt") || !source.hasNonNull("evidenceNote")) continue;
       JsonNode document = source.path("sourceDocument");
+      // 같은 원문의 서로 다른 위치를 가리키는 링크는 상충 자료의 독립된 두 출처로 세지 않음.
       if (document.hasNonNull("url")) urls.add(document.get("url").asString().split("#", 2)[0]);
       String publisher = document.path("publisherType").asString("UNKNOWN");
       publishers.add(publisher);
@@ -158,6 +203,14 @@ public class PublicationValidator {
       add(errors, path + "/effectiveUntil", "END_REVIEW_REQUIRED", "예정 기간이 지난 뒤 원문을 대조하고 종료를 승인해 주세요.");
   }
 
+  /**
+   * 검증을 중단하지 않고 항목별 위반 사유를 누적함.
+   *
+   * @param errors 발견한 위반 항목을 추가할 목록
+   * @param path 위반한 입력을 가리키는 JSON Pointer
+   * @param code 호출자가 오류 원인을 구분하는 서비스 코드
+   * @param message 관리자에게 제공할 오류 설명
+   */
   private static void add(List<Violation> errors, String path, String code, String message) {
     errors.add(new Violation(path, code, message));
   }

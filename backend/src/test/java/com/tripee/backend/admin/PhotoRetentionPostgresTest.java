@@ -51,6 +51,7 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
     assertThat(retention.expired(0)).isEmpty();
     retention.removeExpired(ref, 0);
     assertThat(retention.expired(30)).contains(ref);
+    // 후보 조회와 실제 삭제 사이에 보존 보류가 걸리는 상황을 재현함.
     photos.hold(city, photo, true);
     retention.removeExpired(ref, 30);
     assertThat(photos.evidence(city, photo)).hasSize(3);
@@ -83,6 +84,7 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
     jdbc.sql("insert into revision_photo(revision_id,photo_asset_id,display_order) values (?,?,1)")
         .params(ids.draftRevisionId(), photo).update();
     RepositoryFixtures.publish(jdbc, city, ids.draftRevisionId());
+    // 기산일만 보면 이미 만료된 증빙도 사진이 다시 공개된 상태라면 삭제를 막아야 함.
     jdbc.sql("update photo_rights_evidence set last_public_end_at=now()-interval '31 days' where photo_ref_id=?")
         .param(photo).update();
     assertThat(retention.expired(30)).doesNotContain(ref);

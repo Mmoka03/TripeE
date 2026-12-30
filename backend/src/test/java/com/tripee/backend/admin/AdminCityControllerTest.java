@@ -51,7 +51,12 @@ class AdminCityControllerTest extends AdminHttpTestBase {
         .andExpect(status().isNoContent()).andExpect(content().string(""));
     verify(cities).delete(CITY,TOKEN,"\"city-v2\"",ACTOR,session);
   }
-  /** 도시 상태 변경 실패 시 서비스의 HTTP 상태와 오류 코드가 문제 상세 응답에 유지되는지 확인함. */
+  /**
+   * 도시 상태 변경 실패 시 서비스의 HTTP 상태와 오류 코드가 문제 상세 응답에 유지되는지 확인함.
+   *
+   * @param status 공개 상태 변경 실패 시 기대하는 HTTP 상태
+   * @param code 예외와 응답에서 일치해야 하는 도시 변경 오류 코드
+   */
   @ParameterizedTest @CsvSource({"404,CITY_NOT_FOUND","409,EDIT_LOCK_NOT_OWNED","412,RESOURCE_VERSION_MISMATCH","428,PRECONDITION_REQUIRED"})
   void serviceFailuresRemainProblemDetails(int status,String code) throws Exception {
     when(cities.changeVisibility(eq(CITY),eq("HIDDEN"),eq(TOKEN),isNull(),eq(ACTOR),same(session))).thenThrow(new ApiException(HttpStatus.valueOf(status),code,"도시 변경 실패"));

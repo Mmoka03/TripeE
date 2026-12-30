@@ -32,6 +32,12 @@ class PhotoServiceTest {
   private final PhotoRightsRepository repository = mock(PhotoRightsRepository.class);
   private final EditLockService locks = mock(EditLockService.class);
 
+  /**
+   * 파일 저장 경로와 모의 의존성을 주입해 DB 없이 업로드 처리 순서를 검사함.
+   *
+   * @param root 이 테스트의 사진 및 증빙 저장 경로
+   * @return 임시 저장소와 모의 저장소를 사용하는 사진 서비스
+   */
   private PhotoService service(Path root) {
     return new PhotoService(repository, locks, mock(org.springframework.transaction.support.TransactionTemplate.class),
         new JsonMapper(), java.time.Clock.systemUTC(), root.toString());
@@ -72,7 +78,11 @@ class PhotoServiceTest {
     verifyNoInteractions(repository);
   }
 
-  /** 출처 URL이 잘못되거나 이용 근거가 없으면 파일과 편집권, 저장소에 접근하지 않는지 확인함. */
+  /**
+   * 출처 URL이 잘못되거나 이용 근거가 없으면 파일과 편집권, 저장소에 접근하지 않는지 확인함.
+   *
+   * @param url 권리 근거가 비어 있는 상태에서 출처 주소 검증에 사용할 URL
+   */
   @ParameterizedTest
   @ValueSource(strings = {"file:///secret", "https://", "https://example.org/"})
   void rejectsInvalidUrlOrMissingRightsEvidenceBeforeOpeningFile(String url) {
@@ -123,7 +133,11 @@ class PhotoServiceTest {
     verifyNoInteractions(file, locks, repository);
   }
 
-  /** DB 등록에 실패하면 생성한 파일을 정리하고 삭제까지 실패하더라도 최초 예외에 정리 오류를 첨부하는지 확인함. */
+  /**
+   * DB 등록에 실패하면 생성한 파일을 정리하고 삭제까지 실패하더라도 최초 예외에 정리 오류를 첨부하는지 확인함.
+   *
+   * @param cleanupFails 참이면 등록 실패 후 파일 정리 중에도 오류가 나도록 설정함
+   */
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void preservesRegistrationFailureEvenIfFileCleanupFails(boolean cleanupFails) throws Exception {

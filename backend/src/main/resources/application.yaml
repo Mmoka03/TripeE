@@ -1,16 +1,20 @@
+# 모든 프로필에 적용되는 HTTP 요청·응답 및 세션 설정임. DB 연결은 postgres 프로필에서 구성함.
 spring:
   application:
     name: tripee-backend
   jackson:
     deserialization:
+      # 요청 DTO에 정의되지 않은 필드는 역직렬화 단계에서 거부함. JsonNode로 받는 본문은 각 검증기에서 검사함.
       fail-on-unknown-properties: true
   mvc:
+    # Spring MVC가 처리하는 오류에도 상태와 상세 사유를 담은 ProblemDetail 형식을 사용함.
     problemdetails:
       enabled: true
   servlet:
     # 사진과 증빙을 한 요청에 담을 수 있도록 개별 파일과 전체 요청에 서로 다른 한도를 적용함.
     multipart:
       max-file-size: 10MB
+      # 사진 1개와 증빙 1개에 더해 권리 메타데이터와 멀티파트 경계도 전체 크기에 포함됨.
       max-request-size: 21MB
 
 server:
@@ -18,7 +22,11 @@ server:
     session:
       cookie:
         name: TRIPEE_SESSION
+        # 브라우저 스크립트가 세션 쿠키를 직접 읽지 못하게 함. CSRF 토큰은 별도 API로 발급함.
         http-only: true
+        # 다른 사이트에서 시작한 요청에 세션 쿠키가 따라가는 범위를 제한함.
         same-site: lax
+      # 세션 ID가 URL이나 접속 로그에 남지 않도록 쿠키로만 세션을 식별함.
       tracking-modes: cookie
+      # 서블릿 세션의 비활성 한도임. 관리자의 실제 활동 시각은 AdminSession에서도 따로 검사함.
       timeout: 1h

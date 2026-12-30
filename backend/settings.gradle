@@ -1,1 +1,2 @@
+// 여러 작업 폴더에서 빌드해도 백엔드 프로젝트와 기본 산출물 이름이 일치하도록 고정함.
 rootProject.name = 'tripee-backend'

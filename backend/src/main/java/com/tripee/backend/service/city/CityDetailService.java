@@ -15,16 +15,32 @@ import tools.jackson.databind.JsonNode;
 public class CityDetailService {
   private final CityDetailRepository cities;
 
+  /**
+   * 공개 도시와 준비 중 도시의 응답을 조회할 저장소를 연결함.
+   *
+   * @param cities 공개 범위에 따라 상세 데이터를 조합하는 저장소
+   */
   public CityDetailService(CityDetailRepository cities) {
     this.cities = cities;
   }
 
-  /** 조회 결과가 있는 경우 공개 상태에 맞는 완전성 검사를 거침. */
+  /**
+   * 조회 결과가 있는 경우 공개 상태에 맞는 완전성 검사를 거침.
+   *
+   * @param cityId 처리 대상 도시 ID
+   * @return 공개 상세 또는 준비 중 안내, 표시 대상이 아니면 빈 {@code Optional}
+   * @throws ApiException 공개본에 필수 콘텐츠나 검증에 필요한 값이 없는 경우
+   */
   public Optional<JsonNode> find(long cityId) {
     return cities.find(cityId).map(CityDetailService::verifyPublishedFields);
   }
 
-  /** 공개 도시는 필수 콘텐츠와 출처를 검증하되 게시 후 사진이 전부 차단된 경우도 허용함. */
+  /**
+   * 공개 도시는 필수 콘텐츠와 출처를 검증하되 게시 후 사진이 전부 차단된 경우도 허용함.
+   *
+   * @param detail 공개 조회용으로 조합된 도시 JSON
+   * @return 준비 중 안내 또는 완전성 검사를 통과한 공개 상세
+   */
   private static JsonNode verifyPublishedFields(JsonNode detail) {
     if (!"PUBLIC".equals(detail.get("visibility").asString())) {
       return detail;
@@ -48,7 +64,11 @@ public class CityDetailService {
     return detail;
   }
 
-  /** 도시와 국가 안전정보에 게시 시각, 출처 및 적용 범위가 있는지 확인함. */
+  /**
+   * 도시와 국가 안전정보에 게시 시각, 출처 및 적용 범위가 있는지 확인함.
+   *
+   * @param safety 공개 도시 또는 국가의 안전정보 본문
+   */
   private static void verifySafety(JsonNode safety) {
     require(safety.isObject() && safety.path("publishedAt").isString());
     for (JsonNode item : safety.get("items")) {
@@ -59,12 +79,22 @@ public class CityDetailService {
     }
   }
 
-  /** 콘텐츠의 제목과 본문이 문자열이고 연결된 출처가 하나 이상인지 검사함. */
+  /**
+   * 콘텐츠의 제목과 본문이 문자열이고 연결된 출처가 하나 이상인지 검사함.
+   *
+   * @param item 출처가 연결된 일반 콘텐츠 또는 안전 항목
+   */
   private static void verifyContent(JsonNode item) {
     require(item.get("title").isString() && item.get("body").isString());
     require(item.get("sources").isArray() && !item.get("sources").isEmpty());
   }
 
+  /**
+   * 불완전한 게시 데이터를 사용자에게 반환하지 않도록 조회를 중단함.
+   *
+   * @param complete 게시 데이터가 해당 검증 조건을 충족하는지 여부
+   * @throws ApiException 필요한 공개 정보가 누락된 경우
+   */
   private static void require(boolean complete) {
     if (!complete) {
       throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "도시 정보를 조회할 수 없어요.");

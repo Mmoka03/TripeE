@@ -29,6 +29,13 @@ class AdminCityServiceTest {
   private final JsonMapper json = new JsonMapper();
   private final AdminCityService cities = new AdminCityService(repository, json, locks);
 
+  /**
+   * 게시본 없이 첫 초안만 있는 교토의 관리 상태를 만듦.
+   *
+   * @param id 관리 API가 문자열로 반환할 도시 ID
+   * @param visibility 조회나 상태 변경 전의 도시 공개 상태
+   * @return 첫 초안의 편집 버전이 0인 도시
+   */
   private City city(String id, String visibility) {
     return new City(id, new Country("1", "JP", "일본", "Japan"),
         visibility, "교토", "Kyoto", null, "1", "0", null);
@@ -43,7 +50,11 @@ class AdminCityServiceTest {
     verifyNoInteractions(repository);
   }
 
-  /** 도시 ID가 양의 정수 형식이나 허용 범위를 벗어나면 조회와 삭제 모두 잠금과 저장소 접근 전에 거부하는지 확인함. */
+  /**
+   * 도시 ID가 양의 정수 형식이나 허용 범위를 벗어나면 조회와 삭제 모두 잠금과 저장소 접근 전에 거부하는지 확인함.
+   *
+   * @param id 형식이 잘못됐거나 양의 long 범위를 벗어난 도시 ID
+   */
   @ParameterizedTest
   @ValueSource(strings = {"0", "-1", "01", "abc", "9223372036854775808"})
   void rejectsInvalidCityIdsBeforeLockingOrLookingUp(String id) {
@@ -62,7 +73,11 @@ class AdminCityServiceTest {
     assertThat(cities.find(id).value().id()).isEqualTo(id);
   }
 
-  /** 삭제 조건에 약한 ETag나 복수 값 등 잘못된 If-Match를 보내면 삭제를 실행하지 않는지 확인함. */
+  /**
+   * 삭제 조건에 약한 ETag나 복수 값 등 잘못된 If-Match를 보내면 삭제를 실행하지 않는지 확인함.
+   *
+   * @param header 단일 강한 ETag 형식에 맞지 않는 {@code If-Match} 헤더 값
+   */
   @ParameterizedTest
   @ValueSource(strings = {"*", "W/\"old\"", "\"one\", \"two\"", "\"\"", "\"bad\nvalue\""})
   void deleteRejectsMalformedIfMatchBeforeWriting(String header) {

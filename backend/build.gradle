@@ -25,6 +25,7 @@ dependencies {
   implementation 'org.springframework.boot:spring-boot-starter-jdbc'
   implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
   implementation 'io.github.openfeign.querydsl:querydsl-jpa:7.7'
+  // 엔티티 매핑에서 타입이 지정된 Querydsl 조회용 Q 클래스를 컴파일할 때 생성함.
   annotationProcessor 'io.github.openfeign.querydsl:querydsl-apt:7.7:jpa'
   annotationProcessor platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
   annotationProcessor 'jakarta.persistence:jakarta.persistence-api'
@@ -55,6 +56,7 @@ tasks.named('test') {
   }
 }
 
+// 같은 테스트 클래스 경로에서 계층 태그별로 실행하며 PostgreSQL이 필요한 경우는 제외함.
 ['controller', 'service'].each { layer ->
   tasks.register("${layer}Test", Test) {
     group = 'verification'
@@ -68,6 +70,7 @@ tasks.named('test') {
   }
 }
 
+// 현재 설정된 DB로 저장소 태그가 있는 테스트를 실행함. 전용 컨테이너는 별도 작업에서 시작함.
 tasks.register('repositoryTest', Test) {
   group = 'verification'
   description = 'Runs repository tests against the configured PostgreSQL database.'
@@ -91,6 +94,7 @@ tasks.register('postgresTest', Test) {
   doNotTrackState('Checks the current PostgreSQL connection')
 }
 
+// 격리 실행을 선택하면 테스트 초기화 과정에서 PostgreSQL 컨테이너에 마이그레이션과 앱 권한을 적용함.
 tasks.register('postgresContainerTest', Test) {
   group = 'verification'
   description = 'Runs PostgreSQL integration tests in an isolated Testcontainers database.'
@@ -99,6 +103,7 @@ tasks.register('postgresContainerTest', Test) {
   useJUnitPlatform { includeTags 'postgres' }
   systemProperty 'tripee.testcontainers', 'true'
   systemProperty 'tripee.draftProfile', providers.gradleProperty('draftProfile').getOrElse('false')
+  // 실제 응답 계약 검증 도구가 읽을 JSON Lines 파일의 위치를 테스트 JVM에 전달함.
   systemProperty 'tripee.contract.responses', layout.buildDirectory.file('contract/responses.jsonl').get().asFile.absolutePath
   // 이전 실행의 응답이 이번 API 계약 검증에 섞이지 않도록 출력 파일을 비움.
   doFirst {

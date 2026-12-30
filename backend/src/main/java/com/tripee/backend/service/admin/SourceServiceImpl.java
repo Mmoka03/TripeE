@@ -20,20 +20,35 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @Profile("postgres")
 public class SourceServiceImpl implements SourceService {
+  /** 출처를 발행한 주체의 유형으로 기관 자료의 발행처 필수 여부를 판단함. */
   private static final Set<String> PUBLISHERS =
       Set.of("GOVERNMENT", "TOURISM", "OPERATOR", "MEDIA", "INDIVIDUAL", "OTHER", "UNKNOWN");
+  /** 발행 주체와 별개로 원문을 확인한 매체를 분류함. */
   private static final Set<String> CHANNELS = Set.of("WEBSITE", "SNS", "OTHER", "UNKNOWN");
+  /** 출처 등록 시 클라이언트가 지정할 수 있는 필드임. 문서 ID와 등록 시각은 DB가 부여함. */
   private static final Set<String> FIELDS =
       Set.of("url", "title", "publisher", "publisherType", "channel", "sourcePublishedAt");
   private final SourceRepository sources;
   private final CursorCodec cursors;
 
+  /**
+   * 출처 등록과 조건별 커서 조회를 구성함.
+   *
+   * @param sources 등록된 출처 문서를 조회할 저장소
+   * @param json 검색 커서를 변환할 매퍼
+   */
   public SourceServiceImpl(SourceRepository sources, ObjectMapper json) {
     this.sources = sources;
     this.cursors = new CursorCodec(json);
   }
 
-  /** 입력 형식과 발행 시각을 검사하고 기관 자료에는 발행처 이름을 요구함. */
+  /**
+   * 입력 형식과 발행 시각을 검사하고 기관 자료에는 발행처 이름을 요구함.
+   *
+   * @param input 원문 주소, 제목, 발행처 및 선택적 문서 분류와 발행 시각
+   * @return 등록된 문서 ID와 저장한 출처 정보
+   * @throws ApiException 요청 구조, URL, 분류, 발행 정보 또는 길이 조건이 잘못된 경우
+   */
   public Source create(JsonNode input) {
     if (input == null || !input.isObject() || !FIELDS.containsAll(input.propertyNames())
         || !input.has("url") || !input.has("title")
@@ -64,6 +79,7 @@ public class SourceServiceImpl implements SourceService {
       violations.add(new Violation("/title", "INVALID_VALUE", "공백이 아닌 500자 이하 제목을 입력해 주세요."));
     if (publisher != null && (publisher.isBlank() || publisher.codePointCount(0, publisher.length()) > 200))
       violations.add(new Violation("/publisher", "INVALID_VALUE", "발행처는 null 또는 공백이 아닌 200자 이하로 입력해 주세요."));
+    // 기관 자료를 안전정보의 근거로 검토할 수 있도록 발행 주체를 반드시 남김.
     if (publisher == null && Set.of("GOVERNMENT", "TOURISM", "OPERATOR").contains(publisherType))
       violations.add(new Violation("/publisher", "INVALID_VALUE", "기관의 발행처를 입력해 주세요."));
     if (!violations.isEmpty())
@@ -71,7 +87,14 @@ public class SourceServiceImpl implements SourceService {
     return sources.create(url, title, publisher, publisherType, channel, sourcePublishedAt);
   }
 
-  /** 분류가 생략되면 미분류로 처리하고 명시한 값은 허용 목록과 대조함. */
+  /**
+   * 분류가 생략되면 미분류로 처리하고 명시한 값은 허용 목록과 대조함.
+   *
+   * @param input 분류가 포함될 수 있는 출처 요청
+   * @param field 발행처 유형 또는 채널 필드명
+   * @param allowed 해당 필드가 허용하는 분류 코드
+   * @return 확인한 분류 코드, 생략한 경우 {@code UNKNOWN}
+   */
   private static String classification(JsonNode input, String field, Set<String> allowed) {
     if (!input.has(field)) return "UNKNOWN";
     JsonNode value = input.get(field);
@@ -80,12 +103,26 @@ public class SourceServiceImpl implements SourceService {
     return value.asString();
   }
 
-  /** 출처 ID 형식을 검사한 뒤 해당 문서가 없으면 404로 처리함. */
+  /**
+   * 출처 ID 형식을 검사한 뒤 해당 문서가 없으면 404로 처리함.
+   *
+   * @param id 출처 문서의 문자열 ID
+   * @return 해당 ID에 저장된 출처 메타데이터
+   * @throws ApiException 출처 ID 형식이 잘못되었거나 등록한 문서가 없는 경우
+   */
   public Source find(String id) {
     return sources.find(parseId(id)).orElseThrow(() -> error(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND"));
   }
 
-  /** 공백을 정리한 검색어가 커서와 같은지 확인하고 다음 결과가 있을 때만 커서를 발급함. */
+  /**
+   * 공백을 정리한 검색어가 커서와 같은지 확인하고 다음 결과가 있을 때만 커서를 발급함.
+   *
+   * @param cursor 이전 응답의 다음 페이지 커서, 최초 조회 시 {@code null}
+   * @param limit 페이지당 결과 수로 1~100까지 허용함
+   * @param q 선택 검색어로 최대 100자까지 허용함
+   * @return 현재 페이지의 출처와 뒤에 결과가 있을 때만 발급한 커서
+   * @throws ApiException 조회 범위가 잘못됐거나 커서가 현재 검색 조건과 일치하지 않는 경우
+   */
   public Page list(String cursor, int limit, String q) {
     if (limit < 1 || limit > 100 || (q != null && q.codePointCount(0, q.length()) > 100)) {
       throw error(HttpStatus.BAD_REQUEST, "INVALID_QUERY");
@@ -110,6 +147,12 @@ public class SourceServiceImpl implements SourceService {
     return new Page(items, next);
   }
 
+  /**
+   * 문서 조회 경로에 허용된 식별자만 숫자로 변환함.
+   *
+   * @param id 선행 0이 없는 양의 정수 문자열
+   * @return DB 조회에 사용할 출처 ID
+   */
   private static long parseId(String id) {
     try {
       if (!id.matches("[1-9][0-9]{0,18}")) throw new NumberFormatException();
@@ -119,6 +162,13 @@ public class SourceServiceImpl implements SourceService {
     }
   }
 
+  /**
+   * 내부 사유를 노출하지 않는 출처 요청 오류를 구성함.
+   *
+   * @param status 요청 실패에 대응하는 HTTP 상태
+   * @param code 호출자가 오류 원인을 구분하는 서비스 코드
+   * @return 지정한 상태와 서비스 코드를 포함한 예외
+   */
   private static ApiException error(HttpStatus status, String code) {
     return new ApiException(status, code, "출처 요청을 확인해 주세요.");
   }

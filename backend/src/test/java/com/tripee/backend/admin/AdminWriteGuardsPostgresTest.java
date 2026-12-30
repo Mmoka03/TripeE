@@ -78,6 +78,11 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     lease = locks.acquire(city, 1, UUID.randomUUID(), session).leaseToken();
   }
 
+  /**
+   * 첫 관리자가 편집권을 보유하는 동안 안전정보를 별도로 게시할 두 번째 관리자를 준비함.
+   *
+   * @return 관리자 ID 2로 인증된 새 세션
+   */
   private MockHttpSession secondAdmin() {
     return AdminTestSessions.authenticated("2", "admin2");
   }
@@ -153,7 +158,16 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(locks.heartbeat(city, 1, lease, session)).isNotNull();
   }
 
-  /** 두 작업이 모두 준비될 때까지 기다렸다가 각 세션에서 같은 버전을 조건으로 안전정보를 게시함. */
+  /**
+   * 두 작업이 모두 준비될 때까지 기다렸다가 각 세션에서 같은 버전을 조건으로 안전정보를 게시함.
+   *
+   * @param start 두 게시 요청의 시작 시점을 맞출 동기화 지점
+   * @param editor 이번 요청을 실행할 관리자 세션
+   * @param token 해당 세션에서 받은 CSRF 토큰
+   * @param etag 두 관리자가 공통으로 확인한 안전정보 ETag
+   * @param input 각 관리자가 게시할 안전정보 본문
+   * @return 성공한 요청과 버전 충돌로 실패한 요청을 구별할 HTTP 응답
+   */
   private org.springframework.mock.web.MockHttpServletResponse publishTogether(
       CyclicBarrier start, MockHttpSession editor, String token, String etag, ObjectNode input) throws Exception {
     start.await(5, TimeUnit.SECONDS);
@@ -197,12 +211,23 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         .andExpect(status().isOk()).andExpect(jsonPath("$.baseSafetyRevisionId").value(latest));
   }
 
+  /**
+   * 테스트에서 편집 중인 초안의 하위 작업을 세션과 편집권 토큰으로 요청함.
+   *
+   * @param action 초안 경로 뒤에 붙일 작업 경로
+   * @param input 기대 버전 등을 담은 작업별 요청 본문
+   * @return 상태 코드와 오류 정보를 검사할 MockMvc 요청 결과
+   */
   private ResultActions postDraft(String action, ObjectNode input) throws Exception {
     return mvc.perform(post(path + "/draft/" + action).session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).contentType(MediaType.APPLICATION_JSON).content(input.toString()));
   }
 
-  /** DB 세션이 서울 시간과 UTC 중 어느 쪽이든 초안과 게시본의 시각은 마이크로초를 보존해 UTC로 표시하는지 확인함. */
+  /**
+   * DB 세션이 서울 시간과 UTC 중 어느 쪽이든 초안과 게시본의 시각은 마이크로초를 보존해 UTC로 표시하는지 확인함.
+   *
+   * @param zone PostgreSQL 조회 트랜잭션에 적용할 시간대
+   */
   @ParameterizedTest
   @ValueSource(strings = {"UTC", "Asia/Seoul"})
   void timestampsAreUtcRegardlessOfDatabaseSessionZone(String zone) throws Exception {
@@ -226,6 +251,11 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     });
   }
 
+  /**
+   * 기본 좌표 외에는 사진·콘텐츠·안전정보가 없는 저장용 초안을 준비함.
+   *
+   * @return 검증할 필드를 변경할 수 있는 교토 초안 본문
+   */
   private ObjectNode draft() {
     return (ObjectNode) json.readTree("""
         {"nameKo":"교토","nameEn":"Kyoto","coordinates":{"latitude":1,"longitude":1},
@@ -233,7 +263,11 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         """);
   }
 
-  /** 실제 출처 문서를 등록하고 해당 출처를 확인 처리하는 도시 전역 안전정보 요청을 구성함. */
+  /**
+   * 실제 출처 문서를 등록하고 해당 출처를 확인 처리하는 도시 전역 안전정보 요청을 구성함.
+   *
+   * @return 확인할 정부 출처 한 건을 연결한 공식 안전정보 본문
+   */
   private ObjectNode evidence() {
     String source = sources.create("https://example.org/safety-" + city, "출처", "공공기관", "GOVERNMENT", "WEBSITE", null).id();
     return (ObjectNode) json.readTree("""
@@ -245,18 +279,35 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         """.formatted(source));
   }
 
+  /**
+   * 저장 직전의 초안 버전을 실제 조회 API에서 확인함.
+   *
+   * @return 다음 조건부 저장에 사용할 초안 ETag
+   */
   private String draftEtag() throws Exception {
     return mvc.perform(get(path + "/draft").session(session).header("X-Edit-Lock-Token", lease))
         .andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag");
   }
 
+  /**
+   * 최신 ETag와 편집 토큰으로 테스트 초안을 전체 교체함.
+   *
+   * @param input 저장할 도시 초안의 전체 본문
+   * @return 초안 교체의 성공 여부와 오류를 검사할 요청 결과
+   */
   private ResultActions save(ObjectNode input) throws Exception {
     return mvc.perform(put(path + "/draft").session(session).header("X-CSRF-TOKEN", csrf)
         .header("X-Edit-Lock-Token", lease).header("If-Match", draftEtag())
         .contentType(MediaType.APPLICATION_JSON).content(input.toString()));
   }
 
-  /** 오류 경로의 접두사에 따라 초안 저장, 안전정보 재검토, 독립 게시에 필요한 버전 정보를 붙여 요청함. */
+  /**
+   * 오류 경로의 접두사에 따라 초안 저장, 안전정보 재검토, 독립 게시에 필요한 버전 정보를 붙여 요청함.
+   *
+   * @param prefix 초안 저장은 {@code /safetyDraft}, 재검토는 {@code /safety}, 독립 게시는 빈 문자열
+   * @param value 각 경로에서 같은 규칙으로 검증할 안전정보 본문
+   * @return 선택한 저장 경로의 응답 검증에 사용할 요청 결과
+   */
   private ResultActions writeSafety(String prefix, ObjectNode value) throws Exception {
     if (prefix.equals("/safetyDraft")) {
       ObjectNode input = draft();
@@ -278,7 +329,13 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         .header("If-Match", currentSafety.version()).contentType(MediaType.APPLICATION_JSON).content(value.toString()));
   }
 
-  /** 안전정보 검증에 실패한 필드 경로를 대조하고 초안, 게시된 안전정보와 감사 이력이 그대로인지 확인함. */
+  /**
+   * 안전정보 검증에 실패한 필드 경로를 대조하고 초안, 게시된 안전정보와 감사 이력이 그대로인지 확인함.
+   *
+   * @param prefix 본문에서 안전정보가 위치한 경로로, 독립 게시에서는 빈 문자열
+   * @param input 검증에 실패해야 하는 안전정보 본문
+   * @param field 안전정보 안에서 위반한 항목의 상대 경로
+   */
   private void assertRejectedSafety(String prefix, ObjectNode input, String field) throws Exception {
     Optional<JsonNode> before = drafts.find(city);
     Versioned<JsonNode> publishedSafety = safety.current(city);
@@ -291,7 +348,11 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.list(city, null, 10)).isEqualTo(events);
   }
 
-  /** 표시 순서와 시간대 표기만 다른 안전정보 항목의 중복 근거를 세 가지 저장 경로에서 모두 거부하는지 확인함. */
+  /**
+   * 표시 순서와 시간대 표기만 다른 안전정보 항목의 중복 근거를 세 가지 저장 경로에서 모두 거부하는지 확인함.
+   *
+   * @param prefix 저장 경로에 따라 달라지는 안전정보의 JSON Pointer 접두사
+   */
   @ParameterizedTest
   @ValueSource(strings = {"/safetyDraft", "/safety", ""})
   void rejectsRepeatedEvidenceEvenWhenOrderAndTimeOffsetDiffer(String prefix) throws Exception {
@@ -300,6 +361,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     ArrayNode items = (ArrayNode) input.get("items");
     ObjectNode first = (ObjectNode) items.get(0);
     ((ObjectNode) first.at("/sources/0")).put("reviewAction", "KEEP");
+    // 첫 항목의 UTC 자정과 같은 시각을 한국 시간으로 표기해 중복 판정이 시각 표현에 좌우되는지 검증함.
     items.add(first.deepCopy().put("displayOrder", 2).put("effectiveFrom", "2026-04-01T09:00:00+09:00"));
     assertRejectedSafety(prefix, input, "/items/1/sources/0/sourceDocumentId");
     assertRejectedSafety(prefix, input, "/items/1/sources/0/sourceDocumentId");
@@ -331,7 +393,11 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(updated.at("/0/sources")).isEqualTo(original.at("/1/sources"));
   }
 
-  /** 준비 중인 도시의 이름이나 좌표를 지우면 저장을 차단하고 공개 목록과 초안 버전, 이력을 유지하는지 확인함. */
+  /**
+   * 준비 중인 도시의 이름이나 좌표를 지우면 저장을 차단하고 공개 목록과 초안 버전, 이력을 유지하는지 확인함.
+   *
+   * @param field 준비 중 도시의 표시 조건을 깨기 위해 null로 바꿀 필드명
+   */
   @ParameterizedTest
   @ValueSource(strings = {"nameKo", "nameEn", "coordinates"})
   void preparingCityCannotDisappearFromPublicList(String field) throws Exception {
@@ -354,7 +420,11 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     save(draft().putNull("coordinates")).andExpect(status().isOk());
   }
 
-  /** 안전정보 종료 시각이 시작보다 늦고 소수점 이하가 여섯 자리 이내여야 저장되는지 확인함. */
+  /**
+   * 안전정보 종료 시각이 시작보다 늦고 소수점 이하가 여섯 자리 이내여야 저장되는지 확인함.
+   *
+   * @param prefix 초안 저장, 재검토 또는 독립 게시의 오류 경로 접두사
+   */
   @ParameterizedTest
   @ValueSource(strings = {"/safetyDraft", "/safety", ""})
   void validatesTimePrecisionAndRangeBeforeWritingSafety(String prefix) throws Exception {

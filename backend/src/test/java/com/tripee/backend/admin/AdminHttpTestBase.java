@@ -63,18 +63,45 @@ abstract class AdminHttpTestBase {
     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated("3", null,
         List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
     session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
+    // 이 세션에서 발급받은 토큰으로 이후 쓰기 요청의 CSRF 검사를 통과시킴.
     MvcResult result = mvc.perform(get(ROOT + "/csrf").session(session)).andExpect(status().isOk()).andReturn();
     csrf = new JsonMapper().readTree(result.getResponse().getContentAsByteArray()).get("token").asString();
   }
+  /**
+   * 테스트마다 발급받은 CSRF 토큰을 해당 세션과 함께 요청에 설정함.
+   *
+   * @param <B> 호출자가 사용하는 구체적인 MockMvc 요청 빌더 타입
+   * @param request 세션과 토큰을 추가할 요청
+   * @return 인증된 세션과 CSRF 헤더를 설정한 같은 요청 빌더
+   */
   <B extends AbstractMockHttpServletRequestBuilder<B>> B auth(B request) {
     return request.session(session).header("X-CSRF-TOKEN", csrf);
   }
+  /**
+   * 관리자 인증과 도시 편집권을 모두 요구하는 요청을 구성함.
+   *
+   * @param <B> 편집 요청에 사용하는 MockMvc 요청 빌더 타입
+   * @param request 편집권 검사를 거칠 요청
+   * @return 인증 정보와 편집 토큰을 설정한 같은 요청 빌더
+   */
   <B extends AbstractMockHttpServletRequestBuilder<B>> B lease(B request) {
     return auth(request).header("X-Edit-Lock-Token", TOKEN);
   }
+  /**
+   * 보안 및 입력 오류가 서비스 호출 전에 차단됐는지 한 번에 확인할 수 있도록 모의 객체를 모음.
+   *
+   * @return 호출 여부를 검사할 관리자 서비스 모의 객체 배열
+   */
   Object[] services() { return new Object[]{cities, locks, drafts, safety, photos, sources, audit, dictionaries, suggestions}; }
 
-  /** 오류 상태와 코드, 요청 경로, 설명과 추적 ID가 문제 상세 응답 형식에 맞는지 함께 검사함. */
+  /**
+   * 오류 상태와 코드, 요청 경로, 설명과 추적 ID가 문제 상세 응답 형식에 맞는지 함께 검사함.
+   *
+   * @param code HTTP 응답과 오류 본문 양쪽에 기대하는 상태 값
+   * @param error 문제 상세 응답의 서비스 오류 코드
+   * @param path 오류가 발생한 요청의 URI
+   * @return 공통 오류 계약 전체를 검사하는 MockMvc 응답 검증기
+   */
   static ResultMatcher problem(int code, String error, String path) {
     return result -> {
       status().is(code).match(result);

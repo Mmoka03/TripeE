@@ -19,9 +19,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** PostgreSQL의 잠금 대기 정보를 이용해 두 요청의 커밋 순서를 제어함. */
+/**
+ * PostgreSQL의 잠금 대기 정보를 이용해 두 요청의 커밋 순서를 제어함.
+ *
+ * @param transactions 두 요청을 서로 다른 트랜잭션에서 실행할 템플릿
+ * @param jdbc 각 연결의 PostgreSQL 프로세스 ID와 잠금 대기 정보를 조회할 클라이언트
+ */
 record PostgresContention(TransactionTemplate transactions, JdbcClient jdbc) {
-  /** 두 번째 요청이 실패한 뒤 호출자가 오류 코드와 충돌 정보를 검증할 수 있도록 API 예외를 반환함. */
+  /**
+   * 두 번째 요청이 실패한 뒤 호출자가 오류 코드와 충돌 정보를 검증할 수 있도록 API 예외를 반환함.
+   *
+   * @param first 대상 행을 먼저 잠그고 변경을 확정할 작업
+   * @param second 잠금 해제 후 충돌이 발생해야 하는 후속 작업
+   * @return 후속 요청의 트랜잭션이 롤백된 뒤 확인한 API 예외
+   */
   ApiException conflict(Runnable first, Supplier<?> second) {
     // 트랜잭션 안에서 예외를 잡으면 일부 변경이 커밋될 수 있어 롤백이 끝난 뒤 호출자 스레드에서 검사함.
     ExecutionException failure = assertThrows(ExecutionException.class, () -> run(first, second));
@@ -31,6 +42,11 @@ record PostgresContention(TransactionTemplate transactions, JdbcClient jdbc) {
   /**
    * 외부 트랜잭션이 없는 테스트에서 호출함. 첫 요청이 잠금을 보유한 동안 별도 연결에서 두 번째 요청을 실행함.
    * 실제 대기가 확인되면 첫 요청을 커밋하고 두 번째 요청의 결과나 예외를 호출자에게 전달함.
+   *
+   * @param <T> 두 번째 요청이 반환하는 값의 타입
+   * @param first 두 번째 요청이 대기하는 동안 잠금을 유지할 선행 작업
+   * @param second 별도 연결에서 잠금을 기다린 후 실행할 작업
+   * @return 선행 커밋을 확인하고 후속 트랜잭션이 성공한 뒤의 두 번째 작업 결과
    */
   <T> T run(Runnable first, Supplier<T> second) throws Exception {
     AtomicInteger waitingPid = new AtomicInteger();
@@ -51,6 +67,11 @@ record PostgresContention(TransactionTemplate transactions, JdbcClient jdbc) {
       transactions.executeWithoutResult(status -> {
         int ownerPid = prepareConnection();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+          /**
+           * 잠금이 풀린 원인이 정상 커밋인지 롤백인지 대기 중인 작업에 전달함.
+           *
+           * @param completionStatus 선행 트랜잭션 종료 시 Spring에서 전달한 완료 상태
+           */
           @Override
           public void afterCompletion(int completionStatus) {
             firstCommitted.complete(completionStatus == STATUS_COMMITTED);
@@ -82,6 +103,8 @@ record PostgresContention(TransactionTemplate transactions, JdbcClient jdbc) {
 
   /**
    * 각 트랜잭션에만 잠금 대기와 쿼리 시간 제한을 설정하고 대기 관계 추적에 쓸 PostgreSQL 프로세스 ID를 반환함.
+   *
+   * @return 잠금 소유자와 대기자를 구분할 현재 DB 연결의 프로세스 ID
    */
   private int prepareConnection() {
     jdbc.sql("set local lock_timeout = '7s'").update();
@@ -89,7 +112,13 @@ record PostgresContention(TransactionTemplate transactions, JdbcClient jdbc) {
     return jdbc.sql("select pg_backend_pid()").query(Integer.class).single();
   }
 
-  /** 다른 테스트의 잠금 대기를 잘못 감지하지 않도록 첫 연결이 두 번째 연결을 막고 있는지 확인함. */
+  /**
+   * 다른 테스트의 잠금 대기를 잘못 감지하지 않도록 첫 연결이 두 번째 연결을 막고 있는지 확인함.
+   *
+   * @param owner 선행 연결의 PostgreSQL 프로세스 ID
+   * @param waiter 두 번째 연결이 준비되면 채워지는 프로세스 ID
+   * @param task 실제 잠금 대기 전에 후속 작업이 종료됐는지 확인할 비동기 작업
+   */
   private void awaitBlock(int owner, AtomicInteger waiter, FutureTask<?> task) {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (System.nanoTime() < deadline && !Thread.currentThread().isInterrupted()) {

@@ -18,12 +18,30 @@ public class JdbcAdminCityCommands {
   private final JdbcClient jdbc;
   private final ObjectMapper json;
 
+  /**
+   * 도시 변경과 감사 기록에 같은 트랜잭션을 사용하도록 구성함.
+   *
+   * @param jdbc 호출자의 트랜잭션에 참여하는 JDBC 클라이언트
+   * @param json 변경 전후의 도시 정보를 감사 기록용 JSON으로 변환할 매퍼
+   */
   public JdbcAdminCityCommands(JdbcClient jdbc, ObjectMapper json) {
     this.jdbc = jdbc;
     this.json = json;
   }
 
-  /** 국가 존재 여부를 확인하고 도시와 첫 리비전을 연결한 뒤 초안 생성 이력을 기록함. */
+  /**
+   * 국가 존재 여부를 확인하고 도시와 첫 리비전을 연결한 뒤 초안 생성 이력을 기록함.
+   *
+   * @param countryId 도시가 속할 국가 ID
+   * @param actorId 작업을 수행한 관리자 ID
+   * @param nameKo 한국어 도시명. 미입력 시 {@code null}
+   * @param nameEn 영어 도시명. 미입력 시 {@code null}
+   * @param tagline 도시 한 줄 소개. 미입력 시 {@code null}
+   * @param latitude 도 단위 위도. 위치 미입력 시 {@code null}
+   * @param longitude 도 단위 경도. 위치 미입력 시 {@code null}
+   * @return 새 비공개 도시 ID와 이 도시에 연결한 첫 초안 ID
+   * @throws ApiException 지정한 국가가 등록되어 있지 않은 경우
+   */
   public CreatedCityIds create(
       long countryId, long actorId, String nameKo, String nameEn, String tagline,
       BigDecimal latitude, BigDecimal longitude) {
@@ -32,6 +50,7 @@ public class JdbcAdminCityCommands {
     if (!countryExists) {
       throw ApiException.validation("/countryId", "국가를 확인해 주세요.");
     }
+    // 도시 ID를 먼저 발급하고 초안 ID가 정해지면 도시의 초안 참조를 채움.
     long cityId = jdbc.sql("INSERT INTO city(country_id) VALUES (:countryId) RETURNING id")
         .param("countryId", countryId).query(Long.class).single();
     long revisionId = jdbc.sql("""
@@ -60,13 +79,25 @@ public class JdbcAdminCityCommands {
     return new CreatedCityIds(cityId, revisionId);
   }
 
-  /** 현재 게시본과 초안 참조를 유지한 채 도시의 공개 상태만 갱신함. */
+  /**
+   * 현재 게시본과 초안 참조를 유지한 채 도시의 공개 상태만 갱신함.
+   *
+   * @param cityId 대상 도시 ID
+   * @param visibility 전환할 비공개 또는 준비 중 상태
+   */
   public void setVisibility(long cityId, String visibility) {
     jdbc.sql("UPDATE city SET visibility=:visibility WHERE id=:id")
         .param("visibility", visibility).param("id", cityId).update();
   }
 
-  /** 공개에서 비공개로 바뀐 경우에만 UNPUBLISH로 구분해 변경 전후 도시 정보를 기록함. */
+  /**
+   * 공개에서 비공개로 바뀐 경우에만 UNPUBLISH로 구분해 변경 전후 도시 정보를 기록함.
+   *
+   * @param cityId 대상 도시 ID
+   * @param actorId 작업을 수행한 관리자 ID
+   * @param before 상태가 바뀌기 직전의 도시 정보
+   * @param after 변경 후 다시 조회한 도시 정보
+   */
   public void recordVisibility(long cityId, long actorId, City before, City after) {
     jdbc.sql("""
         INSERT INTO audit_event(actor_id, city_ref_id, action, before_data, after_data)
@@ -77,8 +108,15 @@ public class JdbcAdminCityCommands {
         .param("before", json.writeValueAsString(before)).param("after", json.writeValueAsString(after)).update();
   }
 
-  /** 삭제 전 리비전과 연결 정보를 감사 이력에 남기고 사진 파일 정리를 예약한 뒤 참조를 해제하고 도시를 삭제함. */
+  /**
+   * 삭제 전 리비전과 연결 정보를 감사 이력에 남기고 사진 파일 정리를 예약한 뒤 참조를 해제하고 도시를 삭제함.
+   *
+   * @param cityId 잠금과 버전 확인을 마친 삭제 대상 도시 ID
+   * @param actorId 작업을 수행한 관리자 ID
+   */
   public void delete(long cityId, long actorId) {
+    // 파일 시스템은 DB 롤백으로 복구할 수 없어 삭제 작업은 예약만 하고 실제 파일 처리는 커밋 후에 맡김.
+    // 삭제 후에는 원래 행에서 조회할 수 없으므로 출처와 연결 관계를 보존하고 사진 파일 키는 제외함.
     String snapshot = jdbc.sql("""
         SELECT jsonb_build_object('city',to_jsonb(c),'country',to_jsonb(k),
           'revisions',COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM city_revision r WHERE r.city_id=c.id),'[]'),
