@@ -16,11 +16,13 @@ import org.springframework.http.MediaType;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/** 저장 경로, 파일 크기와 실제 이미지 형식을 기준으로 사진 제공 여부를 검증함. */
 @Tag("service")
 class PhotoFileServiceTest {
   @TempDir Path temporary;
   private final PhotoRepository repository = mock(PhotoRepository.class);
 
+  /** 확장자가 없는 PNG는 헤더로 식별하고 저장소 외부 경로, 잘못된 파일 형식과 미등록 키에는 404를 반환하는지 확인함. */
   @Test
   void servesOnlyImagesInsideStorageAndUsesFileSignature() throws Exception {
     Path storage = Files.createDirectory(temporary.resolve("photos"));
@@ -40,6 +42,7 @@ class PhotoFileServiceTest {
     }
   }
 
+  /** 저장소 안의 심볼릭 링크가 외부 파일을 가리키면 접근이 차단되는지 확인함. */
   @Test
   void rejectsSymbolicLinkEscapingStorage() throws Exception {
     Path storage = Files.createDirectory(temporary.resolve("photos"));
@@ -60,6 +63,7 @@ class PhotoFileServiceTest {
         e -> assertThat(e.status()).isEqualTo(HttpStatus.NOT_FOUND));
   }
 
+  /** JPEG와 WebP 헤더를 식별하고 빈 파일, 용량을 넘긴 파일과 누락된 파일은 관리자 요청에서도 거절하는지 확인함. */
   @Test
   void recognizesJpegAndWebpAndRejectsEmptyOversizedAndMissingFiles() throws Exception {
     Path storage = Files.createDirectory(temporary.resolve("media"));
@@ -83,6 +87,7 @@ class PhotoFileServiceTest {
     }
   }
 
+  /** 정확히 10 MiB인 사진은 허용하고 디렉터리나 존재하지 않는 저장소는 리소스 없음으로 처리하는지 확인함. */
   @Test
   void permitsFileAtSizeLimitButRejectsDirectoryAndMissingRoot() throws Exception {
     Path storage = Files.createDirectory(temporary.resolve("limits"));

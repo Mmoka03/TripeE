@@ -1,3 +1,5 @@
+-- 초안 편집 버전과 기준 안전정보 ID를 함께 읽어 일반 수정과 독립 게시의 충돌을 구분함.
+-- 도시 ID가 가리키는 미게시 초안 한 건을 관리자용 JSON으로 조립함. 현재 초안이 없으면 결과 행도 없음.
 SELECT jsonb_build_object(
   'cityId', c.id::text, 'revisionId', r.id::text, 'revisionNo', r.revision_no,
   'editVersion', r.edit_version::text, 'nameKo', r.name_ko, 'nameEn', r.name_en,
@@ -6,6 +8,7 @@ SELECT jsonb_build_object(
   'tagline', r.tagline, 'baseSafetyRevisionId', r.base_safety_revision_id::text,
   'tagIds', COALESCE((SELECT jsonb_agg(t.tag_id::text ORDER BY t.tag_id)
     FROM revision_tag t WHERE t.revision_id = r.id), '[]'::jsonb),
+  -- 사진의 권리 상태는 자산에서 읽고 초점·순서·설명은 이번 초안에 연결된 값으로 읽음.
   'photos', COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'asset', jsonb_build_object('id', a.id::text, 'cityId', a.city_id::text,
       'imageUrl', '/api/v1/media/photo-assets/' || a.id, 'sourceUrl', a.source_url,
@@ -15,6 +18,7 @@ SELECT jsonb_build_object(
     'displayOrder', p.display_order, 'altText', p.alt_text, 'caption', p.caption)
     ORDER BY p.display_order) FROM revision_photo p JOIN photo_asset a ON a.id=p.photo_asset_id
     WHERE p.revision_id = r.id), '[]'::jsonb),
+  -- 편집을 이어갈 때 미선정 항목과 아직 확인하지 않은 출처도 복원할 수 있도록 모두 포함함.
   'contentItems', COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'id', i.id::text, 'kind', i.kind, 'title', i.title, 'body', i.body,
     'displayOrder', i.display_order, 'isSelected', i.is_selected,
@@ -30,6 +34,7 @@ SELECT jsonb_build_object(
     || CASE WHEN i.kind='EXPERIENCE' THEN jsonb_build_object('illustrationCode', i.illustration_code)
             ELSE '{}'::jsonb END
     ORDER BY i.kind, i.display_order) FROM content_item i WHERE i.revision_id=r.id), '[]'::jsonb),
+  -- 안전정보 미수정은 null로 유지함. 빈 항목을 명시적으로 저장한 안전 초안과 구분해야 함.
   'safetyDraft', CASE WHEN r.draft_safety_revision_id IS NULL THEN NULL ELSE (
     SELECT jsonb_build_object('revisionId', sr.id::text, 'reviewState', sr.review_state,
       'items', COALESCE((SELECT jsonb_agg(jsonb_build_object(

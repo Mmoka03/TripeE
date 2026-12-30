@@ -1,11 +1,13 @@
 package com.tripee.backend.admin;
 
 import com.tripee.backend.repository.admin.*;
+import com.tripee.backend.repository.admin.SourceRepository;
 import com.tripee.backend.service.admin.*;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -21,6 +23,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
   final SafetyRepository safetyRepository = mock(SafetyRepository.class);
   DraftService delegate;
 
+  /** 잠금 검사를 통과한 요청을 실제 초안 서비스와 검증기에 위임해 필드 오류가 응답으로 전달되도록 준비함. */
   @SuppressWarnings("unchecked")
   @BeforeEach
   void useRealValidation() {
@@ -41,9 +44,10 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
             c.getArgument(3), c.getArgument(4)));
   }
 
+  /** 출처 근거 메모가 4천 자를 넘으면 해당 항목의 정확한 경로를 알려주고 초안을 저장하지 않는지 확인함. */
   @Test
   void nestedSourceFailureIncludesPointerWithoutWriting() throws Exception {
-    var input = fixture("write");
+    JsonNode input = fixture("write");
     ((ObjectNode) input.get("contentItems").get(0).get("sources").get(0)).put("evidenceNote", "가".repeat(4001));
     mvc.perform(lease(put(CITY_PATH + "/draft")).header("If-Match", "\"draft-101-" + VERSION + "\"")
             .contentType("application/json").content(input.toString()))
@@ -54,9 +58,10 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
     verify(repository, never()).replace(anyLong(), anyLong(), any(), any());
   }
 
+  /** 사진 대체 문구가 빠지면 필수 필드 경로를 응답하고 게시를 실행하지 않는지 확인함. */
   @Test
   void publicationReturnsSameViolationsAsPreviewWithoutPublishing() throws Exception {
-    var draft = fixture("draft");
+    JsonNode draft = fixture("draft");
     ((ObjectNode) draft.get("photos").get(0)).putNull("altText");
     when(repository.find(CITY_ID)).thenReturn(Optional.of(draft));
     mvc.perform(lease(post(CITY_PATH + "/draft/publications")).contentType("application/json")
@@ -67,9 +72,10 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
     verify(repository, never()).publish(anyLong(), anyLong(), any(), any());
   }
 
+  /** 안전정보 재검토 요청의 잘못된 검토 상태를 본문 내 안전정보 경로로 표시하고 저장하지 않는지 확인함. */
   @Test
   void safetyReviewUsesItsRequestBodyPrefix() throws Exception {
-    var input = new JsonMapper().createObjectNode().put("expectedRevisionId", "101")
+    ObjectNode input = new JsonMapper().createObjectNode().put("expectedRevisionId", "101")
         .put("expectedEditVersion", VERSION);
     input.set("reviewedPublicSafetyRevisionId", fixture("safety").get("revisionId"));
     input.set("safety", new JsonMapper().readTree("{\"reviewState\":\"INVALID\",\"items\":[]}"));
@@ -79,9 +85,10 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
     verify(repository, never()).reviewSafety(anyLong(), anyLong(), any(), any(), any());
   }
 
+  /** 출처 URL과 제목, 발행처가 모두 잘못되면 세 필드의 오류를 한 번에 반환하고 저장소 접근을 막는지 확인함. */
   @Test
   void sourceErrorsIdentifyEachInvalidField() throws Exception {
-    var sourceRepository = mock(SourceRepository.class);
+    SourceRepository sourceRepository = mock(SourceRepository.class);
     var service = new SourceServiceImpl(sourceRepository, new JsonMapper());
     when(sources.create(any())).thenAnswer(c -> service.create(c.getArgument(0)));
     mvc.perform(auth(post(ROOT + "/source-documents")).contentType("application/json")
@@ -91,6 +98,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
     verifyNoInteractions(sourceRepository);
   }
 
+  /** JSON 구문 오류에는 필드별 위반 목록을 만들지 않고 400으로 응답하는지 확인함. */
   @Test
   void malformedJsonKeeps400WithoutInventingFieldErrors() throws Exception {
     mvc.perform(lease(put(CITY_PATH + "/draft")).contentType("application/json").content("{"))

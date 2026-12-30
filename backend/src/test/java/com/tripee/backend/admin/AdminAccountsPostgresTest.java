@@ -3,6 +3,7 @@ package com.tripee.backend.admin;
 import com.tripee.backend.controller.admin.*;
 import com.tripee.backend.service.admin.*;
 import com.tripee.backend.repository.admin.*;
+import com.tripee.backend.repository.admin.AdminAccounts;
 import com.tripee.backend.config.admin.*;
 
 
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** 임시 계정과 태그를 사용해 PostgreSQL에서 로그인 정보와 편집용 사전을 조회하는 동작을 검증함. */
 @Tag("postgres")
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -31,9 +33,10 @@ class AdminAccountsPostgresTest extends com.tripee.backend.PostgresIntegrationTe
   @Autowired AdminAccounts accounts;
   @Autowired AdminDictionaryController dictionaries;
 
+  /** 큰 계정 ID와 활성 상태를 정확히 읽고, SQL 구문이 섞인 ID는 일치하지 않으며 비활성 태그도 조회되는지 확인함. */
   @Test
   void readsLoginFieldsAndRetainsInactiveTagsForEditing() {
-    var account = accounts.find("admin").orElseThrow();
+    AdminAccounts.Account account = accounts.find("admin").orElseThrow();
     assertThat(account.id()).isEqualTo("9007199254740993");
     assertThat(account.displayName()).isEqualTo("A");
     assertThat(account.active()).isTrue();

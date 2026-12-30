@@ -1,4 +1,5 @@
 # 기본 실행과 빠른 TDD에는 외부 DB가 필요하지 않음.
 spring:
   autoconfigure:
+    # 활성 프로필을 지정하지 않으면 데이터 소스를 자동 생성하지 않음. DB 연동 기능을 실행할 때는 postgres를 선택함.
     exclude: org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration

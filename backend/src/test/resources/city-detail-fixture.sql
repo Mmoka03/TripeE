@@ -36,8 +36,10 @@ INSERT INTO pg_temp.city_revision VALUES (10, '교토', 'Kyoto', 35, 135, '공�
     (11, '준비 중 도시', 'Preparing city', 40, 140, '비공개 초안 소개', NULL);
 INSERT INTO pg_temp.tag VALUES (12, 'NATURE', '자연', 'Nature', true);
 INSERT INTO pg_temp.revision_tag VALUES (10, 12);
+-- 브라우저에서 정수 정밀도를 잃기 쉬운 큰 사진 ID를 넣어 응답의 문자열 ID 처리를 검증함.
 INSERT INTO pg_temp.photo_asset VALUES (9007199254740993, 'https://example.org/photo', NULL, 'CC0', NULL, CURRENT_TIMESTAMP, '거리 사진', NULL);
 INSERT INTO pg_temp.revision_photo VALUES (10, 9007199254740993, 1, '거리', NULL, 50, 0);
+-- 게시본에 선정·미선정 항목을 섞고 초안에도 항목을 넣어 공개 응답에 포함될 범위를 구분함.
 INSERT INTO pg_temp.content_item VALUES
     (1, 10, 'EXPERIENCE', '경험 1', '본문', 1, true, 'MARKET'), (2, 10, 'EXPERIENCE', '경험 2', '본문', 2, true, NULL),
     (3, 10, 'EXPERIENCE', '경험 3', '본문', 3, true, 'MARKET'), (4, 10, 'EXPERIENCE', '경험 4', '본문', 4, true, NULL),
@@ -47,6 +49,7 @@ INSERT INTO pg_temp.content_item VALUES
 INSERT INTO pg_temp.source_document VALUES
     (1, 'https://example.org/a', '확인한 출처', NULL), (2, 'https://example.org/b', '미확인 출처', NULL);
 INSERT INTO pg_temp.content_source SELECT id, 1, CURRENT_TIMESTAMP FROM pg_temp.content_item;
+-- 같은 콘텐츠에 미확인 출처도 추가해 공개 조회에서 검토가 끝난 출처만 남는지 비교함.
 INSERT INTO pg_temp.content_source VALUES (1, 2, NULL);
 INSERT INTO pg_temp.safety_revision VALUES
     (20, 'UNVERIFIED', CURRENT_TIMESTAMP - INTERVAL '1 day'), (21, 'CHECKED', CURRENT_TIMESTAMP);

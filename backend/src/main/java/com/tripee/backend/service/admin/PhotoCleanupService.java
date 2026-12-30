@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+/** 저장소에서 삭제할 사진 파일을 대기 목록에 따라 주기적으로 정리함. */
 @Service
 @Profile("postgres")
 public class PhotoCleanupService {
@@ -18,12 +19,19 @@ public class PhotoCleanupService {
   private final PhotoCleanupRepository jobs;
   private final Path storage;
 
+  /**
+   * DB에서 예약한 파일 삭제를 지정된 저장소 안에서만 처리하도록 구성함.
+   *
+   * @param jobs 실행할 파일 키와 실패 이력을 관리하는 대기열 저장소
+   * @param directory 사진 저장소의 기준 디렉터리 경로
+   */
   public PhotoCleanupService(PhotoCleanupRepository jobs,
       @Value("${tripee.photos.directory:./data/photos}") String directory) {
     this.jobs = jobs;
     this.storage = Path.of(directory).toAbsolutePath().normalize();
   }
 
+  /** 저장소 밖의 경로는 검토 대상으로 남기고 이미 사라진 파일은 삭제 완료로 처리함. */
   @Scheduled(fixedDelayString = "${tripee.photos.cleanup-delay-ms:60000}", initialDelay = 60000)
   public void cleanup() {
     for (String key : jobs.pending()) {
@@ -34,6 +42,7 @@ public class PhotoCleanupService {
           jobs.failed(key, false);
           continue;
         }
+        // 상위 디렉터리가 심볼릭 링크일 수 있으므로 실제 경로도 저장소 안인지 확인함.
         Path parent = candidate.getParent();
         if (Files.exists(parent) && (!parent.toRealPath().startsWith(storage.toRealPath()))) {
           log.warn("Photo cleanup skipped a path outside the storage directory");

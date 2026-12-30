@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** 임시 태그 테이블에서 공개 사전의 활성 조건과 정렬 순서를 검증함. */
 @Tag("postgres")
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -22,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TagPostgresTest extends com.tripee.backend.PostgresIntegrationTestBase {
   @Autowired TagRepository tags;
 
+  /** 등록 순서와 무관하게 비활성 태그를 제외하고 활성 태그를 ID 오름차순으로 조회하는지 확인함. */
   @Test
   @Sql(statements = {
       "CREATE TEMP TABLE tag AS SELECT id, code, label_ko, label_en, is_active FROM tripee.tag WITH NO DATA",

@@ -14,6 +14,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import static org.assertj.core.api.Assertions.*;
 
+/** PostgreSQL에서 도시 생성과 검색, 공개 상태 변경 및 감사 이력 접근 권한을 검증함. */
 @Tag("postgres")
 @Tag("repository")
 @ActiveProfiles("postgres")
@@ -24,6 +25,7 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Autowired AdminCityRepository cities;
   @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
+  /** 애플리케이션 역할이 사진 저장 키와 근거 메모를 읽을 수 있고 감사 이력 수정과 삭제는 제한되는지 확인함. */
   @Test
   void applicationRoleCanReadStorageAndEvidenceButCannotChangeAuditHistory() {
     assertThat(jdbc.sql("""
@@ -35,16 +37,18 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
         """).query(Boolean.class).single()).isTrue();
   }
 
+  /** 도시 생성 시 함께 발급된 초안 ID가 해당 도시의 실제 리비전을 가리키는지 확인함. */
   @Test
   void creationReturnsCityAndItsAssignedDraft() {
-    var ids = cities.create(1, 1, "교토", "Kyoto", null, null, null);
-    var city = cities.find(ids.cityId());
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", null, null, null);
+    City city = cities.find(ids.cityId());
     assertThat(city.id()).isEqualTo(Long.toString(ids.cityId()));
     assertThat(city.draftRevisionId()).isEqualTo(Long.toString(ids.draftRevisionId()));
     assertThat(jdbc.sql("SELECT city_id FROM city_revision WHERE id = :draft")
         .param("draft", ids.draftRevisionId()).query(Long.class).single()).isEqualTo(ids.cityId());
   }
 
+  /** 공개 상태와 한영 검색어로 결과를 좁히고 커서 다음부터 도시 ID 내림차순으로 조회하는지 확인함. */
   @Test
   void filtersAndPaginatesCitiesByVisibilityAndLiteralSearch() {
     long first = cities.create(1, 1, "테스트 교토", "Test Kyoto Pagination", "여행", BigDecimal.valueOf(35), BigDecimal.valueOf(135)).cityId();
@@ -57,12 +61,14 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(cities.list(null, "HIDDEN", "%", 10)).isEmpty();
   }
 
+  /** 등록되지 않은 국가에 도시를 생성하면 입력 검증 오류가 발생하는지 확인함. */
   @Test
   void rejectsUnknownCountryBeforeCreatingCity() {
     assertThatThrownBy(() -> cities.create(Long.MAX_VALUE, 1, null, null, null, null, null))
         .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("VALIDATION_FAILED"));
   }
 
+  /** 검색 특수문자를 문자 그대로 처리하고 이름이 없는 도시도 국가명으로 찾을 수 있는지 확인함. */
   @Test
   void treatsSearchMetacharactersLiterallyAndIncludesCountriesWithNullNames() {
     long literal = cities.create(1, 1, "퍼센트", "100%_\\ Kyoto Literal", null, null, null).cityId();
@@ -82,11 +88,13 @@ class AdminCityRepositoryPostgresTest extends PostgresIntegrationTestBase {
         error -> assertThat(error.code()).isEqualTo("CITY_NOT_FOUND"));
   }
 
+  /** JDBC 변경이 조회에 즉시 반영되고 게시본 이름으로 검색되며 비공개 전환 이력이 남는지 확인함. */
   @Test
   void queriesSeeJdbcWritesImmediatelyAndUsePublishedNamesBeforeDraftNames() {
-    var ids = cities.create(1, 1, "공개 이름", "Published name", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
+    AdminCityRepository.CreatedCityIds ids = cities.create(
+        1, 1, "공개 이름", "Published name", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
     assertThat(cities.hasDisplayableRevision(ids.cityId())).isTrue();
-    var before = cities.find(ids.cityId());
+    City before = cities.find(ids.cityId());
     cities.changeVisibility(ids.cityId(), 1, "PREPARING", before);
     assertThat(cities.find(ids.cityId()).visibility()).isEqualTo("PREPARING");
     RepositoryFixtures.publish(jdbc, ids.cityId(), ids.draftRevisionId());

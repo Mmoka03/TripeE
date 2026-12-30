@@ -15,10 +15,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** 사진의 연결 상태와 검수 증빙의 보존 조건을 실제 삭제 직전까지 적용하는지 확인함. */
 @Tag("postgres")
 @Tag("repository")
 @ActiveProfiles("postgres")
@@ -33,6 +35,7 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
   @Autowired JdbcClient jdbc;
   @Autowired ObjectMapper json;
 
+  /** 보존 보류를 해제한 뒤에도 노출 종료일을 모르거나 보존 기한이 남은 증빙은 삭제 대기열에서 제외되는지 확인함. */
   @Test
   void skipsUnknownEndDatesAndHeldEvidenceAndRechecksAfterCityAndPhotoAreGone() {
     long city = 88001;
@@ -48,6 +51,7 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
     assertThat(retention.expired(0)).isEmpty();
     retention.removeExpired(ref, 0);
     assertThat(retention.expired(30)).contains(ref);
+    // 후보 조회와 실제 삭제 사이에 보존 보류가 걸리는 상황을 재현함.
     photos.hold(city, photo, true);
     retention.removeExpired(ref, 30);
     assertThat(photos.evidence(city, photo)).hasSize(3);
@@ -60,11 +64,12 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
     assertThat(retention.expired(30)).doesNotContain(ref);
   }
 
+  /** 오래된 정리 후보를 다시 처리해도 새 사진과 공개 중인 사진의 원본, 변환본, 증빙은 보호되는지 검증함. */
   @Test
   void preservesFreshUploadLinkedPhotoAndActiveEvidenceEvenWithStaleCleanupCandidates() {
-    var ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
+    AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
     long city = ids.cityId();
-    var rights = json.readTree("""
+    JsonNode rights = json.readTree("""
         {"sourceKind":"SELF","creatorName":"A","usageNote":"원본 보유"}
         """);
     long photo = photos.register(city, "display/one.jpg", "large/one.jpg", "originals/one", "a".repeat(64), rights);
@@ -79,6 +84,7 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
     jdbc.sql("insert into revision_photo(revision_id,photo_asset_id,display_order) values (?,?,1)")
         .params(ids.draftRevisionId(), photo).update();
     RepositoryFixtures.publish(jdbc, city, ids.draftRevisionId());
+    // 기산일만 보면 이미 만료된 증빙도 사진이 다시 공개된 상태라면 삭제를 막아야 함.
     jdbc.sql("update photo_rights_evidence set last_public_end_at=now()-interval '31 days' where photo_ref_id=?")
         .param(photo).update();
     assertThat(retention.expired(30)).doesNotContain(ref);
