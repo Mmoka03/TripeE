@@ -22,6 +22,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+/** 설정된 HTTPS 원문을 주기적으로 점검해 안전정보 출처의 변경 여부를 추적할 수 있도록 함. */
 @Service
 @Profile("postgres")
 @EnableScheduling
@@ -46,6 +47,7 @@ public class SafetySourceMonitor {
     }
   }
 
+  /** 한국 시각 오전과 오후 9시에 점검 대상을 선점하고 원문을 읽지 못한 경우에도 결과를 기록함. */
   @Scheduled(cron = "0 0 9,21 * * *", zone = "Asia/Seoul")
   public void checkSources() {
     OffsetDateTime slot = slotAt(clock.instant());
@@ -66,11 +68,13 @@ public class SafetySourceMonitor {
     }
   }
 
+  /** 같은 점검 회차를 식별하도록 현재 시각을 UTC 기준 12시간 구간의 시작 시각으로 내림. */
   static OffsetDateTime slotAt(Instant now) {
     long seconds = 12 * 60 * 60;
     return Instant.ofEpochSecond(Math.floorDiv(now.getEpochSecond(), seconds) * seconds).atOffset(ZoneOffset.UTC);
   }
 
+  /** 자동 리디렉션을 끄고 설정된 주소에서 직접 받은 HTTP 200 응답의 본문만 비교에 사용함. */
   private String fetchDigest(URI uri) throws IOException {
     HttpsURLConnection connection = (HttpsURLConnection) uri.toURL().openConnection();
     connection.setConnectTimeout(5000);
@@ -87,6 +91,7 @@ public class SafetySourceMonitor {
     }
   }
 
+  /** 빈 본문과 크기 제한을 넘은 본문을 제외하고 원문 비교용 SHA-256 해시를 구함. */
   static String digest(InputStream body) throws IOException {
     byte[] bytes = body.readNBytes(MAX_BYTES + 1);
     if (bytes.length == 0 || bytes.length > MAX_BYTES) throw new IOException("원문 크기 범위 초과");

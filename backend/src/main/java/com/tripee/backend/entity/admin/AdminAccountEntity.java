@@ -2,6 +2,7 @@ package com.tripee.backend.entity.admin;
 
 import jakarta.persistence.*;
 
+/** 관리자 로그인 검증에 필요한 비밀번호 해시와 계정 활성 상태를 매핑함. */
 @Entity
 @Table(name = "admin_account")
 public class AdminAccountEntity {

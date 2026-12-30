@@ -19,11 +19,13 @@ import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.csrf.CsrfException;
 import tools.jackson.databind.ObjectMapper;
 
+/** 관리자 경로에 적용할 인증, 세션 만료 검사와 CSRF 오류 처리를 구성함. */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableWebSecurity
 @Import(AdminClock.class)
 public class AdminSecurity {
+  /** 로그인과 CSRF 토큰 조회를 익명 사용자에게 허용하고 나머지 관리자 요청에는 인증을 요구함. */
   @Bean
   public SecurityFilterChain adminEndpoints(HttpSecurity http, ObjectMapper json, Clock clock) throws Exception {
     http.securityMatcher("/api/v1/admin/**")
@@ -46,6 +48,7 @@ public class AdminSecurity {
     return http.build();
   }
 
+  /** 컨트롤러 진입 전에 발생한 인증·인가 오류도 공통 API 오류 형식으로 기록함. */
   public static void writeError(ObjectMapper json, HttpServletRequest req, HttpServletResponse res,
                                  HttpStatus status, String code, String detail) throws IOException {
     res.setStatus(status.value());

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/** 출처 문서의 주소, 발행 기관과 분류를 검증하고 검색 조건에 맞춘 페이지를 구성함. */
 @Service
 @Profile("postgres")
 public class SourceServiceImpl implements SourceService {
@@ -32,6 +33,7 @@ public class SourceServiceImpl implements SourceService {
     this.cursors = new CursorCodec(json);
   }
 
+  /** 입력 형식과 발행 시각을 검사하고 기관 자료에는 발행처 이름을 요구함. */
   public Source create(JsonNode input) {
     if (input == null || !input.isObject() || !FIELDS.containsAll(input.propertyNames())
         || !input.has("url") || !input.has("title")
@@ -69,6 +71,7 @@ public class SourceServiceImpl implements SourceService {
     return sources.create(url, title, publisher, publisherType, channel, sourcePublishedAt);
   }
 
+  /** 분류가 생략되면 미분류로 처리하고 명시한 값은 허용 목록과 대조함. */
   private static String classification(JsonNode input, String field, Set<String> allowed) {
     if (!input.has(field)) return "UNKNOWN";
     JsonNode value = input.get(field);
@@ -77,10 +80,12 @@ public class SourceServiceImpl implements SourceService {
     return value.asString();
   }
 
+  /** 출처 ID 형식을 검사한 뒤 해당 문서가 없으면 404로 처리함. */
   public Source find(String id) {
     return sources.find(parseId(id)).orElseThrow(() -> error(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND"));
   }
 
+  /** 공백을 정리한 검색어가 커서와 같은지 확인하고 다음 결과가 있을 때만 커서를 발급함. */
   public Page list(String cursor, int limit, String q) {
     if (limit < 1 || limit > 100 || (q != null && q.codePointCount(0, q.length()) > 100)) {
       throw error(HttpStatus.BAD_REQUEST, "INVALID_QUERY");

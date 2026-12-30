@@ -6,12 +6,14 @@ import java.util.Set;
 import org.springframework.http.HttpStatus;
 import tools.jackson.databind.JsonNode;
 
+/** 사진의 출처와 사용 조건을 표현하고 출처 유형에 따라 필요한 권리 정보를 검증함. */
 public record PhotoRights(String sourceKind, String workTitle, String sourceUrl, String creatorName,
                           String licenseName, String licenseUrl, String usageNote) {
   private static final Set<String> FIELDS = Set.of("sourceKind", "workTitle", "sourceUrl", "creatorName",
       "licenseName", "licenseUrl", "usageNote", "rightsConfirmed");
   private static final Set<String> BY_VERSIONS = Set.of("1.0", "2.0", "2.5", "3.0", "4.0");
 
+  /** 관리자의 명시적 권리 확인과 입력 필드를 검사하고 정리한 권리 정보에 출처별 규칙을 적용함. */
   public static PhotoRights verified(JsonNode data) {
     if (data == null || !data.isObject() || !FIELDS.containsAll(data.propertyNames())
         || !data.path("rightsConfirmed").isBoolean() || !data.path("rightsConfirmed").asBoolean()) throw invalid();
@@ -26,6 +28,7 @@ public record PhotoRights(String sourceKind, String workTitle, String sourceUrl,
     return rights;
   }
 
+  /** 직접 촬영에는 촬영자와 이용 근거를 요구하고 CC0 및 CC BY에는 라이선스의 공식 URL을 대조함. */
   private void validate() {
     if ("SELF".equals(sourceKind)) {
       if (creatorName == null || usageNote == null || sourceUrl != null || licenseName != null
@@ -52,11 +55,13 @@ public record PhotoRights(String sourceKind, String workTitle, String sourceUrl,
     }
   }
 
+  /** 정정 요청은 저작자 이름 한 필드만 허용함. */
   static String correction(JsonNode data) {
     if (data == null || !data.isObject() || data.size() != 1 || !data.path("creatorName").isString()) throw invalid();
     return text(data, "creatorName", 200);
   }
 
+  /** 앞뒤 공백을 제거하고 빈 문자열, 널 문자와 허용 길이를 넘은 문구를 거부함. */
   private static String text(JsonNode data, String field, int max) {
     JsonNode node = data.get(field);
     if (node == null && field.equals("workTitle")) return null;

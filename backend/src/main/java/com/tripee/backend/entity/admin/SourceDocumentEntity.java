@@ -3,6 +3,7 @@ package com.tripee.backend.entity.admin;
 import jakarta.persistence.*;
 import java.time.Instant;
 
+/** 출처의 발행 정보와 DB에서 부여하는 문서 등록 시각을 구분해 매핑함. */
 @Entity
 @Table(name = "source_document")
 public class SourceDocumentEntity {

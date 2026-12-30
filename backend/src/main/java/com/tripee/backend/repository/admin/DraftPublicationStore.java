@@ -20,6 +20,7 @@ class DraftPublicationStore {
     this.json = json;
   }
 
+  /** 안전 초안, 현재 안전 게시본, 미검증 신규 버전 순으로 적용할 안전정보를 정하고 게시 이력 한 건을 기록한 뒤 편집권을 해제함. */
   long publish(long cityId, long actorId, JsonNode draft, JsonNode effectiveSafety) {
     long revision = Long.parseLong(draft.get("revisionId").asString());
     Long safetyId;

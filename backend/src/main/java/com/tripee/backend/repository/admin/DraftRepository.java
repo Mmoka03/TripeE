@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/** 도시 초안의 생성부터 편집, 안전정보 재검토, 게시 및 폐기까지 리비전과 감사 이력을 관리함. */
 @Repository
 @Profile("postgres")
 public class DraftRepository {
@@ -36,10 +37,12 @@ public class DraftRepository {
     this.draftDetailSql = sql.getContentAsString(StandardCharsets.UTF_8);
   }
 
+  /** 도시가 현재 참조하는 초안의 편집 버전과 콘텐츠, 사진 및 안전정보를 함께 조회함. */
   public Optional<JsonNode> find(long cityId) {
     return jdbc.sql(draftDetailSql).param("cityId", cityId).query((row, n) -> json.readTree(row.getString("draft"))).optional();
   }
 
+  /** 기존 초안이 없고 게시본이 있을 때만 게시 내용을 새 리비전으로 복사하고 생성 이력을 기록함. */
   public void create(long cityId, long actorId) {
     CityPointers city = findCityPointers(cityId);
     if (city.draft() != null) {
@@ -57,6 +60,7 @@ public class DraftRepository {
     recordDraftCreation(cityId, actorId, draftRevisionId);
   }
 
+  /** 초안 생성 가능 여부와 복사 기준을 판단할 도시의 게시본, 초안 및 안전정보 ID를 조회함. */
   private CityPointers findCityPointers(long cityId) {
     return jdbc.sql("""
         SELECT published_revision_id, draft_revision_id, published_safety_revision_id
@@ -66,6 +70,7 @@ public class DraftRepository {
             r.getObject("published_safety_revision_id", Long.class))).single();
   }
 
+  /** 기존 리비전과 감사 이력에서 다음 번호를 정하고 현재 안전 게시본을 초안의 검토 기준으로 설정함. */
   private long insertDraftFromPublished(long cityId, long actorId, CityPointers city) {
     // 폐기된 초안의 번호도 재사용하지 않도록 감사 이력과 현재 버전의 최댓값을 함께 확인함.
     return jdbc.sql("""
@@ -80,6 +85,7 @@ public class DraftRepository {
         .param("actor", actorId).param("published", city.published()).query(Long.class).single();
   }
 
+  /** 게시본이 참조하는 태그와 사진을 표시 순서, 설명 및 초점 좌표와 함께 새 초안에 연결함. */
   private void copyTagsAndPhotos(long publishedRevisionId, long draftRevisionId) {
     jdbc.sql("""
         INSERT INTO revision_tag(revision_id, tag_id)
@@ -91,6 +97,7 @@ public class DraftRepository {
         """).param("draft", draftRevisionId).param("published", publishedRevisionId).update();
   }
 
+  /** 콘텐츠별로 새 ID를 발급하고 기존 출처의 근거와 검수 기록을 새 항목에 복사함. */
   private void copyContentWithSources(long publishedRevisionId, long draftRevisionId) {
     List<Long> sourceItemIds = jdbc.sql("SELECT id FROM content_item WHERE revision_id=:published ORDER BY id")
         .param("published", publishedRevisionId).query(Long.class).list();
@@ -108,6 +115,7 @@ public class DraftRepository {
     }
   }
 
+  /** 복사와 연결을 마친 초안을 다시 조회해 생성 시점의 감사 기록으로 저장함. */
   private void recordDraftCreation(long cityId, long actorId, long draftRevisionId) {
     JsonNode snapshot = find(cityId).orElseThrow();
     jdbc.sql("""
@@ -117,6 +125,7 @@ public class DraftRepository {
         .param("snapshot", json.writeValueAsString(snapshot)).update();
   }
 
+  /** 기존 안전 초안이 누락된 요청을 거절하고 내용 교체 후 편집 버전을 올려 변경 이력을 기록함. */
   public void replace(long cityId, long actorId, JsonNode before, JsonNode input) {
     long revision = Long.parseLong(before.get("revisionId").asString());
     if (input.get("safetyDraft").isNull() && !before.get("safetyDraft").isNull()) {
@@ -143,18 +152,22 @@ public class DraftRepository {
     recordDraftUpdate(cityId, actorId, revision, before);
   }
 
+  /** 도시의 일반 초안을 유지한 채 이전 안전정보를 기준으로 새 안전 게시본을 생성함. */
   public long createPublishedSafety(long cityId, long actorId, Long previousRevision, JsonNode input) {
     return safetyStore.createPublishedSafety(cityId, actorId, previousRevision, input);
   }
 
+  /** 국가 단위 안전정보의 이전 리비전과 새 게시본을 연결해 게시 ID를 반환함. */
   public long createPublishedCountrySafety(long countryId, long actorId, Long previousRevision, JsonNode input) {
     return safetyStore.createPublishedCountrySafety(countryId, actorId, previousRevision, input);
   }
 
+  /** 도시 안전정보의 독립 게시 전후 내용을 작업자와 새 리비전 ID에 연결해 기록함. */
   public void auditSafety(long cityId, long actorId, long safetyId, JsonNode before, JsonNode after) {
     safetyStore.auditSafety(cityId, actorId, safetyId, before, after);
   }
 
+  /** 재검토한 게시본을 기준으로 안전 초안을 갱신하고 일반 콘텐츠를 유지한 채 편집 버전과 이력을 갱신함. */
   public void reviewSafety(long cityId, long actorId, JsonNode before, JsonNode safety, Long reviewedId) {
     long revision = Long.parseLong(before.get("revisionId").asString());
     jdbc.sql("UPDATE city_revision SET base_safety_revision_id=:base WHERE id=:revision")
@@ -177,6 +190,7 @@ public class DraftRepository {
     recordDraftUpdate(cityId, actorId, revision, before);
   }
 
+  /** 저장 결과를 다시 조회해 요청 전 초안과 함께 수정 이력에 기록함. */
   private void recordDraftUpdate(long cityId, long actorId, long revisionId, JsonNode before) {
     JsonNode after = find(cityId).orElseThrow();
     jdbc.sql("""
@@ -190,6 +204,7 @@ public class DraftRepository {
     return value.isNull() ? null : value.asString();
   }
 
+  /** 게시본이 없는 준비 중 도시의 초안 폐기를 거부하고 나머지는 이력을 남긴 뒤 연결된 안전 초안과 함께 삭제함. */
   public void discard(long cityId, long actorId, JsonNode before) {
     long revision = Long.parseLong(before.get("revisionId").asString());
     DiscardState pointers = jdbc.sql("SELECT visibility, published_revision_id FROM city WHERE id=:id")
@@ -213,11 +228,15 @@ public class DraftRepository {
     }
   }
 
+  /** 도시 초안과 적용할 안전정보를 게시 처리에 전달하고 확정한 도시 리비전 ID를 반환함. */
   public long publish(long cityId, long actorId, JsonNode draft, JsonNode effectiveSafety) {
     return publications.publish(cityId, actorId, draft, effectiveSafety);
   }
 
+  /** 새 초안 생성에 필요한 도시의 일반 게시본과 초안, 안전 게시본 참조를 묶어 전달함. */
   private record CityPointers(Long published, Long draft, Long safety) {}
+  /** 초안 폐기 후에도 준비 중인 도시를 표시할 수 있는지 판단할 상태와 게시본 ID를 보관함. */
   private record DiscardState(String visibility, Long published) {}
+  /** 연결된 안전 초안이 없어 ID가 비어 있는 경우까지 조회 결과로 표현함. */
   private record SafetyReference(Long id) {}
 }

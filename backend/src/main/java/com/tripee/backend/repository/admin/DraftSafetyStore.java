@@ -29,6 +29,7 @@ class DraftSafetyStore {
     this.json = json;
   }
 
+  /** 안전 초안을 처음 만들 때 기준 게시본이 바뀌었으면 충돌을 알리고 기존 초안은 같은 리비전에서 항목을 교체함. */
   void replaceSafety(long cityId, long revision, long actorId, JsonNode input) {
     SafetyPointers state = jdbc.sql("""
         SELECT c.published_safety_revision_id, r.base_safety_revision_id, r.draft_safety_revision_id
@@ -60,6 +61,7 @@ class DraftSafetyStore {
     insertSafetyItems(safetyId, actorId, items);
   }
 
+  /** 항목별 출처의 존재 여부를 검사하고 이전 근거와 대조해 유지할 검수 기록을 결정함. */
   private java.util.List<SafetyInput> prepareSafety(Long previousRevision, JsonNode input) {
     ArrayList<SafetyInput> items = new ArrayList<>();
     Set<Long> existing = sourceStore.existingIds(input.get("items"));
@@ -86,6 +88,7 @@ class DraftSafetyStore {
     return items;
   }
 
+  /** 새 안전 리비전을 게시하고 도시가 참조하는 안전 게시본 ID를 갱신함. */
   long createPublishedSafety(long cityId, long actorId, Long previousRevision, JsonNode input) {
     long safetyId = insertPublishedRevision(cityId, null, actorId, previousRevision, input);
     jdbc.sql("UPDATE city SET published_safety_revision_id=:safety WHERE id=:city")
@@ -93,10 +96,12 @@ class DraftSafetyStore {
     return safetyId;
   }
 
+  /** 도시의 안전 게시본 참조를 변경하지 않고 국가에 속한 안전 리비전을 게시함. */
   long createPublishedCountrySafety(long countryId, long actorId, Long previousRevision, JsonNode input) {
     return insertPublishedRevision(null, countryId, actorId, previousRevision, input);
   }
 
+  /** 이전 리비전을 기준으로 새 게시자와 게시 시각을 기록하고 안전 항목 및 출처를 연결함. */
   private long insertPublishedRevision(Long cityId, Long countryId, long actorId, Long previousRevision, JsonNode input) {
     List<SafetyInput> items = prepareSafety(previousRevision, input);
     long safetyId = jdbc.sql("""
@@ -109,6 +114,7 @@ class DraftSafetyStore {
     return safetyId;
   }
 
+  /** 안전정보 독립 게시 전후 내용을 당시 도시 게시본 ID 및 새 안전 리비전 ID와 함께 기록함. */
   void auditSafety(long cityId, long actorId, long safetyId, JsonNode before, JsonNode after) {
     jdbc.sql("""
         INSERT INTO audit_event(actor_id,city_ref_id,revision_ref_id,safety_revision_ref_id,action,before_data,after_data)
@@ -118,6 +124,7 @@ class DraftSafetyStore {
         .param("before", json.writeValueAsString(before)).param("after", json.writeValueAsString(after)).update();
   }
 
+  /** 적용 범위와 유효 기간, 신뢰 상태를 항목별로 저장하고 생성된 ID에 검수 출처를 연결함. */
   private void insertSafetyItems(long safetyId, long actorId, java.util.List<SafetyInput> items) {
     for (SafetyInput entry : items) {
       JsonNode item = entry.item();
@@ -146,6 +153,7 @@ class DraftSafetyStore {
     }
   }
 
+  /** 이전 리비전의 내용과 근거를 기준으로 검수 기록을 찾되 중복되어 대상을 특정할 수 없는 기록은 제외함. */
   private Map<SafetyEvidence, Check> previousChecks(Long revision) {
     if (revision == null) return Map.of();
     HashMap<SafetyEvidence, Check> result = new HashMap<>();
@@ -174,11 +182,14 @@ class DraftSafetyStore {
 
   private static Instant instant(OffsetDateTime value) { return value == null ? null : value.toInstant(); }
 
+  /** 이전 출처의 검수 시각과 검수자를 묶고 승계할 기록이 없으면 두 값을 모두 비워 표현함. */
   private record Check(String at, Long by) {
     static final Check NONE = new Check(null, null);
   }
 
+  /** 안전 초안의 기준 버전과 현재 게시본을 대조할 수 있도록 세 리비전 ID를 구분함. */
   private record SafetyPointers(Long published, Long base, Long draft) {}
+  /** 저장할 안전 항목과 출처별 검수 정보를 한 쌍으로 전달함. */
   private record SafetyInput(JsonNode item, java.util.List<DraftSourceStore.Link> sources) {}
 
   private static String status(JsonNode item) { return item.path("reliabilityStatus").asString("ACTIVE"); }

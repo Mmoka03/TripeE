@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+/** 현재 안전정보 출처의 점검 대상 선정과 결과 기록, 관리자 재검토 목록 조회를 담당함. */
 @Repository
 @Profile("postgres")
 public class SafetySourceCheckRepository {
@@ -16,9 +17,11 @@ public class SafetySourceCheckRepository {
     this.jdbc = jdbc;
   }
 
+  /** 관리자가 재검토할 출처의 점검 사유와 시각, 관련 도시 또는 국가를 전달함. */
   public record Pending(String sourceDocumentId, String title, String url, String outcome,
                         OffsetDateTime checkedAt, String cityId, String countryCode) {}
 
+  /** 출처와 대상 도시 또는 국가별로 점검 실패, 내용 변경, 유효 기간 경과 순으로 재검토 사유를 정함. */
   public List<Pending> pending() {
     return jdbc.sql("""
         SELECT d.id, d.title, d.url, c.checked_at, s.city_id, s.country_code,
@@ -35,6 +38,7 @@ public class SafetySourceCheckRepository {
             r.getString("city_id"), r.getString("country_code"))).list();
   }
 
+  /** URL별 트랜잭션 잠금으로 점검 요청을 직렬화하고 해당 회차에 새로 배정한 문서 ID만 반환함. */
   @Transactional
   public List<Long> claim(String url, OffsetDateTime slot) {
     jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:url, 0))")
@@ -49,6 +53,7 @@ public class SafetySourceCheckRepository {
         """).param("url", url).param("slot", slot).query(Long.class).list();
   }
 
+  /** 요청한 점검 회차가 여전히 일치하는 문서만 갱신하며 점검 실패 시 이전 해시를 유지함. */
   public void record(List<Long> ids, OffsetDateTime slot, String digest) {
     jdbc.sql("""
         UPDATE safety_source_check SET checked_at=clock_timestamp(),

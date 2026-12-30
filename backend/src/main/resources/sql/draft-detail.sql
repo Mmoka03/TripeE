@@ -1,3 +1,4 @@
+-- 초안 편집 버전과 기준 안전정보 ID를 함께 읽어 일반 수정과 독립 게시의 충돌을 구분함.
 SELECT jsonb_build_object(
   'cityId', c.id::text, 'revisionId', r.id::text, 'revisionNo', r.revision_no,
   'editVersion', r.edit_version::text, 'nameKo', r.name_ko, 'nameEn', r.name_en,

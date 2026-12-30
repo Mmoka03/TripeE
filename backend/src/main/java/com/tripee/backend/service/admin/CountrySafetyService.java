@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
+/** 일본 전역에 적용되는 안전 공지의 게시 버전과 검증 절차를 관리함. */
 @Service
 @Profile("postgres")
 public class CountrySafetyService {
@@ -35,16 +36,19 @@ public class CountrySafetyService {
     this.clock = clock;
   }
 
+  /** 게시 전 상태와 게시된 버전을 구별할 수 있는 국가별 ETag를 만듦. */
   public Versioned<JsonNode> current() {
     JsonNode value = safety.currentForCountry(COUNTRY).orElseThrow(CountrySafetyService::missing);
     JsonNode revision = value.get("revisionId");
     return new Versioned<>(value, "\"safety-JP-" + (revision.isNull() ? "empty" : revision.asString()) + "\"");
   }
 
+  /** 일본 공지에 속한 버전만 조회하고 찾을 수 없으면 404로 처리함. */
   public JsonNode revision(long id) {
     return safety.countryRevision(COUNTRY, id).orElseThrow(CountrySafetyService::missing);
   }
 
+  /** 국가 행을 잠근 뒤 세션과 버전을 재확인하고 전국 공지 범위와 게시 조건을 충족해야 변경을 확정함. */
   public Versioned<JsonNode> publish(long actor, HttpSession session, String ifMatch, JsonNode input) {
     AdminSession.requireActive(session, clock.instant());
     synchronized (session) {

@@ -8,6 +8,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.JsonNode;
 
+/** 관리자가 요청에 담은 출처 자료를 바탕으로 대표 경험 후보를 추천함. */
 @RestController
 @Profile("postgres")
 public class ExperienceSuggestionController {
@@ -17,6 +18,7 @@ public class ExperienceSuggestionController {
     this.suggestions = suggestions;
   }
 
+  /** 로그인한 관리자의 편집권과 추천 입력을 서비스에 전달함. */
   @PostMapping("/api/v1/admin/cities/{cityId}/draft/experience-suggestions")
   public ExperienceSuggestionService.Response suggest(@PathVariable String cityId,
       @RequestHeader("X-Edit-Lock-Token") String token, @RequestBody JsonNode input,

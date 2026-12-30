@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+/** 도시와 국가, 표시할 리비전을 조인해 공개 목록의 요약 정보를 구성함. */
 @Repository
 @Profile("postgres")
 @Transactional(readOnly = true)
@@ -20,6 +21,7 @@ public class QuerydslCityListRepository implements CityListRepository {
 
   public QuerydslCityListRepository(JPAQueryFactory queries) { this.queries = queries; }
 
+  /** 게시본이 없을 때만 초안을 참조하며 한영 이름과 좌표가 모두 있는 도시를 ID 순으로 조회함. */
   @Override
   public List<CitySummary> list(String countryCode) {
     QCityEntity c = QCityEntity.cityEntity;

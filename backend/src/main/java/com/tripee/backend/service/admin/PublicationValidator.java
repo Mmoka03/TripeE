@@ -11,12 +11,14 @@ import java.time.OffsetDateTime;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+/** 초안 저장보다 엄격한 공개 요건을 적용하고 게시를 가로막는 모든 위반 항목을 수집함. */
 @Component
 public class PublicationValidator {
   private static final Set<String> INSTITUTIONS = Set.of("GOVERNMENT", "OPERATOR", "TOURISM");
   private static final List<String> REVIEWED_FIELDS = List.of("kind", "assessment", "officialLevel", "scopeType",
       "originalScopeText", "cityCoverage", "cityScopeNote", "title", "body", "effectiveFrom",
       "effectiveUntil", "conflictSummary", "exceptionReason", "sources");
+  /** 필수 정보, 사진 권리, 선정한 콘텐츠와 출처를 검사하고 게시에 적용될 안전정보를 검증함. */
   public List<Violation> validate(JsonNode draft, JsonNode publishedSafety) {
     List<Violation> errors = new ArrayList<>();
     for (String field : List.of("nameKo", "nameEn", "coordinates", "tagline")) {
@@ -53,14 +55,17 @@ public class PublicationValidator {
     return errors;
   }
 
+  /** 이전 공개본 없이 안전정보를 검증하고 초안 내부 경로로 위반 사유를 반환함. */
   public List<Violation> validateSafety(JsonNode safety) {
     return validateSafety(safety, null, "/safetyDraft", true);
   }
 
+  /** 독립 게시용 안전정보를 이전 공개본과 비교하고 요청 본문 기준의 경로로 오류를 반환함. */
   public List<Violation> validateSafety(JsonNode safety, JsonNode publishedSafety) {
     return validateSafety(safety, publishedSafety, "", true);
   }
 
+  /** 검토 상태와 필수 항목을 검사하고 근거 재검증이 필요한 경우 재확인 중인 자료를 별도로 대조함. */
   private List<Violation> validateSafety(JsonNode safety, JsonNode publishedSafety, String prefix, boolean reviewEvidence) {
     List<Violation> errors = new ArrayList<>();
     String state = safety.get("reviewState").asString();
@@ -95,6 +100,7 @@ public class PublicationValidator {
     return errors;
   }
 
+  /** 확인 시각과 근거 메모가 모두 있는 출처가 하나 이상인지 검사함. */
   private static boolean hasVerifiedSource(JsonNode item) {
     for (JsonNode source : item.get("sources")) {
       if (!source.get("checkedAt").isNull() && !source.get("evidenceNote").isNull()) return true;
@@ -102,6 +108,7 @@ public class PublicationValidator {
     return false;
   }
 
+  /** 재확인 중인 항목의 문안과 출처가 직전 공개본의 활성 또는 재확인 중인 항목과 같은지 비교함. */
   private static boolean matchesPublishedEvidence(JsonNode item, JsonNode publishedSafety) {
     if (publishedSafety == null) return false;
     for (JsonNode prior : publishedSafety.path("items")) {
@@ -112,6 +119,7 @@ public class PublicationValidator {
     return false;
   }
 
+  /** 출처의 발행 기관을 확인하고 상충 자료에는 복수 원문과 요약을, 종료 자료에는 종료 후 확인 기록을 요구함. */
   private static void validateEvidence(JsonNode item, String path, List<Violation> errors) {
     String status = item.hasNonNull("reliabilityStatus") ? item.get("reliabilityStatus").asString() : "ACTIVE";
     Set<String> urls = new HashSet<>();

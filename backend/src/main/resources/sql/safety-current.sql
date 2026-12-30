@@ -1,4 +1,5 @@
 jsonb_build_object(
+    -- 도시와 국가 조회에서 공유하는 표현식으로, 게시본이 없으면 버전은 null이고 검토 상태는 미확인임.
     'revisionId', sr.id::text,
     'reviewState', COALESCE(sr.review_state, 'UNVERIFIED'),
     'publishedAt', to_char(sr.published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),

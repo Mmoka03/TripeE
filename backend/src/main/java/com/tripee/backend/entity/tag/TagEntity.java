@@ -2,6 +2,7 @@ package com.tripee.backend.entity.tag;
 
 import jakarta.persistence.*;
 
+/** 태그 코드와 한영 표기, 공개 목록에 포함할지 판단하는 활성 상태를 매핑함. */
 @Entity
 @Table(name = "tag")
 public class TagEntity {

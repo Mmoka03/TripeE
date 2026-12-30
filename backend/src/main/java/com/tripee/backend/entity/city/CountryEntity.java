@@ -2,6 +2,7 @@ package com.tripee.backend.entity.city;
 
 import jakarta.persistence.*;
 
+/** 도시 목록과 관리자 국가 선택에 사용할 국가 코드와 한영 명칭을 매핑함. */
 @Entity
 @Table(name = "country")
 public class CountryEntity {

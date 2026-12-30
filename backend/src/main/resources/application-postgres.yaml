@@ -5,6 +5,7 @@ spring:
     password: ${TRIPEE_DB_PASSWORD}
     hikari:
       schema: tripee
+  # 스키마는 별도 Flyway 작업에서 관리하므로 앱 시작 시 초기화 SQL과 Hibernate DDL을 실행하지 않음.
   sql:
     init:
       mode: never
@@ -15,4 +16,5 @@ spring:
 
 tripee:
   safety:
+    # 여기에 명시한 HTTPS 원문만 예약 점검하며 빈 값이면 외부 요청을 보내지 않음.
     monitor-urls: ${TRIPEE_SAFETY_MONITOR_URLS:}

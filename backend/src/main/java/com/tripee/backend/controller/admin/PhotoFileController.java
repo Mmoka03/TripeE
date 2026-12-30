@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 공개 화면과 관리자 미리보기에서 사용하는 크기별 사진을 제공함. */
 @RestController
 @Profile("postgres")
 public class PhotoFileController {
@@ -26,16 +27,19 @@ public class PhotoFileController {
     this.clock = clock;
   }
 
+  /** 기본 크기로 가공된 사진을 요청함. */
   @GetMapping("/api/v1/media/photo-assets/{assetId}")
   public ResponseEntity<byte[]> image(@PathVariable String assetId, HttpServletRequest request) {
     return image(assetId, request, false);
   }
 
+  /** 확대 보기에 사용할 큰 이미지를 요청함. */
   @GetMapping("/api/v1/media/photo-assets/{assetId}/large")
   public ResponseEntity<byte[]> large(@PathVariable String assetId, HttpServletRequest request) {
     return image(assetId, request, true);
   }
 
+  /** 유효한 관리자 세션과 인증 주체가 일치할 때만 관리자 조회 권한과 저장 금지 정책을 적용함. */
   private ResponseEntity<byte[]> image(String assetId, HttpServletRequest request, boolean large) {
     long id;
     try {

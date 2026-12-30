@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+/** 사진 연결 이력과 증빙 보존 기간을 기준으로 정리 대상을 선별하고 파일 삭제를 예약함. */
 @Repository
 @Profile("postgres")
 public class PhotoRetentionRepository {
@@ -17,6 +18,7 @@ public class PhotoRetentionRepository {
     this.photos = photos;
   }
 
+  /** 정리할 사진과 보존 증빙을 같은 도시 및 사진 ID로 식별함. */
   public record Ref(long city, long photo) {}
 
   private static final String UNLINKED = """
@@ -24,11 +26,13 @@ public class PhotoRetentionRepository {
       and not exists (select 1 from revision_photo r where r.photo_asset_id=a.id)
       """;
 
+  /** 업로드 후 24시간 이상 어느 리비전에도 연결된 적 없는 사진을 오래된 순서로 최대 100건 조회함. */
   public List<Ref> unlinked() {
     return jdbc.sql("select a.city_id,a.id from photo_asset a where " + UNLINKED + " order by a.uploaded_at,a.id limit 100")
         .query((rs, row) -> new Ref(rs.getLong(1), rs.getLong(2))).list();
   }
 
+  /** 도시와 사진을 잠근 뒤 미연결 조건을 다시 확인하고 삭제된 사진의 표시용 파일과 원본을 정리 대기열에 등록함. */
   @Transactional
   public void removeUnlinked(Ref ref) {
     photos.lock(ref.city(), ref.photo());
@@ -56,6 +60,7 @@ public class PhotoRetentionRepository {
         and a.rights_checked_at is not null and a.blocked_at is null)
       """;
 
+  /** 보존 기간이 지난 증빙 중 재공개되거나 보존 보류 중인 사진을 제외하고 도시와 사진 ID 쌍을 최대 100개 조회함. */
   public List<Ref> expired(int days) {
     if (days <= 0) return List.of();
     return jdbc.sql("select distinct e.city_ref_id,e.photo_ref_id from photo_rights_evidence e where " + EXPIRED
@@ -63,6 +68,7 @@ public class PhotoRetentionRepository {
         .query((rs, row) -> new Ref(rs.getLong(1), rs.getLong(2))).list();
   }
 
+  /** 증빙을 잠근 뒤 만료 조건을 다시 확인해 삭제하고 첨부 파일이 있는 경우에만 정리를 예약함. */
   @Transactional
   public void removeExpired(Ref ref, int days) {
     if (days <= 0) return;

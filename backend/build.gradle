@@ -41,12 +41,14 @@ dependencies {
   testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// 초안 검증과 화면이 같은 삽화 코드를 사용하도록 공용 목록을 클래스패스에 포함함.
 tasks.named('processResources') {
   from('../frontend/public/illustrations/catalog.json') {
     into 'illustrations'
   }
 }
 
+// 기본 빌드에서는 DB가 필요한 테스트를 분리해 외부 DB나 격리 컨테이너로 따로 실행함.
 tasks.named('test') {
   useJUnitPlatform {
     excludeTags 'postgres'
@@ -98,6 +100,7 @@ tasks.register('postgresContainerTest', Test) {
   systemProperty 'tripee.testcontainers', 'true'
   systemProperty 'tripee.draftProfile', providers.gradleProperty('draftProfile').getOrElse('false')
   systemProperty 'tripee.contract.responses', layout.buildDirectory.file('contract/responses.jsonl').get().asFile.absolutePath
+  // 이전 실행의 응답이 이번 API 계약 검증에 섞이지 않도록 출력 파일을 비움.
   doFirst {
     def output = layout.buildDirectory.file('contract/responses.jsonl').get().asFile
     output.parentFile.mkdirs()
@@ -116,6 +119,7 @@ tasks.named('jacocoTestReport', JacocoReport) {
   }
 }
 
+// 보고서 작업은 테스트를 다시 실행하지 않고 선택한 작업에서 생성한 JaCoCo 결과를 합산함.
 ['postgresCoverageReport': ['postgresTest'], 'combinedCoverageReport': ['test', 'postgresTest'],
  'postgresContainerCoverageReport': ['postgresContainerTest'],
  'combinedContainerCoverageReport': ['test', 'postgresContainerTest']].each { reportName, runs ->

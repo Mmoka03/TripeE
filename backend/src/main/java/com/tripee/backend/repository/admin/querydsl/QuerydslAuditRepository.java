@@ -17,6 +17,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+/** 관리자 작업 이력과 게시 당시의 스냅샷을 읽기 전용 트랜잭션에서 조회함. */
 @Repository
 @Profile("postgres")
 @Transactional(readOnly = true)
@@ -31,6 +32,7 @@ public class QuerydslAuditRepository implements AuditRepository {
     this.json = json;
   }
 
+  /** 이벤트 요약에 스냅샷 형식 버전과 변경 전후 JSON을 추가해 상세 이력을 구성함. */
   @Override
   public Optional<JsonNode> find(long id) {
     Tuple row = queries.select(E.id, E.cityRefId, E.revisionRefId, E.safetyRevisionRefId, A.id, A.displayName,
@@ -44,6 +46,7 @@ public class QuerydslAuditRepository implements AuditRepository {
     return Optional.of(node);
   }
 
+  /** 선택한 도시와 기준 ID 조건에 맞는 감사 이벤트의 요약만 ID 내림차순으로 조회함. */
   @Override
   public List<JsonNode> list(Long cityId, Long before, int fetchLimit) {
     // 목록에서는 큰 JSON 스냅샷을 읽지 않음.
@@ -54,6 +57,7 @@ public class QuerydslAuditRepository implements AuditRepository {
         .orderBy(E.id.desc()).limit(fetchLimit).fetch().stream().<JsonNode>map(this::summary).toList();
   }
 
+  /** 대상 도시와 리비전의 참조 ID, 작업자, 작업 종류 및 시각을 목록과 상세의 공통 형식으로 변환함. */
   private ObjectNode summary(Tuple row) {
     ObjectNode node = json.createObjectNode();
     node.put("id", text(row.get(E.id)));
@@ -70,6 +74,7 @@ public class QuerydslAuditRepository implements AuditRepository {
     return json.createObjectNode().put("id", text(row.get(A.id))).put("displayName", row.get(A.displayName));
   }
 
+  /** 게시된 리비전에 연결된 마지막 PUBLISH 이벤트의 스냅샷과 리비전의 게시자를 함께 조회함. */
   @Override
   public Optional<JsonNode> historicalPublication(long cityId, long revisionId) {
     QCityEntity c = QCityEntity.cityEntity;

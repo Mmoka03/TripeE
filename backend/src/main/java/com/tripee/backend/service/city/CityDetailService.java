@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
+/** 조회한 공개 도시 상세 정보가 사용자에게 제공할 필수 내용을 갖췄는지 검사함. */
 @Service
 @Profile("postgres")
 public class CityDetailService {
@@ -18,10 +19,12 @@ public class CityDetailService {
     this.cities = cities;
   }
 
+  /** 조회 결과가 있는 경우 공개 상태에 맞는 완전성 검사를 거침. */
   public Optional<JsonNode> find(long cityId) {
     return cities.find(cityId).map(CityDetailService::verifyPublishedFields);
   }
 
+  /** 공개 도시는 필수 콘텐츠와 출처를 검증하되 게시 후 사진이 전부 차단된 경우도 허용함. */
   private static JsonNode verifyPublishedFields(JsonNode detail) {
     if (!"PUBLIC".equals(detail.get("visibility").asString())) {
       return detail;
@@ -45,6 +48,7 @@ public class CityDetailService {
     return detail;
   }
 
+  /** 도시와 국가 안전정보에 게시 시각, 출처 및 적용 범위가 있는지 확인함. */
   private static void verifySafety(JsonNode safety) {
     require(safety.isObject() && safety.path("publishedAt").isString());
     for (JsonNode item : safety.get("items")) {
@@ -55,6 +59,7 @@ public class CityDetailService {
     }
   }
 
+  /** 콘텐츠의 제목과 본문이 문자열이고 연결된 출처가 하나 이상인지 검사함. */
   private static void verifyContent(JsonNode item) {
     require(item.get("title").isString() && item.get("body").isString());
     require(item.get("sources").isArray() && !item.get("sources").isEmpty());

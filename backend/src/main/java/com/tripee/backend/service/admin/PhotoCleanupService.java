@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+/** 저장소에서 삭제할 사진 파일을 대기 목록에 따라 주기적으로 정리함. */
 @Service
 @Profile("postgres")
 public class PhotoCleanupService {
@@ -24,6 +25,7 @@ public class PhotoCleanupService {
     this.storage = Path.of(directory).toAbsolutePath().normalize();
   }
 
+  /** 저장소 밖의 경로는 검토 대상으로 남기고 이미 사라진 파일은 삭제 완료로 처리함. */
   @Scheduled(fixedDelayString = "${tripee.photos.cleanup-delay-ms:60000}", initialDelay = 60000)
   public void cleanup() {
     for (String key : jobs.pending()) {

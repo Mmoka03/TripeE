@@ -22,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
+/** 편집 중인 초안과 출처를 검증하고 외부 추천 결과를 저장하지 않은 상태로 반환함. */
 @Service
 @Profile("postgres")
 public class ExperienceSuggestionService {
@@ -47,6 +48,7 @@ public class ExperienceSuggestionService {
     this.timeout = timeout;
   }
 
+  /** 편집권을 확인한 뒤 도시 잠금을 풀고 추천을 요청해 외부 호출 동안 다른 편집을 막지 않음. */
   public Response suggest(long cityId, long actorId, String token, HttpSession session, JsonNode request) {
     Input input = validateInput(request);
     locks.withLease(cityId, actorId, token, session, () -> {
@@ -59,6 +61,7 @@ public class ExperienceSuggestionService {
     return validateOutput(input, result);
   }
 
+  /** 요청한 초안 ID 및 편집 버전을 대조하고 전달받은 출처 문서가 모두 존재하는지 확인함. */
   private void verifyDraftAndSources(long cityId, Input input) {
     JsonNode draft = drafts.find(cityId).orElseThrow(() ->
         new ApiException(HttpStatus.NOT_FOUND, "DRAFT_NOT_FOUND", "초안을 찾을 수 없어요."));
@@ -72,6 +75,7 @@ public class ExperienceSuggestionService {
     }
   }
 
+  /** 제공자 응답을 제한 시간까지 기다리며 시간 초과나 호출 스레드 중단 시 작업 취소를 요청함. */
   private JsonNode requestSuggestions(List<SourceInput> inputs) {
     Future<JsonNode> future = executor.submit(() -> provider.generate(inputs));
     try {
@@ -89,6 +93,7 @@ public class ExperienceSuggestionService {
     }
   }
 
+  /** 초안 버전 형식과 출처 개수, 개별 본문 길이 및 전체 입력 길이를 검사함. */
   private Input validateInput(JsonNode request) {
     if (!fields(request, Set.of("expectedRevisionId", "expectedEditVersion", "sources"))) throw malformed();
     String revision = numeric(request.get("expectedRevisionId"), false);
@@ -112,6 +117,7 @@ public class ExperienceSuggestionService {
     return new Input(revision, version, List.copyOf(result));
   }
 
+  /** 추천 수와 문구 길이를 확인하고 각 추천이 입력으로 받은 출처만 중복 없이 인용하는지 검사함. */
   private Response validateOutput(Input input, JsonNode result) {
     if (!fields(result, Set.of("experiences", "warnings")) || !result.get("experiences").isArray()
         || result.get("experiences").size() > 5 || !result.get("warnings").isArray()) throw invalidOutput();
@@ -146,6 +152,7 @@ public class ExperienceSuggestionService {
         && node.asString().codePointCount(0, node.asString().length()) <= max;
   }
 
+  /** 숫자 문자열의 범위와 표기법을 확인하되 편집 버전에는 0을 허용함. */
   private static String numeric(JsonNode node, boolean zeroAllowed) {
     if (node == null || !node.isString()) throw malformed();
     String value = node.asString();
@@ -174,6 +181,7 @@ public class ExperienceSuggestionService {
     return new ApiException(HttpStatus.BAD_GATEWAY, "AI_UPSTREAM_ERROR", "AI 요청을 처리할 수 없습니다.");
   }
 
+  /** 서비스 종료 시 진행 중인 추천 작업의 중단을 요청함. */
   @PreDestroy
   public void shutdown() {
     executor.shutdownNow();
@@ -182,6 +190,7 @@ public class ExperienceSuggestionService {
   private record Input(String revisionId, String editVersion, List<SourceInput> sources) {}
   public record SourceInput(String sourceDocumentId, String text) {}
   public record Experience(String title, String body, List<String> sourceDocumentIds) {}
+  /** 추천의 기준이 된 초안 버전과 저장 여부를 추천 항목 및 경고와 함께 전달함. */
   public record Response(String basedOnRevisionId, String basedOnEditVersion, boolean persisted,
                          List<Experience> experiences, List<String> warnings) {}
 }

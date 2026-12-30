@@ -35,12 +35,14 @@ import org.springframework.web.multipart.MultipartFile;
 /** 원본은 비공개로 보존하고, 화면에 사용할 두 크기만 메타데이터 없이 다시 인코딩함. */
 public final class PhotoImageStore {
   private final Path storage;
+  /** 화면용 사진 두 장과 원본의 저장 키, 원본 바이트의 해시를 묶어 전달함. */
   public record Stored(String panelKey, String largeKey, String originalKey, String sha256) {}
 
   public PhotoImageStore(Path storage) {
     this.storage = storage.toAbsolutePath().normalize();
   }
 
+  /** 원본을 보존하고 방향을 보정한 두 크기의 JPEG를 생성하며 저장 실패 시 생성 파일을 정리함. */
   public Stored save(MultipartFile file) {
     if (file.isEmpty() || file.getSize() > 10L * 1024 * 1024) {
       throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE", "사진 크기를 확인해 주세요.");
@@ -69,6 +71,7 @@ public final class PhotoImageStore {
     }
   }
 
+  /** 저장할 상위 디렉터리를 만들고 실제 경로가 사진 저장소 안에 있는지 검사함. */
   private Path destination(String key) throws IOException {
     Path path = storage.resolve(key);
     Files.createDirectories(path.getParent());
@@ -76,10 +79,12 @@ public final class PhotoImageStore {
     return path;
   }
 
+  /** 등록되지 않은 사진의 원본과 두 크기의 가공 파일을 정리함. */
   public void discard(Stored stored) {
     discard(stored, null);
   }
 
+  /** 각 파일의 삭제를 개별적으로 시도하고 정리 중 오류가 나면 최초 실패의 부가 예외로 남김. */
   void discard(Stored stored, Throwable failure) {
     if (stored == null) return;
     for (String key : new String[]{stored.panelKey(),stored.largeKey(),stored.originalKey()}) {
@@ -102,6 +107,7 @@ public final class PhotoImageStore {
     }
   }
 
+  /** 선언한 형식을 실제 이미지 형식과 대조하고 전체 픽셀 수를 제한한 뒤 첫 이미지를 읽음. */
   private static BufferedImage decode(byte[] bytes, String declared) {
     try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
       Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
@@ -128,6 +134,7 @@ public final class PhotoImageStore {
     }
   }
 
+  /** 원본보다 확대하지 않고 긴 변을 제한하며 방향과 반전을 적용해 메타데이터 없는 JPEG를 기록함. */
   private static void render(BufferedImage image, int orientation, int limit, float quality, Path path) throws IOException {
     double ratio = Math.min(1d, (double)limit / Math.max(image.getWidth(), image.getHeight()));
     int w = Math.max(1, (int)Math.round(image.getWidth()*ratio));
@@ -166,7 +173,7 @@ public final class PhotoImageStore {
     }
   }
 
-  // JPEG APP1, PNG eXIf, WebP EXIF 구간에서만 TIFF의 첫 디렉터리를 확인함.
+  /** JPEG APP1, PNG eXIf, WebP EXIF의 첫 TIFF 디렉터리에서 방향을 읽고 유효한 값이 없으면 기본 방향을 반환함. */
   static int orientation(byte[] b) {
     if (b.length < 12) return 1;
     ByteBuffer data = ByteBuffer.wrap(b);

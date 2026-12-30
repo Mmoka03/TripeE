@@ -9,6 +9,7 @@ WITH visible_city AS (
            ) AS summary
     FROM city c
     JOIN country k ON k.id = c.country_id
+    -- 게시본을 우선하고 게시 이력이 없는 준비 중 도시의 지도 요약에는 초안을 사용함.
     JOIN city_revision r ON r.id = COALESCE(c.published_revision_id, c.draft_revision_id)
     WHERE c.id = :cityId AND c.visibility IN ('PREPARING', 'PUBLIC')
       AND r.name_ko IS NOT NULL AND r.name_en IS NOT NULL

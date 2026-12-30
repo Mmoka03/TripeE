@@ -24,6 +24,7 @@ class DraftContentStore {
     this.sourceStore = sourceStore;
   }
 
+  /** 태그와 사진 소속, 출처를 확인하고 순서 교환 중 중복을 허용하도록 표시 순서의 유일성 검사를 지연함. */
   void replace(long cityId, long revision, long actorId, JsonNode before, JsonNode input) {
     for (int i = 0; i < input.get("tagIds").size(); i++) {
       JsonNode tag = input.get("tagIds").get(i);

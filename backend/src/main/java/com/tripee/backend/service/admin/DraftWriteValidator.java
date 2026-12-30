@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+/** 저장 가능한 초안의 구조와 값 범위를 검사하고 위반한 요청 항목의 경로를 알려 줌. */
 @Component
 public class DraftWriteValidator {
   private static final Pattern EXCESS_PRECISION = Pattern.compile("[.][0-9]{7}");
@@ -28,6 +29,7 @@ public class DraftWriteValidator {
   private static final Set<String> SAFETY_REVIEW_FIELDS =
       Set.of("reliabilityStatus", "conflictSummary", "exceptionReason");
 
+  /** 배포된 삽화 목록을 읽어 코드의 형식과 중복 여부를 확인하고 빈 목록을 거부함. */
   private static Set<String> loadIllustrationCodes() {
     try (InputStream input = new ClassPathResource("illustrations/catalog.json").getInputStream()) {
       HashSet<String> codes = new HashSet<>();
@@ -44,6 +46,7 @@ public class DraftWriteValidator {
     }
   }
 
+  /** 기본 정보, 태그, 사진, 콘텐츠를 검사하고 안전정보 초안이 있으면 함께 검증함. */
   public void validate(JsonNode draft) {
     objectFields(draft, DRAFT_FIELDS, "");
     validateBasicInfo(draft);
@@ -61,6 +64,7 @@ public class DraftWriteValidator {
     coordinates(draft.get("coordinates"));
   }
 
+  /** 태그 ID의 형식을 확인하고 같은 태그가 두 번 연결되는 것을 막음. */
   private static void validateTags(JsonNode draft) {
     JsonNode tags = array(draft.get("tagIds"), "/tagIds");
     Set<Long> tagIds = new HashSet<>();
@@ -69,6 +73,7 @@ public class DraftWriteValidator {
     }
   }
 
+  /** 사진과 표시 순서의 중복을 검사하고 선택 입력인 초점 좌표는 두 축을 함께 받음. */
   private static void validatePhotos(JsonNode draft) {
     JsonNode photos = array(draft.get("photos"), "/photos");
     Set<Long> assets = new HashSet<>();
@@ -95,6 +100,7 @@ public class DraftWriteValidator {
     }
   }
 
+  /** 콘텐츠 ID와 종류별 표시 순서의 중복을 막고 대표 경험에만 삽화 코드를 허용함. */
   private static void validateContentItems(JsonNode draft) {
     JsonNode items = array(draft.get("contentItems"), "/contentItems");
     Set<Long> itemIds = new HashSet<>();
@@ -121,11 +127,12 @@ public class DraftWriteValidator {
     }
   }
 
-  // 일반 초안, 독립 게시, 재검토에서 요청 본문의 위치만 달리하고 같은 입력 규칙을 사용함.
+  /** 독립 게시 본문의 최상위부터 검증하며 일반 초안과 재검토에도 같은 안전정보 입력 규칙을 적용함. */
   public void validateSafety(JsonNode safety) {
     validateSafety(safety, "");
   }
 
+  /** 안전정보의 발령 상태, 유효 기간 및 출처 조합을 검증하고 요청 내 위치를 오류 경로에 반영함. */
   public void validateSafety(JsonNode safety, String prefix) {
     objectFields(safety, Set.of("reviewState", "items"), prefix);
     if (!Set.of("UNVERIFIED", "PARTIAL", "CHECKED").contains(text(safety.get("reviewState"), prefix + "/reviewState")))
@@ -179,6 +186,7 @@ public class DraftWriteValidator {
     }
   }
 
+  /** 중복 출처를 거부하고 새로 확인하는 출처에는 근거 메모를 요구함. */
   private static void sources(JsonNode sourceList, String path, boolean safety) {
     Set<Long> ids = new HashSet<>();
     JsonNode sources = array(sourceList, path);
@@ -197,6 +205,7 @@ public class DraftWriteValidator {
     }
   }
 
+  /** 좌표가 있으면 위도와 경도를 함께 받고 각 축의 허용 범위를 확인함. */
   private static void coordinates(JsonNode coordinates) {
     if (coordinates.isNull()) return;
     objectFields(coordinates, Set.of("latitude", "longitude"), "/coordinates");
@@ -219,6 +228,7 @@ public class DraftWriteValidator {
     objectFields(value, fields, Set.of(), path);
   }
 
+  /** 필수 필드 누락과 미지원 필드를 정렬된 순서로 검사하고 JSON Pointer에 쓰일 이름을 이스케이프함. */
   private static void objectFields(JsonNode value, Set<String> fields, Set<String> optional, String path) {
     if (value == null || !value.isObject()) invalid(path, "입력 항목을 확인해 주세요.");
     for (String field : fields.stream().sorted().toList()) {
@@ -229,6 +239,7 @@ public class DraftWriteValidator {
     }
   }
 
+  /** 문자열로 전달된 식별자의 표기와 양의 정수 범위를 검사함. */
   static long id(JsonNode value, String path) {
     String raw = text(value, path);
     try {
@@ -250,6 +261,7 @@ public class DraftWriteValidator {
     return value.asString();
   }
 
+  /** 값이 {@code null}이면 허용하고 문자열이면 공백과 최대 길이를 검사함. */
   private static void nullableText(JsonNode value, int max, String path) {
     if (value.isNull()) return;
     String text = text(value, path);
@@ -260,6 +272,7 @@ public class DraftWriteValidator {
     if (!value.isNull() && !allowed.contains(text(value, path))) invalid(path, "허용된 항목을 선택해 주세요.");
   }
 
+  /** 시간대가 지정된 시각만 허용하고 소수 초 정밀도를 마이크로초까지 제한함. */
   private static Instant instant(JsonNode value, String path) {
     if (value.isNull()) return null;
     String raw = text(value, path);

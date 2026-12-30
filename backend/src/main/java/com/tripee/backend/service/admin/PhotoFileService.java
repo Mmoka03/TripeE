@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 
+/** 요청자의 조회 범위에서 제공 가능한 가공 사진을 찾아 파일 유형과 함께 반환함. */
 @Service
 @Profile("postgres")
 public class PhotoFileService {
@@ -22,10 +23,12 @@ public class PhotoFileService {
     this.storage = Path.of(directory).toAbsolutePath().normalize();
   }
 
+  /** 기본 크기의 사진을 읽음. */
   public Image read(long id, boolean administrator) {
     return read(id, administrator, false);
   }
 
+  /** 저장소 내부의 실제 경로와 크기를 확인하고 파일 헤더에서 JPEG, PNG 또는 WebP 유형을 판별함. */
   public Image read(long id, boolean administrator, boolean large) {
     String key = photos.storageKey(id, administrator, large).orElseThrow(PhotoFileService::notFound);
     try {

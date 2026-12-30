@@ -9,8 +9,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+/** 사진 정리 작업의 실행 대상과 재시도 일정을 저장 키별로 관리함. */
 @Profile("postgres")
 public interface PhotoCleanupJobJpaRepository extends Repository<PhotoCleanupJobEntity, String> {
+  /** 실행 시각이 된 항목에서 사진이나 증빙이 참조하는 파일을 빼고 예정 시각 순으로 조회함. */
   @Query(value = """
       select j.storage_key from photo_cleanup_job j
       where j.next_attempt_at <= CURRENT_TIMESTAMP
@@ -20,11 +22,12 @@ public interface PhotoCleanupJobJpaRepository extends Repository<PhotoCleanupJob
       """, nativeQuery = true)
   List<String> pending(Pageable page);
 
+  /** 정리가 완료된 저장 키에 해당하는 작업 행을 삭제함. */
   @Modifying
   @Query("delete from PhotoCleanupJobEntity j where j.storageKey = :key")
   void deleteCompleted(@Param("key") String key);
 
-  // 삭제 불가 키와 8회 연속 실패한 건은 행을 보존하고 자동 재시도 대상에서 제외한다.
+  /** 실행 시각이 된 작업의 재시도 간격을 두 배씩 늘리고 삭제 불가 키나 8회 연속 실패한 작업은 자동 재시도에서 제외함. */
   @Modifying
   @Query(value = """
       UPDATE photo_cleanup_job

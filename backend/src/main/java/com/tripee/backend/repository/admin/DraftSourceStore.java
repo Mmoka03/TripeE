@@ -21,6 +21,7 @@ class DraftSourceStore {
     this.json = json;
   }
 
+  /** 요청 항목의 출처 ID를 중복 없이 모아 실제로 등록된 문서의 ID만 반환함. */
   Set<Long> existingIds(JsonNode items) {
     HashSet<Long> requested = new HashSet<>();
     for (JsonNode item : items) {
@@ -35,6 +36,7 @@ class DraftSourceStore {
         """).param("ids", json.writeValueAsString(requested)).query(Long.class).list());
   }
 
+  /** 출처별 근거와 재확인 여부, 유지할 기존 검수 시각과 검수자를 함께 전달함. */
   record Link(long id, String note, String excerpt, boolean confirm, String checkedAt, Long checkedBy) {}
 
   // checkedAt과 checkedBy에는 서버가 찾은 기존 기록만 전달된다.
@@ -45,18 +47,21 @@ class DraftSourceStore {
         id bigint, note text, excerpt text, confirm boolean, "checkedAt" timestamptz, "checkedBy" bigint)
       """;
 
+  /** 콘텐츠 출처를 연결하고 확인 요청이 있으면 현재 관리자와 트랜잭션 시각을 기록함. */
   void insertContent(long item, long actor, List<Link> links) {
     insert("""
         INSERT INTO content_source(content_item_id,source_document_id,evidence_note,checked_at,checked_by)
         """ + VALUES.formatted(""), item, actor, links);
   }
 
+  /** 안전정보의 출처와 검수 정보에 근거로 사용한 원문 발췌를 함께 저장함. */
   void insertSafety(long item, long actor, List<Link> links) {
     insert("""
         INSERT INTO safety_source(safety_item_id,source_document_id,evidence_note,checked_at,checked_by,evidence_excerpt)
         """ + VALUES.formatted(", e.excerpt"), item, actor, links);
   }
 
+  /** 항목에 연결할 출처가 있을 때만 JSON 배열을 전달해 한 번에 저장함. */
   private void insert(String sql, long item, long actor, List<Link> links) {
     if (links.isEmpty()) return;
     jdbc.sql(sql).param("item", item).param("actor", actor)

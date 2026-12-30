@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
+/** 저장소의 활성 태그 조회 결과를 공개 API에 전달함. */
 @Service
 @Profile("postgres")
 public class TagServiceImpl implements TagService {
@@ -14,6 +15,7 @@ public class TagServiceImpl implements TagService {
     this.tags = tags;
   }
 
+  /** 공개 목록에 비활성 태그가 노출되지 않도록 활성 태그만 조회함. */
   public List<TagRepository.PublicTag> listActive() {
     return tags.listActive();
   }

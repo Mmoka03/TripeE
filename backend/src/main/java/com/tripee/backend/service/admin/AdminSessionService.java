@@ -19,6 +19,7 @@ import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.ObjectProvider;
 
+/** 관리자 자격 증명과 HTTP 세션, Spring Security 인증 상태의 생명주기를 관리함. */
 @Service
 @Profile("postgres")
 public class AdminSessionService {
@@ -35,6 +36,7 @@ public class AdminSessionService {
     this.locks = locks;
   }
 
+  /** 활성 계정의 비밀번호를 검사한 뒤 세션 ID를 교체하고 인증 정보를 저장하며 기존 CSRF 토큰을 비움. */
   public AdminSession.View login(String loginId, String password, HttpServletRequest request, HttpServletResponse response) {
     if (loginId == null || loginId.isBlank() || loginId.length() > 64
         || password == null || password.isBlank() || password.length() > 1024) {
@@ -65,10 +67,12 @@ public class AdminSessionService {
     return state.view(clock.instant(), false);
   }
 
+  /** 유휴 만료 시각을 연장하지 않고 현재 로그인 정보를 조회함. */
   public AdminSession.View current(HttpServletRequest request) {
     return state(request).view(clock.instant(), false);
   }
 
+  /** 입력, 클릭, 화면 이동만 관리자 활동으로 인정해 유휴 만료 시각을 갱신함. */
   public AdminSession.View activity(String event, HttpServletRequest request) {
     if (event == null || !List.of("INPUT", "CLICK", "NAVIGATION").contains(event)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "활동 종류를 확인해 주세요.");
@@ -76,6 +80,7 @@ public class AdminSessionService {
     return state(request).view(clock.instant(), true);
   }
 
+  /** 세션에 연결된 편집권을 반납한 뒤 세션과 인증 정보를 정리함. */
   public void logout(HttpServletRequest request) {
     EditLockService service = locks.getIfAvailable();
     if (service != null) service.releaseSession(request.getSession(false));

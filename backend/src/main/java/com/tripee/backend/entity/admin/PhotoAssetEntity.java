@@ -3,6 +3,7 @@ package com.tripee.backend.entity.admin;
 import jakarta.persistence.*;
 import java.time.Instant;
 
+/** 도시별 사진의 저장 키와 출처, 이용 조건, 권리 확인 시각을 매핑함. */
 @Entity
 @Table(name = "photo_asset")
 public class PhotoAssetEntity {

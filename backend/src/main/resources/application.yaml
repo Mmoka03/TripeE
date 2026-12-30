@@ -8,6 +8,7 @@ spring:
     problemdetails:
       enabled: true
   servlet:
+    # 사진과 증빙을 한 요청에 담을 수 있도록 개별 파일과 전체 요청에 서로 다른 한도를 적용함.
     multipart:
       max-file-size: 10MB
       max-request-size: 21MB

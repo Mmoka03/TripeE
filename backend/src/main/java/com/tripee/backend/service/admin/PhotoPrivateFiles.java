@@ -14,6 +14,7 @@ import javax.imageio.stream.ImageInputStream;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
 
+/** 비공개 권리 증빙을 저장하고 원본 또는 증빙 폴더에서만 다운로드할 파일을 읽음. */
 final class PhotoPrivateFiles {
   private static final int LIMIT = 10 * 1024 * 1024;
   private final Path root;
@@ -22,6 +23,7 @@ final class PhotoPrivateFiles {
     this.root = root;
   }
 
+  /** 첨부한 증빙의 크기와 형식을 검사한 뒤 임의의 키로 저장하고 쓰기 실패 시 잔여 파일을 정리함. */
   String saveEvidence(MultipartFile file) {
     if (file == null) return null;
     if (file.isEmpty() || file.getSize() > LIMIT) {
@@ -46,6 +48,7 @@ final class PhotoPrivateFiles {
     }
   }
 
+  /** 실제 형식과 요청에 명시한 형식이 일치하고 픽셀 수 제한을 만족하는 JPEG와 PNG만 허용함. */
   private static String validate(byte[] bytes, String type) {
     try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
       Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
@@ -72,6 +75,7 @@ final class PhotoPrivateFiles {
     return new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "증빙은 JPEG 또는 PNG만 지원해요.");
   }
 
+  /** 증빙 저장을 취소하고 삭제 도중 발생한 오류를 원래 예외에 덧붙임. */
   void discard(String key, Throwable failure) {
     if (key == null) return;
     try {
@@ -81,6 +85,7 @@ final class PhotoPrivateFiles {
     }
   }
 
+  /** 지정된 폴더의 실제 파일만 열고 읽는 도중에도 최대 크기를 초과하지 않았는지 확인함. */
   byte[] read(String folder, String key) {
     try {
       Path path = root.resolve(key).normalize();

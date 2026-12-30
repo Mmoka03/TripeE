@@ -23,6 +23,7 @@ public class JdbcAdminCityCommands {
     this.json = json;
   }
 
+  /** 국가 존재 여부를 확인하고 도시와 첫 리비전을 연결한 뒤 초안 생성 이력을 기록함. */
   public CreatedCityIds create(
       long countryId, long actorId, String nameKo, String nameEn, String tagline,
       BigDecimal latitude, BigDecimal longitude) {
@@ -59,11 +60,13 @@ public class JdbcAdminCityCommands {
     return new CreatedCityIds(cityId, revisionId);
   }
 
+  /** 현재 게시본과 초안 참조를 유지한 채 도시의 공개 상태만 갱신함. */
   public void setVisibility(long cityId, String visibility) {
     jdbc.sql("UPDATE city SET visibility=:visibility WHERE id=:id")
         .param("visibility", visibility).param("id", cityId).update();
   }
 
+  /** 공개에서 비공개로 바뀐 경우에만 UNPUBLISH로 구분해 변경 전후 도시 정보를 기록함. */
   public void recordVisibility(long cityId, long actorId, City before, City after) {
     jdbc.sql("""
         INSERT INTO audit_event(actor_id, city_ref_id, action, before_data, after_data)
@@ -74,6 +77,7 @@ public class JdbcAdminCityCommands {
         .param("before", json.writeValueAsString(before)).param("after", json.writeValueAsString(after)).update();
   }
 
+  /** 삭제 전 리비전과 연결 정보를 감사 이력에 남기고 사진 파일 정리를 예약한 뒤 참조를 해제하고 도시를 삭제함. */
   public void delete(long cityId, long actorId) {
     String snapshot = jdbc.sql("""
         SELECT jsonb_build_object('city',to_jsonb(c),'country',to_jsonb(k),

@@ -25,6 +25,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** 도시별 편집권을 로그인 세션과 편집 창에 연결하고 같은 도시에 대한 변경을 직렬화함. */
 @Service
 @Profile("postgres")
 public class EditLockService {
@@ -40,6 +41,7 @@ public class EditLockService {
     this.clock = clock;
   }
 
+  /** 도시 행을 잠근 뒤 만료되지 않은 편집권만 소유자와 만료 시각을 포함해 반환함. */
   public View view(long cityId) {
     return transactions.execute(status -> {
       locks.lockCity(cityId);
@@ -50,6 +52,7 @@ public class EditLockService {
     });
   }
 
+  /** 유효한 편집권이 없는 도시에 새 토큰을 발급하고 토큰 해시를 세션 및 저장소와 연결함. */
   public Lease acquire(long cityId, long actorId, UUID editorId, HttpSession session) {
     synchronized (session) {
       byte[] bytes = new byte[32];
@@ -73,6 +76,7 @@ public class EditLockService {
     }
   }
 
+  /** 도시 잠금을 얻은 시점을 기준으로 세션과 소유자를 재확인한 뒤 만료 시각을 갱신함. */
   public Heartbeat heartbeat(long cityId, long actorId, String token, HttpSession session) {
     synchronized (session) {
       return transactions.execute(status -> {
@@ -87,7 +91,7 @@ public class EditLockService {
     }
   }
 
-  // 같은 로그인 세션의 본인 편집만 재개함. 확인 중 다른 창이 재개했다면 다시 확인해야 함.
+  /** 같은 세션에서 본인이 확인한 편집 창이 여전히 소유자일 때만 새 창의 토큰으로 교체함. */
   public Lease resume(long cityId, long actorId, UUID expectedEditorId, UUID editorId, HttpSession session) {
     synchronized (session) {
       byte[] bytes = new byte[32];
@@ -115,6 +119,7 @@ public class EditLockService {
     }
   }
 
+  /** 유효한 편집권은 소유자를 검증해 반납하고 이미 만료됐다면 세션 기록만 정리함. */
   public void release(long cityId, long actorId, String token, HttpSession session) {
     synchronized (session) {
       transactions.executeWithoutResult(status -> {
@@ -130,7 +135,7 @@ public class EditLockService {
     }
   }
 
-  // 게시·삭제로 DB의 잠금이 사라진 경우에만 withLease 안에서 호출한다.
+  /** 게시·삭제로 DB 잠금이 사라질 때 {@code withLease} 안에서 호출함. 롤백 시 편집권을 보존하도록 커밋 후에만 기존 세션 연결을 제거함. */
   void forgetAfterCommit(long cityId, HttpSession session) {
     Map<Long, Binding> active = bindings(session);
     Binding original = active.get(cityId);
@@ -145,6 +150,7 @@ public class EditLockService {
     });
   }
 
+  /** 도시 ID 순으로 잠금을 얻고 로그아웃하는 세션에 저장된 토큰과 일치하는 편집권만 해제함. */
   public void releaseSession(HttpSession session) {
     synchronized (session) {
       HashMap<Long, Binding> snapshot = new HashMap<>(bindings(session));
@@ -157,7 +163,7 @@ public class EditLockService {
     }
   }
 
-  // 도시 행 잠금과 세션 모니터를 유지하며 같은 트랜잭션에서 세션·편집권을 검사함.
+  /** 도시 행 잠금과 세션 모니터를 유지한 채 세션과 편집권을 재확인하고 같은 트랜잭션에서 작업을 실행함. */
   public <T> T withLease(long cityId, long actorId, String token, HttpSession session,
                          Supplier<T> operation) {
     synchronized (session) {
@@ -171,6 +177,7 @@ public class EditLockService {
     }
   }
 
+  /** 편집권이 만료되지 않았고 관리자, 세션의 창 ID와 요청 토큰이 모두 일치하는지 확인함. */
   private EditLockRepository.Lock requireOwner(long cityId, long actorId, String token, HttpSession session, Instant now) {
     EditLockRepository.Lock current = locks.find(cityId)
         .orElseThrow(() -> conflict("EDIT_LOCK_EXPIRED", "편집권이 만료되었습니다."));
@@ -185,6 +192,7 @@ public class EditLockService {
     return current;
   }
 
+  /** 로그인 세션별로 편집 중인 도시와 해당 창의 토큰 해시를 보관함. */
   @SuppressWarnings("unchecked")
   private static Map<Long, Binding> bindings(HttpSession session) {
     Map<Long, Binding> bindings = (Map<Long, Binding>) session.getAttribute(BINDINGS);
@@ -214,6 +222,7 @@ public class EditLockService {
   private record Binding(String hash, UUID editorId) implements Serializable {}
   public record Actor(String id, String displayName) {}
   public record View(boolean isLocked, Actor owner, UUID editorInstanceId, Instant expiresAt, Instant serverTime) {}
+  /** 편집 창이 이후 요청에 사용할 토큰, 갱신 주기 및 서버 기준 만료 시각을 전달함. */
   public record Lease(String cityId, Actor owner, UUID editorInstanceId, String leaseToken,
                       Instant expiresAt, Instant serverTime, int heartbeatIntervalSeconds, int leaseDurationSeconds) {}
   public record Heartbeat(Instant expiresAt, Instant serverTime) {}
