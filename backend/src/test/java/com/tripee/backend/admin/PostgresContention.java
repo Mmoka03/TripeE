@@ -2,6 +2,7 @@ package com.tripee.backend.admin;
 
 import com.tripee.backend.common.exception.ApiException;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -11,6 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -26,23 +29,33 @@ record PostgresContention(TransactionTemplate transactions, JdbcClient jdbc) {
   }
 
   /**
-   * 첫 요청이 잠금을 보유한 동안 별도 연결에서 두 번째 요청을 실행함.
+   * 외부 트랜잭션이 없는 테스트에서 호출함. 첫 요청이 잠금을 보유한 동안 별도 연결에서 두 번째 요청을 실행함.
    * 실제 대기가 확인되면 첫 요청을 커밋하고 두 번째 요청의 결과나 예외를 호출자에게 전달함.
    */
   <T> T run(Runnable first, Supplier<T> second) throws Exception {
-    var waitingPid = new AtomicInteger();
-    var observed = new AtomicBoolean();
+    AtomicInteger waitingPid = new AtomicInteger();
+    AtomicBoolean observed = new AtomicBoolean();
+    CompletableFuture<Boolean> firstCommitted = new CompletableFuture<>();
     FutureTask<T> task = new FutureTask<>(() -> transactions.execute(status -> {
       waitingPid.set(prepareConnection());
       T result = second.get();
-      // 대기 확인 실패로 첫 요청의 잠금이 풀리더라도 뒤늦게 끝난 두 번째 요청은 롤백함.
-      if (!observed.get() || Thread.currentThread().isInterrupted()) status.setRollbackOnly();
+      // 첫 요청이 롤백돼도 DB 잠금은 풀림. 커밋 확인 전에는 두 번째 요청의 변경을 확정하지 않음.
+      if (!observed.get() || !firstCommitted.orTimeout(5, TimeUnit.SECONDS).join()
+          || Thread.currentThread().isInterrupted()) {
+        throw new AssertionError("첫 요청의 커밋 또는 잠금 대기를 확인하지 못해 두 번째 요청을 롤백합니다.");
+      }
       return result;
     }));
     Thread worker = Thread.ofPlatform().daemon().name("postgres-lock-waiter").unstarted(task);
     try {
       transactions.executeWithoutResult(status -> {
         int ownerPid = prepareConnection();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+          @Override
+          public void afterCompletion(int completionStatus) {
+            firstCommitted.complete(completionStatus == STATUS_COMMITTED);
+          }
+        });
         first.run();
         worker.start();
         awaitBlock(ownerPid, waitingPid, task);
