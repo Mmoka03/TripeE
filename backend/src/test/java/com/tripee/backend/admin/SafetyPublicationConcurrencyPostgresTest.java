@@ -89,7 +89,7 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     ApiException conflict = contention.conflict(() -> publishSafety("검토 중 다시 변경"),
         () -> review(draftBeforeReview, intermediate.value(), "오래된 검토"));
     Versioned<JsonNode> latestSafety = safety.current(city);
-    assertSafetyConflict(conflict, intermediate.value(), latestSafety.value());
+    assertSafetyConflict(conflict, intermediate.value(), latestSafety.value(), "검토 중 다시 변경");
     assertThat(currentDraft().value()).isEqualTo(draftBeforeReview);
     List<JsonNode> events = audit.list(city, null, 10);
     assertThat(events.getFirst().get("action").asString()).isEqualTo("SAFETY_PUBLISH");
@@ -135,7 +135,7 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     ApiException conflict = contention.conflict(() -> publishSafety("미리보기 이후 변경"),
         () -> drafts.publish(city, 1, lease, expected, editor));
     JsonNode latestSafetyData = safety.current(city).value();
-    assertSafetyConflict(conflict, baseSafetyData, latestSafetyData);
+    assertSafetyConflict(conflict, baseSafetyData, latestSafetyData, "미리보기 이후 변경");
     assertThat(currentDraft().value()).isEqualTo(reviewed);
     assertThat(cities.find(city).publishedRevisionId()).isNull();
     assertThat(actions()).doesNotContain("PUBLISH");
@@ -159,6 +159,7 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     assertThat(conflict.code()).isEqualTo("SAFETY_VERSION_MISMATCH");
     JsonNode current = safety.current(city).value();
     assertThat(current.get("revisionId")).isEqualTo(reviewed.at("/safetyDraft/revisionId"));
+    assertThat(current.at("/items/0/title").asString()).isEqualTo("전체 게시에 포함한 안전정보");
     assertThat(current.at("/publishedBy/id").asString()).isEqualTo("1");
     assertThat(safetyRevisionCount()).isEqualTo(2);
     assertThat(actions()).containsOnlyOnce("PUBLISH", "SAFETY_PUBLISH");
@@ -210,6 +211,44 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     assertThat(history.getFirst().get("safetyRevisionRefId")).isEqualTo(retriedSafety.value().get("revisionId"));
   }
 
+  /**
+   * 안전 초안을 최신 공개본에 맞춰 재검토하다 감사 기록에 실패하면 기존 기준 버전과 검토 내용이 함께 복구되어야 함.
+   * 같은 초안으로 재시도하면 공개본은 유지되고 변경 전후를 담은 수정 이력만 한 건 추가되어야 함.
+   */
+  @Test
+  @EnabledIfSystemProperty(named = "tripee.testcontainers", matches = "true")
+  void failedReviewAuditRestoresDraftAndAllowsRetryAgainstLatestSafety() {
+    JsonNode original = publishSafety("이전 공개본").value();
+    review(general, original, "보존할 검토 내용");
+    Versioned<JsonNode> before = currentDraft();
+    Versioned<JsonNode> latest = publishSafety("새 공개본");
+    List<JsonNode> history = audit.list(city, null, 10);
+    long revisions = safetyRevisionCount();
+
+    PostgresFailureGuard.rejectAudit(city, "UPDATE_DRAFT",
+        () -> review(before.value(), latest.value(), "재검토 완료"));
+    assertThat(currentDraft()).isEqualTo(before);
+    assertThat(safety.current(city)).isEqualTo(latest);
+    assertThat(safetyRevisionCount()).isEqualTo(revisions);
+    assertThat(audit.list(city, null, 10)).isEqualTo(history);
+
+    JsonNode retried = review(before.value(), latest.value(), "재검토 완료");
+    assertThat(currentDraft().value()).isEqualTo(retried);
+    assertThat(retried.get("baseSafetyRevisionId")).isEqualTo(latest.value().get("revisionId"));
+    assertThat(retried.at("/safetyDraft/items/0/title").asString()).isEqualTo("재검토 완료");
+    assertThat(retried.get("editVersion").asLong()).isEqualTo(before.value().get("editVersion").asLong() + 1);
+    assertGeneralContent(retried);
+    assertThat(safety.current(city)).isEqualTo(latest);
+    assertThat(safetyRevisionCount()).isEqualTo(revisions);
+    List<JsonNode> events = audit.list(city, null, 10);
+    assertThat(events).hasSize(history.size() + 1);
+    assertThat(events.subList(1, events.size())).isEqualTo(history);
+    JsonNode event = audit.find(events.getFirst().get("id").asLong()).orElseThrow();
+    assertThat(event.get("action").asString()).isEqualTo("UPDATE_DRAFT");
+    assertThat(event.get("beforeData")).isEqualTo(before.value());
+    assertThat(event.get("afterData")).isEqualTo(retried);
+  }
+
   private Versioned<JsonNode> currentDraft() {
     return drafts.find(city, 1, lease, editor);
   }
@@ -246,8 +285,10 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
     return expected;
   }
 
-  /** 충돌 응답에 요청자가 검토한 공개본과 재검토할 최신 공개본의 ID가 정확히 담겼는지 검사함. */
-  private void assertSafetyConflict(ApiException failure, JsonNode expected, JsonNode current) {
+  /** 충돌 응답의 두 버전과 실제 공개본에 남은 관리자 B의 게시 내용 및 게시자를 확인함. */
+  private void assertSafetyConflict(ApiException failure, JsonNode expected, JsonNode current, String title) {
+    assertThat(current.at("/items/0/title").asString()).isEqualTo(title);
+    assertThat(current.at("/publishedBy/id").asString()).isEqualTo("2");
     assertThat(current.get("revisionId")).isNotEqualTo(expected.get("revisionId"));
     assertThat(failure.status()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(failure.code()).isEqualTo("SAFETY_CHANGED");
@@ -257,7 +298,7 @@ class SafetyPublicationConcurrencyPostgresTest extends PostgresIntegrationTestBa
 
   /** 안전정보만 갱신하는 동안 일반 콘텐츠와 연결된 태그 및 사진이 바뀌지 않았는지 비교함. */
   private void assertGeneralContent(JsonNode saved) {
-    for (String field : List.of("tagline", "tagIds", "photos", "contentItems")) {
+    for (String field : List.of("nameKo", "nameEn", "coordinates", "tagline", "tagIds", "photos", "contentItems")) {
       assertThat(saved.get(field)).as(field).isEqualTo(general.get(field));
     }
   }

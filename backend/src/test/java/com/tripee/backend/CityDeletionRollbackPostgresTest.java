@@ -92,11 +92,13 @@ class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
     // pending()은 참조 중인 키를 숨기므로 대기열 테이블을 직접 확인함.
     assertThat(queuedKeys(key)).isEmpty();
 
-    // 편집권을 다시 얻거나 도시 버전을 갱신하지 않고 최초 요청을 그대로 재시도함.
-    delete.run();
-    // 다른 테스트의 정리 대기열에 영향을 주지 않도록 이 도시의 파일 키만 회수함.
-    List<String> queued = jdbc.sql("delete from photo_cleanup_job where storage_key in (:keys) returning storage_key")
-        .param("keys", fileKeys(key)).query(String.class).list();
+    // 실패 재현은 서비스가 직접 커밋함. 성공 재시도에서만 예약 작업보다 먼저 이 도시의 키를 회수함.
+    List<String> queued = transactions.execute(status -> {
+      delete.run();
+      return jdbc.sql("delete from photo_cleanup_job where storage_key in (:keys) returning storage_key")
+          .param("keys", fileKeys(key)).query(String.class).list();
+    });
+    assertThat(jdbc.sql("select count(*) from city where id=?").param(city).query(Long.class).single()).isZero();
     assertThat(queued).containsExactlyInAnyOrder("display/" + key, "large/" + key, "originals/" + key);
     PhotoRightsRepository.Evidence proof = evidence.getFirst();
     assertThat(photos.evidence(city, photo)).singleElement().satisfies(retained -> {
@@ -112,9 +114,21 @@ class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
     assertDeletionSnapshot(deleted.get("beforeData"), before.value(), photo, key);
   }
 
-  /** 삭제 이력에 남은 사진 ID와 작가명, 검수 시각을 원래 게시본 및 초안의 사진 연결과 함께 확인함. */
+  /** 삭제 이력에 게시본과 초안의 본문·사진 연결이 모두 남고 비공개 정보는 제외되는지 확인함. */
   private void assertDeletionSnapshot(JsonNode snapshot, City city, long photo, String key) {
     assertThat(snapshot.at("/city/id").asLong()).isEqualTo(Long.parseLong(city.id()));
+    long publishedId = Long.parseLong(city.publishedRevisionId());
+    long draftId = Long.parseLong(city.draftRevisionId());
+    assertThat(snapshot.get("revisions").values()).extracting(revision -> revision.get("id").asLong())
+        .containsExactlyInAnyOrder(publishedId, draftId);
+    assertThat(snapshot.get("contentItems").values())
+        .allSatisfy(item -> {
+          assertThat(item.get("kind").asString()).isEqualTo("ARRIVAL");
+          long revision = item.get("revision_id").asLong();
+          assertThat(item.get("body").asString()).isEqualTo(revision == publishedId ? "교통" : "미게시 교통");
+        })
+        .extracting(item -> item.get("revision_id").asLong())
+        .containsExactlyInAnyOrder(publishedId, draftId);
     assertThat(snapshot.get("photos").values()).singleElement().satisfies(asset -> {
       assertThat(asset.get("id").asLong()).isEqualTo(photo);
       assertThat(asset.get("creator_name").asString()).isEqualTo("A");
@@ -124,7 +138,7 @@ class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
     assertThat(snapshot.get("photoLinks").values())
         .allSatisfy(link -> assertThat(link.get("photo_asset_id").asLong()).isEqualTo(photo))
         .extracting(link -> link.get("revision_id").asLong())
-        .containsExactlyInAnyOrder(Long.parseLong(city.publishedRevisionId()), Long.parseLong(city.draftRevisionId()));
+        .containsExactlyInAnyOrder(publishedId, draftId);
     assertThat(snapshot.toString()).doesNotContain(key, "원본 보유", "a".repeat(64));
   }
 
@@ -144,6 +158,12 @@ class CityDeletionRollbackPostgresTest extends PostgresIntegrationTestBase {
           .param(ids.draftRevisionId()).update();
       drafts.publish(city, 1, drafts.find(city).orElseThrow(), safety.current(city).orElseThrow());
       drafts.create(city, 1);
+      // 같은 리비전 ID 목록을 유지한 채 초안 본문만 게시본으로 덮는 오류도 구분함.
+      int updated = jdbc.sql("""
+          update content_item set body='미게시 교통'
+          where revision_id=(select draft_revision_id from city where id=?)
+          """).param(city).update();
+      assertThat(updated).isEqualTo(1);
       return photo;
     });
   }

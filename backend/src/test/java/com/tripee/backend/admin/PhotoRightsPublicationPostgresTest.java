@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +33,8 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
@@ -113,6 +116,13 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     JsonNode expectedVersion = preview(input.put("tagline", "게시 대기 중"));
     photos.block(city, photo, 2, reviewer);
     Versioned<JsonNode> savedDraft = drafts.find(city, 1, lease, editor);
+    // 차단 시 실시간 권리 상태는 바뀌어도 미리보기에서 편집한 초안과 사진 연결은 남아야 함.
+    assertThat(PublicationFixtures.expectedVersion(json, savedDraft.value())).isEqualTo(expectedVersion);
+    assertThat(savedDraft.value().get("tagline").asString()).isEqualTo("게시 대기 중");
+    assertThat(savedDraft.value().get("photos").values()).singleElement().satisfies(link -> {
+      assertThat(link.at("/asset/id").asLong()).isEqualTo(photo);
+      assertThat(link.get("asset").hasNonNull("blockedAt")).isTrue();
+    });
     List<JsonNode> events = audit.list(city, null, 20);
 
     ApiException failure = assertThrows(ApiException.class,
@@ -150,6 +160,10 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     Asset blocked = photos.block(city, first, 2, reviewer);
     Asset corrected = photos.correct(city, first, 2, reviewer, etag(blocked),
         json.createObjectNode().put("creatorName", "정정한 작가"));
+    // 재검수가 같은 작가명을 다시 저장하므로 정정 결과는 재검수 전에 확인함.
+    assertThat(corrected.creatorName()).isEqualTo("정정한 작가");
+    assertThat(corrected.blockedAt()).isEqualTo(blocked.blockedAt());
+    assertThat(Long.parseLong(corrected.rightsVersion())).isEqualTo(Long.parseLong(blocked.rightsVersion()) + 1);
     assertThat(corrected.rightsCheckedAt()).isNull();
     ((ObjectNode) input.at("/photos/0")).put("focusX", 80);
     publish(input);
@@ -263,12 +277,78 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
     assertThat(rights.find(city, photo)).contains(retried);
     List<Evidence> proofs = rights.evidence(city, photo);
     assertThat(proofs).hasSize(before.size() + 1).containsAll(before);
+    assertThat(proofs.getFirst().checkedBy()).isEqualTo("2");
     assertThat(photos.evidenceFile(city, photo, Long.parseLong(proofs.getFirst().id()))).isEqualTo(attachment.getBytes());
     assertThat(evidenceFiles()).containsAll(existingFiles).hasSize(existingFiles.size() + 1);
+    assertRightsAudit(events, "PHOTO_REVIEW", "2", blocked, retried);
+  }
+
+  /**
+   * 공개 사진의 차단 또는 해제 이력을 기록할 수 없으면 파일 접근 권한과 증빙의 노출 종료 시각도 롤백되어야 함.
+   * 같은 요청을 다시 실행하면 권리 버전과 감사 이력은 한 번만 증가해야 함.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"PHOTO_BLOCK", "PHOTO_RELEASE"})
+  @EnabledIfSystemProperty(named = "tripee.testcontainers", matches = "true")
+  void failedExposureAuditRestoresPhotoAndEvidenceUntilRetry(String action) throws IOException {
+    long photo = upload(1);
+    publish(draft(photo));
+    boolean release = action.equals("PHOTO_RELEASE");
+    if (release) {
+      Asset blocked = photos.block(city, photo, 2, reviewer);
+      photos.review(city, photo, 2, reviewer, etag(blocked), self("B"), null);
+    }
+    Asset before = rights.find(city, photo).orElseThrow();
+    List<Evidence> evidence = rights.evidence(city, photo);
     List<JsonNode> history = audit.list(city, null, 20);
-    assertThat(history).hasSize(events.size() + 1);
-    assertThat(history.subList(1, history.size())).isEqualTo(events);
-    assertThat(history.getFirst().get("action").asString()).isEqualTo("PHOTO_REVIEW");
+    assertThat(before.publiclyVisible()).isEqualTo(!release);
+    assertThat(evidence).hasSize(release ? 2 : 1);
+    // 차단 전부터 존재하던 최초 증빙에만 노출 종료 시각이 기록되어 있음.
+    assertThat(evidence.getLast().lastPublicEndAt() != null).isEqualTo(release);
+
+    Supplier<Asset> change = release
+        ? () -> photos.release(city, photo, 2, reviewer, etag(before))
+        : () -> photos.block(city, photo, 2, reviewer);
+    PostgresFailureGuard.rejectAudit(city, action, change::get);
+    assertThat(rights.find(city, photo)).contains(before);
+    assertThat(rights.evidence(city, photo)).isEqualTo(evidence);
+    assertThat(audit.list(city, null, 20)).isEqualTo(history);
+    assertPhotoExposure(photo, !release);
+
+    Asset retried = change.get();
+    assertThat(retried.publiclyVisible()).isEqualTo(release);
+    assertThat(Long.parseLong(retried.rightsVersion())).isEqualTo(Long.parseLong(before.rightsVersion()) + 1);
+    assertPhotoExposure(photo, release);
+    List<Evidence> after = rights.evidence(city, photo);
+    assertThat(after).usingRecursiveComparison().ignoringFields("lastPublicEndAt").isEqualTo(evidence);
+    assertThat(after).allSatisfy(item -> assertThat(item.lastPublicEndAt() == null).isEqualTo(release));
+    assertRightsAudit(history, action, "2", before, retried);
+  }
+
+  /** 먼저 완료된 재검수로 권리 버전이 바뀌면 대기 중인 이전 버전의 해제 요청이 사진을 다시 공개할 수 없어야 함. */
+  @Test
+  void waitingReleaseCannotExposePhotoAfterAnotherReview() throws IOException {
+    long photo = upload(1);
+    publish(draft(photo));
+    Asset blocked = photos.block(city, photo, 2, reviewer);
+    Asset checked = photos.review(city, photo, 2, reviewer, etag(blocked), self("이전 작가"), null);
+    List<Evidence> before = rights.evidence(city, photo);
+    List<JsonNode> history = audit.list(city, null, 20);
+
+    ApiException stale = contention.conflict(
+        () -> photos.review(city, photo, 1, editor, etag(checked), self("최신 작가"), null),
+        () -> photos.release(city, photo, 2, reviewer, etag(checked)));
+    assertThat(stale.status()).isEqualTo(HttpStatus.PRECONDITION_FAILED);
+    assertThat(stale.code()).isEqualTo("RESOURCE_VERSION_MISMATCH");
+    Asset latest = rights.find(city, photo).orElseThrow();
+    assertThat(latest.creatorName()).isEqualTo("최신 작가");
+    assertThat(latest.blockedAt()).isEqualTo(blocked.blockedAt());
+    assertThat(rights.evidence(city, photo)).hasSize(before.size() + 1).containsAll(before);
+    assertPhotoExposure(photo, false);
+    assertRightsAudit(history, "PHOTO_REVIEW", "1", checked, latest);
+
+    photos.release(city, photo, 2, reviewer, etag(latest));
+    assertPhotoExposure(photo, true);
   }
 
   /**
@@ -330,6 +410,45 @@ class PhotoRightsPublicationPostgresTest extends PostgresIntegrationTestBase {
 
   private long publish(JsonNode input) {
     return drafts.publish(city, 1, lease, preview(input), editor).revisionId();
+  }
+
+  /** 감사 상세에서 변경 전후의 권리 상태를 구분하고 비공개 메모와 파일 경로가 복제되지 않는지 확인함. */
+  private void assertRightsAudit(List<JsonNode> history, String action, String actorId, Asset before, Asset after) {
+    List<JsonNode> events = audit.list(city, null, 20);
+    assertThat(events).hasSize(history.size() + 1);
+    assertThat(events.subList(1, events.size())).isEqualTo(history);
+    JsonNode summary = events.getFirst();
+    assertThat(summary.get("action").asString()).isEqualTo(action);
+    assertThat(summary.at("/actor/id").asString()).isEqualTo(actorId);
+    JsonNode event = audit.find(summary.get("id").asLong()).orElseThrow();
+    assertRightsSnapshot(event.get("beforeData"), before);
+    assertRightsSnapshot(event.get("afterData"), after);
+  }
+
+  /** 감사 기록은 해당 시점의 권리 상태를 보존하되 원본과 증빙에 접근할 수 있는 정보를 제외해야 함. */
+  private void assertRightsSnapshot(JsonNode snapshot, Asset asset) {
+    assertThat(snapshot.get("photoId").asString()).isEqualTo(asset.id());
+    assertThat(snapshot.get("creatorName").asString()).isEqualTo(asset.creatorName());
+    assertThat(snapshot.get("rightsVersion").asString()).isEqualTo(asset.rightsVersion());
+    assertThat(snapshot.get("publiclyVisible").asBoolean()).isEqualTo(asset.publiclyVisible());
+    assertThat(snapshot.get("rightsCheckedAt").isNull()).isEqualTo(asset.rightsCheckedAt() == null);
+    assertThat(snapshot.get("blockedAt").isNull()).isEqualTo(asset.blockedAt() == null);
+    assertThat(snapshot.propertyNames()).doesNotContain("usageNote", "originalKey", "evidenceKey", "originalSha256");
+    assertThat(snapshot.toString()).doesNotContain("originals/", "evidence/");
+    if (asset.usageNote() != null) assertThat(snapshot.toString()).doesNotContain(asset.usageNote());
+  }
+
+  /** 상세 응답과 두 크기의 파일 접근 결과가 한 장뿐인 사진의 공개 상태와 일치하는지 검사함. */
+  private void assertPhotoExposure(long photo, boolean visible) {
+    if (visible) {
+      assertOnlyVisible(photo);
+      for (boolean large : List.of(false, true)) {
+        assertThat(files.read(photo, false, large).bytes()).isNotEmpty();
+      }
+    } else {
+      assertThat(details.find(city).orElseThrow().get("photos").isEmpty()).isTrue();
+      assertNotPublic(photo);
+    }
   }
 
   private void assertOnlyVisible(long photo) {

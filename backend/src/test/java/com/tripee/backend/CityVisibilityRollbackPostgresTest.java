@@ -122,7 +122,7 @@ class CityVisibilityRollbackPostgresTest extends PostgresIntegrationTestBase {
     // 이미 노출이 끝난 사진은 비공개와 준비 중 사이를 전환해도 증빙 보존 기산일이 바뀌지 않아야 함.
     if (from.equals("PUBLIC")) {
       assertThat(after).singleElement().satisfies(proof -> {
-        assertThat(proof.id()).isEqualTo(evidence.getFirst().id());
+        assertThat(proof).usingRecursiveComparison().ignoringFields("lastPublicEndAt").isEqualTo(evidence.getFirst());
         assertThat(proof.lastPublicEndAt()).isNotNull();
       });
     } else {
@@ -146,7 +146,12 @@ class CityVisibilityRollbackPostgresTest extends PostgresIntegrationTestBase {
     if (visibility.equals("HIDDEN")) {
       detail.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CITY_NOT_FOUND"));
     } else {
-      detail.andExpect(status().isOk()).andExpect(jsonPath("$.visibility").value(visibility));
+      // 게시된 적이 있는 도시의 공개 요약은 준비 중에도 마지막 게시본에서 가져와야 함.
+      detail.andExpect(status().isOk()).andExpect(jsonPath("$.visibility").value(visibility))
+          .andExpect(jsonPath("$.nameKo").value("교토"))
+          .andExpect(jsonPath("$.nameEn").value("Kyoto"))
+          .andExpect(jsonPath("$.coordinates.latitude").value(35.0))
+          .andExpect(jsonPath("$.coordinates.longitude").value(135.0));
       if (visibility.equals("PUBLIC")) {
         detail.andExpect(jsonPath("$.photos[0].assetId").value(photo.id()))
             .andExpect(jsonPath("$.tagline").value("게시 문안"));
@@ -160,7 +165,7 @@ class CityVisibilityRollbackPostgresTest extends PostgresIntegrationTestBase {
     return visibility.equals("HIDDEN") ? null : json.readTree(detail.andReturn().getResponse().getContentAsByteArray());
   }
 
-  /** 게시본과 초안에 서로 다른 소개 문구를 넣어 상태 전환 중 초안이 게시본으로 덮이는 문제를 감지함. */
+  /** 이름, 좌표와 소개 문구를 구분해 상태 전환 시 미게시 정보가 노출되거나 사라지는지 확인함. */
   private PhotoRightsRepository.Asset publishAndStartDraft() throws IOException {
     city = cities.create(1, 1, null, null, null, null, null).cityId();
     lease = locks.acquire(city, 1, UUID.randomUUID(), session).leaseToken();
@@ -174,7 +179,9 @@ class CityVisibilityRollbackPostgresTest extends PostgresIntegrationTestBase {
     drafts.publish(city, 1, lease, PublicationFixtures.expectedVersion(json, saved), session);
     lease = locks.acquire(city, 1, UUID.randomUUID(), session).leaseToken();
     Versioned<JsonNode> copy = drafts.create(city, 1, lease, session);
-    drafts.replace(city, 1, lease, copy.version(), input.put("tagline", "미게시 문안"), session);
+    input.put("nameKo", "미게시 도시").put("nameEn", "Unpublished").put("tagline", "미게시 문안");
+    input.putObject("coordinates").put("latitude", 36).put("longitude", 136);
+    drafts.replace(city, 1, lease, copy.version(), input, session);
     return photo;
   }
 }
