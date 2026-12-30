@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+/** 도시 조회와 생성의 입력 조건, 공개 상태 변경과 삭제에 필요한 버전 검사를 검증함. */
 @Tag("service")
 class AdminCityServiceTest {
   private final AdminCityRepository repository = mock(AdminCityRepository.class);
@@ -33,6 +34,7 @@ class AdminCityServiceTest {
         visibility, "교토", "Kyoto", null, "1", "0", null);
   }
 
+  /** 조회 건수나 공개 상태, 커서가 잘못되면 저장소를 호출하지 않는지 확인함. */
   @Test
   void rejectsInvalidFiltersBeforeQueryingDatabase() {
     assertThatThrownBy(() -> cities.list(null, 101, null, null)).isInstanceOf(ApiException.class);
@@ -41,6 +43,7 @@ class AdminCityServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 도시 ID가 양의 정수 형식이나 허용 범위를 벗어나면 조회와 삭제 모두 잠금과 저장소 접근 전에 거부하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"0", "-1", "01", "abc", "9223372036854775808"})
   void rejectsInvalidCityIdsBeforeLockingOrLookingUp(String id) {
@@ -51,6 +54,7 @@ class AdminCityServiceTest {
     verifyNoInteractions(repository, locks);
   }
 
+  /** long 최댓값에 해당하는 도시 ID를 손실 없이 조회하는지 확인함. */
   @Test
   void acceptsMaximumCityId() {
     String id = Long.toString(Long.MAX_VALUE);
@@ -58,6 +62,7 @@ class AdminCityServiceTest {
     assertThat(cities.find(id).value().id()).isEqualTo(id);
   }
 
+  /** 삭제 조건에 약한 ETag나 복수 값 등 잘못된 If-Match를 보내면 삭제를 실행하지 않는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"*", "W/\"old\"", "\"one\", \"two\"", "\"\"", "\"bad\nvalue\""})
   void deleteRejectsMalformedIfMatchBeforeWriting(String header) {
@@ -70,6 +75,7 @@ class AdminCityServiceTest {
     verify(repository, never()).delete(anyLong(), anyLong());
   }
 
+  /** 위도 90도와 경도 -180도는 허용하고 범위를 넘은 좌표가 포함된 생성 요청은 저장하지 않는지 확인함. */
   @Test
   void creationValidatesInputBoundariesBeforeWriting() {
     JsonNode base = json.readTree("""
@@ -93,6 +99,7 @@ class AdminCityServiceTest {
     verify(repository, times(1)).create(anyLong(), anyLong(), any(), any(), any(), any(), any());
   }
 
+  /** 상태 변경과 삭제 시 버전을 대조하고 준비 중으로 바꾸려면 표시 가능한 리비전이 필요한지 확인함. */
   @SuppressWarnings("unchecked")
   @Test
   void visibilityAndDeletionRequireMatchingVersionAndDisplayableRevision() {
@@ -126,6 +133,7 @@ class AdminCityServiceTest {
     verify(repository).delete(1, 1);
   }
 
+  /** 검색어 또는 공개 상태를 변경한 뒤에는 이전 목록의 커서를 재사용할 수 없는지 확인함. */
   @Test
   void cursorCannotBeReusedWithDifferentSearchConditions() {
     when(repository.list(null, "HIDDEN", "교토", 1)).thenReturn(List.of(city("3", "HIDDEN"), city("2", "HIDDEN")));
@@ -145,6 +153,7 @@ class AdminCityServiceTest {
     assertThatThrownBy(() -> cities.list(null, 1, "가".repeat(101), null)).isInstanceOf(ApiException.class);
   }
 
+  /** 잘못된 국가 ID, 불완전하거나 범위를 벗어난 좌표, 긴 영문명과 누락 필드를 저장 전에 거부하는지 확인함. */
   @Test
   void rejectsMalformedCityCreationAndInvalidCoordinateEdges() {
     ObjectNode input = json.createObjectNode().put("countryId", "1").putNull("nameKo").putNull("nameEn")

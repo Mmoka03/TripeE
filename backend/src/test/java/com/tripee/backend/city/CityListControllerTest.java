@@ -28,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/** 지도용 도시 목록 API의 국가 코드 필터와 공개 응답 형식을 검증함. */
 @ActiveProfiles("postgres")
 @WebMvcTest(CityListController.class)
 @Tag("controller")
@@ -35,6 +36,7 @@ class CityListControllerTest {
   @Autowired MockMvc mvc;
   @MockitoBean CityListService cities;
 
+  /** 국가별 지도 응답에는 큰 도시 ID를 문자열로 담고 지도 표시에 필요한 필드만 제공하는지 확인함. */
   @Test
   void returnsMapMarkersWithStringIdsAndOnlyPublicFields() throws Exception {
     var japan = new CitySummary.Country("7", "JP", "일본", "Japan");
@@ -54,6 +56,7 @@ class CityListControllerTest {
             """, JsonCompareMode.STRICT));
   }
 
+  /** 표시할 도시가 없으면 목록을 빈 배열로 반환하는지 확인함. */
   @Test
   void emptyMapIsAnEmptyArray() throws Exception {
     mvc.perform(get("/api/v1/cities"))
@@ -61,6 +64,7 @@ class CityListControllerTest {
         .andExpect(content().json("{\"items\":[]}", JsonCompareMode.STRICT));
   }
 
+  /** DB 조회 실패 시 내부 오류 문구를 숨기고 추적 ID와 사용자 안내 문구를 반환하는지 확인함. */
   @Test
   void reportsDatabaseFailuresWithoutExposingInternalDetails() throws Exception {
     when(cities.list(null)).thenThrow(new DataAccessResourceFailureException("private database details"));
@@ -72,6 +76,7 @@ class CityListControllerTest {
         .andExpect(jsonPath("$.traceId").isNotEmpty());
   }
 
+  /** 빈 값, 소문자 또는 세 글자 국가 코드는 도시 목록을 조회하기 전에 거절하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"", "jp", "JPN"})
   void rejectsInvalidCountryCodesBeforeQuerying(String invalidCode) throws Exception {

@@ -12,8 +12,10 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+/** API 계약 검증용 출력 경로를 지정했을 때만 MockMvc 요청과 응답을 기록하도록 설정함. */
 @TestConfiguration(proxyBeanMethods = false)
 class ContractCaptureConfiguration {
+  /** HTTP 메서드와 상대 경로, 상태, 주요 헤더와 JSON 응답 본문을 요청당 한 줄씩 파일에 추가함. */
   @Bean
   MockMvcBuilderCustomizer captureContractResponses(ObjectMapper json) {
     return builder -> builder.alwaysDo(result -> {

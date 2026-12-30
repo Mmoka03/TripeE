@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+/** 사진 등록 단계별로 권리 정보, 이미지 유효성, 저장 실패 시 파일 정리를 검증함. */
 @Tag("service")
 class PhotoServiceTest {
   @TempDir Path storage;
@@ -36,6 +37,7 @@ class PhotoServiceTest {
         new JsonMapper(), java.time.Clock.systemUTC(), root.toString());
   }
 
+  /** 라이선스와 이용 근거가 모두 빠진 요청은 권리 확인에 동의했더라도 편집권 검사 전에 거절하는지 확인함. */
   @Test
   void rejectsUnverifiedRightsMetadataBeforeOpeningOrSavingFile() {
     PhotoService service = service(storage);
@@ -49,6 +51,7 @@ class PhotoServiceTest {
     verifyNoInteractions(locks, repository);
   }
 
+  /** 10 MiB를 초과하면 파일을 읽기 전에 거절하고 경계값의 파일은 형식 검사까지 진행하는지 확인함. */
   @Test
   void enforcesFileSizeBoundaryBeforeReadingOversizedData() throws Exception {
     PhotoService service = service(storage);
@@ -69,6 +72,7 @@ class PhotoServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 출처 URL이 잘못되거나 이용 근거가 없으면 파일과 편집권, 저장소에 접근하지 않는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"file:///secret", "https://", "https://example.org/"})
   void rejectsInvalidUrlOrMissingRightsEvidenceBeforeOpeningFile(String url) {
@@ -82,6 +86,7 @@ class PhotoServiceTest {
     verifyNoInteractions(file, locks, repository);
   }
 
+  /** 주소에 스킴이 없고 권리 근거도 누락되면 출처 URL 필드의 오류를 먼저 반환하는지 검증함. */
   @Test
   void reportsSchemeRelativePhotoUrlBeforeMissingRightsEvidence() {
     ObjectNode metadata = new JsonMapper().createObjectNode().put("sourceUrl", "//example.org/a").putNull("creatorName")
@@ -96,6 +101,7 @@ class PhotoServiceTest {
     verifyNoInteractions(file, locks, repository);
   }
 
+  /** 공백 라이선스, 잘못된 URL, 권리 확인 값의 누락이나 타입 오류, 너무 긴 작가명을 등록 전에 거절하는지 확인함. */
   @Test
   void rejectsMissingFieldsBlankLicenseAndUnsupportedLicenseUrl() {
     var json = new JsonMapper();
@@ -117,6 +123,7 @@ class PhotoServiceTest {
     verifyNoInteractions(file, locks, repository);
   }
 
+  /** DB 등록에 실패하면 생성한 파일을 정리하고 삭제까지 실패하더라도 최초 예외에 정리 오류를 첨부하는지 확인함. */
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void preservesRegistrationFailureEvenIfFileCleanupFails(boolean cleanupFails) throws Exception {
@@ -155,6 +162,7 @@ class PhotoServiceTest {
     verify(repository).register(eq(1L), anyString(), anyString(), anyString(), anyString(), any());
   }
 
+  /** 빈 파일, 선언한 형식과 다른 이미지, 사용할 수 없는 저장 경로를 각각 구분해 등록 전에 거절하는지 확인함. */
   @Test
   void rejectsEmptyFilesMismatchedMimeAndUnavailableStorage() throws Exception {
     JsonNode metadata = new JsonMapper().readTree("""
@@ -179,6 +187,7 @@ class PhotoServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 메타데이터 전체가 null이거나 문자열 항목에 숫자를 보내면 파일을 읽기 전에 검증 오류를 반환하는지 확인함. */
   @Test
   void rejectsNullMetadataAndValidatesEachOptionalFieldType() {
     PhotoService service = service(storage);
@@ -197,6 +206,7 @@ class PhotoServiceTest {
     verifyNoInteractions(file, locks, repository);
   }
 
+  /** PNG 헤더에 4천만 픽셀을 넘는 크기를 기록해 DB 등록 전에 422로 거절되는지 확인함. */
   @Test
   void rejectsImageDimensionsAbovePixelLimitBeforeDecoding() throws Exception {
     JsonNode metadata = new JsonMapper().readTree("""
@@ -217,6 +227,7 @@ class PhotoServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 미지원 GIF와 파일 읽기 실패를 구분해 오류를 반환하고 두 경우 모두 파일을 남기지 않는지 확인함. */
   @Test
   void rejectsUnsupportedGifAndReportsReadFailureWithoutWriting() throws Exception {
     JsonNode metadata = new JsonMapper().readTree("""

@@ -11,6 +11,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** JPA와 JDBC를 함께 사용하는 관리자 작업에서 한 트랜잭션의 조회와 롤백 결과가 일치하는지 검증함. */
 @Tag("postgres")
 @Tag("integration")
 @ActiveProfiles("postgres")
@@ -25,6 +26,7 @@ class JpaJdbcTransactionPostgresTest extends com.tripee.backend.PostgresIntegrat
   @Autowired JdbcClient jdbc;
   @Autowired TransactionTemplate transactions;
 
+  /** JPA로 등록한 출처를 커밋 전에 JDBC로 읽을 수 있고 롤백 후에는 조회되지 않는지 확인함. */
   @Test
   void jpaInsertAndJdbcReadShareTransactionAndRollbackTogether() {
     String id = transactions.execute(status -> {
@@ -38,6 +40,7 @@ class JpaJdbcTransactionPostgresTest extends com.tripee.backend.PostgresIntegrat
     assertThat(sources.find(Long.parseLong(id))).isEmpty();
   }
 
+  /** 같은 트랜잭션에서 생성한 도시와 사진을 즉시 조회할 수 있고 롤백하면 감사 이력까지 사라지는지 확인함. */
   @Test
   void jdbcCityQuerydslReadsJpaPhotoAndAuditRollbackTogether() {
     long[] ids = transactions.execute(status -> {
@@ -57,6 +60,7 @@ class JpaJdbcTransactionPostgresTest extends com.tripee.backend.PostgresIntegrat
     assertThat(audit.find(ids[2])).isEmpty();
   }
 
+  /** 사진 등록 후 같은 트랜잭션에서 도시를 삭제하면 정리 대상에 추가되고 롤백 후 정리 요청과 감사 이력이 남지 않는지 확인함. */
   @Test
   void mixedJpaPhotoInsertJdbcCityDeleteAndCleanupAreAtomic() {
     long[] ids = transactions.execute(status -> {

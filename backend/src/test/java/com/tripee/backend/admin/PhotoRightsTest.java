@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+/** 사진 출처 유형별 권리 확인 조건과 증빙 보존 기간 설정에 따른 정리 범위를 검증함. */
 @Tag("service")
 class PhotoRightsTest {
   private final JsonMapper json = new JsonMapper();
@@ -26,6 +27,7 @@ class PhotoRightsTest {
         .putNull("usageNote").put("rightsConfirmed", true);
   }
 
+  /** 지원하는 CC BY 버전별 공식 URL은 허용하고 4.1 URL은 거부하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"1.0", "2.0", "2.5", "3.0", "4.0"})
   void acceptsOnlyMatchingOfficialAttributionVersion(String version) {
@@ -34,6 +36,7 @@ class PhotoRightsTest {
         "https://creativecommons.org/licenses/by/4.1/"))).isInstanceOf(ApiException.class);
   }
 
+  /** 미승인 라이선스, 검수 정보 누락, 내부 저장 키 삽입과 잘못된 출처 주소를 권리 검증에서 거절하는지 확인함. */
   @Test
   void refusesUnapprovedOrUnverifiedLicensesAndForgedAttributes() {
     ObjectNode old = by("2.5");
@@ -47,6 +50,7 @@ class PhotoRightsTest {
     }
   }
 
+  /** 직접 촬영 사진에는 촬영자와 이용 근거 메모가 필요하고 외부 라이선스를 함께 기재할 수 없음을 확인함. */
   @Test
   void selfRequiresCreatorAndProofAndMustNotReuseExternalLicense() {
     ObjectNode data = by("2.5").put("sourceKind", "SELF").putNull("sourceUrl").put("usageNote", "원본 보유");
@@ -58,6 +62,7 @@ class PhotoRightsTest {
         .isInstanceOf(ApiException.class);
   }
 
+  /** 보존 기간이 0이면 연결되지 않은 사진만 정리하고 증빙의 만료 여부는 조회하지 않는지 확인함. */
   @Test
   void noConfiguredRetentionPeriodStillCleansOrphansButDoesNotScanEvidence() {
     PhotoRetentionRepository repository = mock(PhotoRetentionRepository.class);

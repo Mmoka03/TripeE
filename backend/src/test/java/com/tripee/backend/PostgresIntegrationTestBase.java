@@ -14,6 +14,7 @@ public abstract class PostgresIntegrationTestBase {
   private static final String APP_PASSWORD = UUID.randomUUID().toString();
   private static PostgreSQLContainer database;
 
+  /** 격리 테스트를 선택한 경우에만 Spring의 접속 정보를 컨테이너의 앱 계정으로 교체함. */
   @DynamicPropertySource
   static void isolatedDatabase(DynamicPropertyRegistry properties) {
     if (!Boolean.getBoolean("tripee.testcontainers")) return;
@@ -23,6 +24,7 @@ public abstract class PostgresIntegrationTestBase {
     properties.add("spring.datasource.password", () -> APP_PASSWORD);
   }
 
+  /** Flyway 재실행 시 추가 적용이 없는지 확인하고 앱 권한과 기준 데이터를 설정한 컨테이너를 공유함. */
   static synchronized PostgreSQLContainer database() {
     if (database != null) return database;
     PostgreSQLContainer container = new PostgreSQLContainer("postgres:18.6-trixie")

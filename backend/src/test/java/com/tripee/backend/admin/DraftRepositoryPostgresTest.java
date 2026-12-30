@@ -22,6 +22,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import static org.assertj.core.api.Assertions.*;
 
+/** PostgreSQL에서 초안 복사와 저장, 폐기 및 게시에 따른 출처 확인 기록과 감사 이력의 변화를 검증함. */
 @Tag("postgres")
 @Tag("repository")
 @ActiveProfiles("postgres")
@@ -36,6 +37,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Autowired SourceRepository sources;
   @Autowired ObjectMapper json;
 
+  /** 게시본에서 복사한 경험의 삽화가 유지되고 콘텐츠 종류를 바꾸면 복사본에서만 삽화가 제거되는지 확인함. */
   @Test
   void copiedExperienceKeepsItsIllustrationUntilItChangesKind() {
     long city = cities.create(1, 1, "교토", "Kyoto", "여행",
@@ -79,6 +81,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     return data.at("/items/0/sources/0/checkedAt").asString();
   }
 
+  /** 초안 저장과 안전정보 재검토마다 편집 버전이 증가하고 작업자와 변경 전후 스냅샷이 한 건씩 남는지 확인함. */
   @Test
   void draftSaveAndSafetyReviewEachRecordExactlyOneBeforeAndAfterSnapshot() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, null, null, null, null, null);
@@ -109,6 +112,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
         new Update(2, ids.draftRevisionId(), saved, reviewed));
   }
 
+  /** 게시본을 복사하면 태그와 출처 확인 기록을 이어받고 폐기한 초안의 리비전 번호는 재사용하지 않는지 확인함. */
   @Test
   void copyingPublishedContentPreservesSourceReviewAndDoesNotReuseDiscardedNumber() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "여행", BigDecimal.ONE, BigDecimal.ONE);
@@ -136,6 +140,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(next.at("/contentItems/0/sources")).isEqualTo(published.at("/contentItems/0/sources"));
   }
 
+  /** 존재하지 않는 도시는 조회 결과가 없고 안전정보를 게시하지 않은 도시는 미확인 상태로 조회되는지 확인함. */
   @Test
   void currentSafetyDistinguishesMissingCityAndMissingPublication() {
     assertThat(safety.current(Long.MAX_VALUE)).isEmpty();
@@ -145,6 +150,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
         """));
   }
 
+  /** 같은 안전정보를 다시 게시하면 확인자와 시각을 보존하고 제목을 변경하면 두 값을 비우는지 확인함. */
   @Test
   void safetyPublicationPreservesOnlyMatchingReviewedEvidence() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -163,6 +169,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(changed.at("/items/0/sources/0/checkedBy").isNull()).isTrue();
   }
 
+  /** 재저장 시 안전정보 버전과 확인 시각을 유지하고 안전정보만 제거하거나 없는 출처를 연결한 요청은 거부하는지 확인함. */
   @Test
   void savingAndDiscardingSafetyDraftPreservesPreviousRevisionAndRejectsMissingSources() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -193,6 +200,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(drafts.find(city)).isEmpty();
   }
 
+  /** 경험 삽화 코드를 생략하면 기존 값을 유지하며 삽화를 변경하거나 지워도 출처 확인 시각이 보존되는지 확인함. */
   @Test
   void updatesAndClearsAnIllustrationWithoutChangingSourceConfirmation() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -226,6 +234,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
         .isEqualTo(saved.at("/contentItems/0/sources/0/checkedAt"));
   }
 
+  /** 콘텐츠 제목이 바뀌면 출처 확인 시각을 지우고 다시 확인해야 기록하는지 확인함. */
   @Test
   void changedContentClearsEvidenceUntilItIsConfirmedAgain() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -252,6 +261,7 @@ class DraftRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(drafts.find(city).orElseThrow().at("/contentItems/0/sources/0/checkedAt").isNull()).isFalse();
   }
 
+  /** 과거에 동일한 근거가 중복 등록된 경우 하나만 확인됐어도 그 기록을 새 게시본에 승계하지 않는지 확인함. */
   @Test
   void ambiguousLegacyEvidenceNeedsConfirmationEvenIfOnlyOneCopyWasChecked() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();

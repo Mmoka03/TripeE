@@ -24,6 +24,7 @@ import tools.jackson.databind.node.ObjectNode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+/** 안전정보를 다시 게시할 때 기존 출처 검토를 유지할 수 있는 조건을 PostgreSQL에서 검증함. */
 @Tag("postgres")
 @Tag("integration")
 @ActiveProfiles("postgres")
@@ -37,6 +38,7 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
   @Autowired SafetyService safety;
   @Autowired ObjectMapper json;
 
+  /** 같은 출처와 근거를 두고 검토 상태만 변경할 수 있도록 일부 구역의 통제 안내를 구성함. */
   private ObjectNode input(String id) {
     return (ObjectNode) json.readTree("""
         {"reviewState":"PARTIAL","items":[{"kind":"LOCAL_CAUTION","assessment":"CAUTION",
@@ -53,6 +55,7 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
     return session;
   }
 
+  /** 미분류 출처의 기존 공지를 재확인 중으로 전환하면 원래 확인자와 출처 기록이 보존되는지 검증함. */
   @Test
   void existingUnclassifiedClaimCanBeFlaggedWithoutRefreshingItsReview() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -70,6 +73,7 @@ class SafetyReliabilityPostgresTest extends PostgresIntegrationTestBase {
     assertThat(current.value().at("/items/0/sources/0/sourceDocument/publisherType").asString()).isEqualTo("UNKNOWN");
   }
 
+  /** 개인 제보를 채택한 예외 사유가 달라지면 기존 확인 기록을 그대로 재사용할 수 없는지 검증함. */
   @Test
   void changingInformalSourceExceptionCannotReuseItsEarlierReview() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();

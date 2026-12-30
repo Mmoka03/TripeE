@@ -29,6 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** PostgreSQL에서 도시별 감사 이력과 게시 당시 스냅샷의 조회, 보존 및 롤백 동작을 검증함. */
 @Tag("postgres")
 @Tag("repository")
 @ActiveProfiles("postgres")
@@ -46,6 +47,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Autowired TransactionTemplate transactions;
   @Autowired EditLockService locks;
 
+  /** 도시별 이력을 최신순으로 나누어 조회하고 상세에서 빈 참조와 큰 ID, JSON 값의 타입을 보존하는지 확인함. */
   @Test
   void filtersPaginatesAndPreservesNullReferencesAndJsonTypes() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, null, null, null, null, null);
@@ -81,6 +83,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.find(Long.MAX_VALUE)).isEmpty();
   }
 
+  /** 도시와 리비전이 모두 일치하는 게시 이벤트 중 가장 최근 스냅샷만 선택하는지 확인함. */
   @Test
   void historicalPublicationSelectsLatestPublishSnapshotForExactCityAndRevision() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
@@ -106,6 +109,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.historicalPublication(ids.cityId(), Long.MAX_VALUE)).isEmpty();
   }
 
+  /** 도시를 물리적으로 삭제한 뒤에도 삭제 전 도시와 리비전 정보가 감사 이력에 남는지 확인함. */
   @Test
   void auditSurvivesPhysicalCityDeletionWithSnapshotIntact() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, null, null, null, null, null);
@@ -125,6 +129,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
     return session;
   }
 
+  /** 안전정보를 다시 게시하고 도시를 삭제해도 최초 게시 당시의 국가, 태그와 안전정보가 그대로 남는지 확인함. */
   @Test
   void archivesActualFirstPublicationAndPreservesItAfterSafetyChangeAndDeletion() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
@@ -151,6 +156,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.find(eventId).orElseThrow().get("afterData")).isEqualTo(history);
   }
 
+  /** 안전정보 독립 게시 시 당시 도시 게시본을 참조하고 다른 관리자가 도시를 다시 게시해도 해당 안전정보가 보존되는지 확인함. */
   @Test
   void independentSafetyRecordsGeneralRevisionAndRepublishRetainsItsOriginalAuthor() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ONE, BigDecimal.ONE);
@@ -171,6 +177,7 @@ class AuditRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.historicalPublication(city, newId).orElseThrow().at("/snapshot/safety")).isEqualTo(updated.value());
   }
 
+  /** 감사 테이블 제약으로 게시 기록에 실패하면 기존 초안, 안전정보와 편집 잠금이 유지되는지 확인함. */
   @Test
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   void failedPublicationAuditRollsBackCitySafetyAndLock() {

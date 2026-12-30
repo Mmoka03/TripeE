@@ -20,12 +20,14 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/** 미디어 조회 시 사진 ID 검증과 관리자 세션 판정이 파일 접근 권한에 반영되는지 확인함. */
 @Tag("controller")
 class PhotoFileControllerTest {
   private final PhotoFileService photos = mock(PhotoFileService.class);
   private final Instant now = Instant.parse("2026-01-01T00:00:00Z");
   private final PhotoFileController controller = new PhotoFileController(photos, Clock.fixed(now, ZoneOffset.UTC));
 
+  /** 양의 정수 형식이 아니거나 범위를 넘는 사진 ID는 저장소 조회 전에 거절되는지 확인함. */
   @Test
   void rejectsMalformedAndOverflowingIdsBeforeAccessingStorage() {
     for (String id : List.of("0", "01", "-1", "9223372036854775808")) {
@@ -35,6 +37,7 @@ class PhotoFileControllerTest {
     verifyNoInteractions(photos);
   }
 
+  /** 인증된 계정과 만료되지 않은 관리자 세션의 ID가 일치할 때만 관리자 권한으로 사진을 읽는지 확인함. */
   @Test
   void treatsOnlyMatchingUnexpiredAuthenticatedSessionAsAdministrator() {
     when(photos.read(anyLong(), anyBoolean(), anyBoolean())).thenReturn(new PhotoFileService.Image(new byte[]{1}, MediaType.IMAGE_PNG));

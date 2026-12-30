@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+/** 관리자 로그인과 로그아웃, CSRF 토큰 교체와 유휴 만료 시각의 변화를 검증함. */
 @WebMvcTest({AdminSessionController.class, CsrfController.class})
 @org.springframework.context.annotation.Import(AdminSessionService.class)
 @ActiveProfiles("postgres")
@@ -50,6 +51,7 @@ class AdminSessionTest {
     csrf();
   }
 
+  /** 기존 세션이 있으면 재사용해 CSRF 토큰을 요청하고 후속 요청에 사용할 세션과 토큰을 보관함. */
   void csrf() throws Exception {
     MockHttpServletRequestBuilder request = get("/api/v1/admin/csrf");
     if (session != null) request.session(session);
@@ -58,6 +60,7 @@ class AdminSessionTest {
     token = json.readTree(result.getResponse().getContentAsByteArray()).get("token").asString();
   }
 
+  /** 활성 계정으로 로그인해 관리자 식별 정보와 최초 유휴 만료 시각을 확인함. */
   void login() throws Exception {
     mvc.perform(post("/api/v1/admin/session").session(session).header("X-CSRF-TOKEN", token)
         .contentType("application/json").content("""
@@ -68,6 +71,7 @@ class AdminSessionTest {
         .andExpect(jsonPath("$.idleExpiresAt").value("2026-11-19T01:00:00Z"));
   }
 
+  /** 로그인으로 세션 ID가 바뀌고 새 CSRF 토큰을 사용한 로그아웃이 세션을 무효화하는지 확인함. */
   @Test
   void rotatesSessionAndCsrfThenLogoutInvalidatesOnlyThisSession() throws Exception {
     String originalId = session.getId();
@@ -83,6 +87,7 @@ class AdminSessionTest {
     mvc.perform(get("/api/v1/admin/session")).andExpect(status().isUnauthorized());
   }
 
+  /** 만료 직전 상태 조회가 마지막 활동 시각을 바꾸지 않고 만료 시점의 클릭도 세션을 되살리지 못하는지 확인함. */
   @Test
   void pollingDoesNotExtendActivityAndExpirationCannotBeRevived() throws Exception {
     login();
@@ -96,6 +101,7 @@ class AdminSessionTest {
         .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("SESSION_EXPIRED"));
   }
 
+  /** 로그인 10분 뒤 화면 이동을 알리면 만료 시각도 10분 늦춰지는지 확인함. */
   @Test
   void explicitActivityExtendsExpiry() throws Exception {
     login();
@@ -106,6 +112,7 @@ class AdminSessionTest {
         .andExpect(status().isOk()).andExpect(jsonPath("$.idleExpiresAt").value("2026-11-19T01:10:00Z"));
   }
 
+  /** 없는 계정, 비활성 계정, 비밀번호 오류에 같은 인증 실패 코드를 반환하는지 확인함. */
   @Test
   void unknownInactiveAndWrongPasswordAllReturnGenericCredentialsError() throws Exception {
     for (String id : new String[]{"missing", "admin", "inactive"}) {
@@ -117,6 +124,7 @@ class AdminSessionTest {
     }
   }
 
+  /** 비밀번호를 누락하거나 임의로 역할을 지정한 로그인 요청을 형식 오류로 거부하는지 확인함. */
   @Test
   void malformedAndUnknownFieldsAreRejected() throws Exception {
     mvc.perform(post("/api/v1/admin/session").session(session).header("X-CSRF-TOKEN", token)

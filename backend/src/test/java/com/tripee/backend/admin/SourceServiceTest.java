@@ -18,12 +18,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+/** 출처 등록에 필요한 문서 정보의 검증과 검색 조건을 유지하는 커서 처리를 확인함. */
 @Tag("service")
 class SourceServiceTest {
   private final SourceRepository repository = mock(SourceRepository.class);
   private final JsonMapper json = new JsonMapper();
   private final SourceService service = new SourceServiceImpl(repository, json);
 
+  /** 잘못된 숫자 형식이나 범위를 벗어난 문서 ID는 저장소 조회 전에 거절하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"0", "01", "-1", "9223372036854775808"})
   void rejectsMalformedAndOverflowingIds(String id) {
@@ -31,6 +33,7 @@ class SourceServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 스킴이 빠진 URL과 공백으로 된 제목·발행처의 오류 경로를 한 번에 반환하는지 확인함. */
   @Test
   void reportsSchemeRelativeUrlAlongsideInvalidTitleAndPublisher() {
     ObjectNode input = json.createObjectNode().put("url", "//example.org/a").put("title", " ").put("publisher", " ");
@@ -41,6 +44,7 @@ class SourceServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 파일 URL과 1~100 범위를 벗어난 페이지 크기를 저장소 호출 전에 거절하는지 확인함. */
   @Test
   void rejectsNonHttpUrlsAndInvalidPagination() {
     ObjectNode input = json.createObjectNode().put("url", "file:///tmp/data")
@@ -51,6 +55,7 @@ class SourceServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 제목 500자와 발행처 200자는 허용하고 길이 초과, 공백, URL 누락은 등록 전에 거절하는지 확인함. */
   @Test
   void validatesCreationFieldsAndLengthBoundaries() {
     ObjectNode input = json.createObjectNode().put("url", "https://example.org").put("title", "가".repeat(500))
@@ -71,6 +76,7 @@ class SourceServiceTest {
     verify(repository, times(1)).create(anyString(), anyString(), anyString(), eq("UNKNOWN"), eq("UNKNOWN"), isNull());
   }
 
+  /** 검색어 공백을 정리한 기존 형식의 커서로 이어 읽을 수 있고 다른 검색어에는 재사용할 수 없는지 확인함. */
   @Test
   void sourcePaginationPreservesSearchAndRejectsInvalidCursor() {
     var a = new SourceRepository.Source("3", "https://example.org/a", "자료", null, Instant.EPOCH);
@@ -92,6 +98,7 @@ class SourceServiceTest {
         e -> assertThat(e.code()).isEqualTo("RESOURCE_NOT_FOUND"));
   }
 
+  /** 요청 구조, 필수 필드 또는 값의 타입이 잘못되면 문서 저장 전에 형식 오류를 반환하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {
       "null", "[]", "{}", "{\"url\":\"https://example.org\",\"title\":\"자료\"}",
@@ -106,6 +113,7 @@ class SourceServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 발행처가 null인 문서는 등록할 수 있지만 호스트가 없거나 지나치게 긴 URL은 거절되는지 확인함. */
   @Test
   void acceptsNullPublisherAndRejectsUrlWithoutHostAndOversizedUrl() {
     ObjectNode input = json.createObjectNode().put("url", "https://example.org").put("title", "자료").putNull("publisher");
@@ -121,6 +129,7 @@ class SourceServiceTest {
     verify(repository, times(1)).create(anyString(), anyString(), isNull(), eq("UNKNOWN"), eq("UNKNOWN"), isNull());
   }
 
+  /** 발행 주체와 게시 채널을 별도로 저장하며 시차가 명시된 원문 게시 시각을 UTC로 환산하는지 검증함. */
   @Test
   void recordsOfficialPublisherAndChannelSeparatelyAndHonoursExplicitSourceTime() {
     ObjectNode input = json.createObjectNode().put("url", "https://example.org/notice").put("title", "운영 공지")

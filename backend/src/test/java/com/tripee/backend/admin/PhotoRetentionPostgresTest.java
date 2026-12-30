@@ -20,6 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** 사진의 연결 상태와 검수 증빙의 보존 조건을 실제 삭제 직전까지 적용하는지 확인함. */
 @Tag("postgres")
 @Tag("repository")
 @ActiveProfiles("postgres")
@@ -34,6 +35,7 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
   @Autowired JdbcClient jdbc;
   @Autowired ObjectMapper json;
 
+  /** 보존 보류를 해제한 뒤에도 노출 종료일을 모르거나 보존 기한이 남은 증빙은 삭제 대기열에서 제외되는지 확인함. */
   @Test
   void skipsUnknownEndDatesAndHeldEvidenceAndRechecksAfterCityAndPhotoAreGone() {
     long city = 88001;
@@ -61,6 +63,7 @@ class PhotoRetentionPostgresTest extends PostgresIntegrationTestBase {
     assertThat(retention.expired(30)).doesNotContain(ref);
   }
 
+  /** 오래된 정리 후보를 다시 처리해도 새 사진과 공개 중인 사진의 원본, 변환본, 증빙은 보호되는지 검증함. */
   @Test
   void preservesFreshUploadLinkedPhotoAndActiveEvidenceEvenWithStaleCleanupCandidates() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);

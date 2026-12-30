@@ -20,6 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** 같은 원문을 공유하는 안전정보의 예약 점검과 관리자 검토 대기 상태를 PostgreSQL에서 확인함. */
 @Tag("postgres")
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -33,6 +34,7 @@ class SafetySourceCheckPostgresTest extends PostgresIntegrationTestBase {
   @Autowired ObjectMapper json;
   @Autowired JdbcClient jdbc;
 
+  /** 같은 URL은 회차별로 한 번만 점검하고 원문 변경 후 내용이 같아도 검토 대기 상태를 유지하는지 확인함. */
   @Test
   void sharedUrlIsClaimedOncePerSlotAndChangesRemainPendingAfterAnotherCheck() {
     String url = "https://example.org/official/shared-check";
@@ -58,6 +60,7 @@ class SafetySourceCheckPostgresTest extends PostgresIntegrationTestBase {
     assertThat(checks.pending()).hasSize(2).allMatch(row -> row.outcome().equals("FAILED"));
   }
 
+  /** 안전정보의 유효 기한이 지난 뒤 원문을 점검하면 관리자 검토 목록에 기한 도래 항목으로 표시되는지 확인함. */
   @Test
   void aScheduledCheckAfterTheDeadlineQueuesHumanReviewWithoutEndingTheItem() {
     String url = "https://example.org/official/expiry-check";
@@ -73,6 +76,7 @@ class SafetySourceCheckPostgresTest extends PostgresIntegrationTestBase {
         .singleElement().satisfies(row -> assertThat(row.outcome()).isEqualTo("DUE"));
   }
 
+  /** 출처 문서를 공개 안전정보에 연결하고 필요하면 점검 대상이 될 유효 기한을 지정함. */
   private void publishLinkedCity(String sourceId, OffsetDateTime deadline) {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
     JsonNode input = json.readTree("""

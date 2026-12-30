@@ -14,6 +14,7 @@ def run(args, **kwargs):
     return subprocess.run(args, check=True, text=True, **kwargs)
 
 try:
+    # 실행마다 임시 컨테이너와 로컬 포트를 할당해 개발 DB와 분리함.
     run(["docker", "run", "-d", "--name", name, "--rm", "-p", "127.0.0.1::5432",
          "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=tripee",
          "postgres:18.6-trixie"], stdout=subprocess.DEVNULL,
@@ -23,6 +24,7 @@ try:
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             break
         time.sleep(1)
+    # 관리자 계정으로 마이그레이션과 권한 설정을 마친 뒤 테스트에는 앱 계정만 전달함.
     run(["docker", "run", "--rm", "--platform", "linux/amd64", "--network", f"container:{name}",
          "-v", f"{root / 'backend/db/migrations'}:/flyway/sql:ro",
          "-e", "FLYWAY_PASSWORD", "redgate/flyway:12.4.0",
@@ -49,4 +51,5 @@ try:
                         "TRIPEE_TEST_ISOLATED_DB": "true", "TRIPEE_TEST_CITY_ID": "1"}
     run(["./gradlew", "postgresTest", "--offline"], cwd=root / "backend", env=env)
 finally:
+    # 초기화나 테스트가 실패해도 이번 실행에서 만든 컨테이너의 종료를 시도함.
     subprocess.run(["docker", "stop", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

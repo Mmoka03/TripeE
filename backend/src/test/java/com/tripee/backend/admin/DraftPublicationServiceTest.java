@@ -22,6 +22,7 @@ import static com.tripee.backend.admin.AdminMockFixtures.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/** 초안 전체 교체와 게시 과정에서 버전 조건, 게시 가능 여부와 안전정보 충돌 처리를 검증함. */
 @Tag("service")
 class DraftPublicationServiceTest {
   final DraftRepository repository=mock(DraftRepository.class);
@@ -41,6 +42,7 @@ class DraftPublicationServiceTest {
     when(locks.withLease(eq(CITY_ID),eq(ACTOR),eq(TOKEN),same(session),any())).thenAnswer(call->((Supplier<Object>)call.getArgument(4)).get());
     when(repository.find(CITY_ID)).thenReturn(Optional.of(before));
   }
+  /** 초안 전체를 저장한 뒤 저장소에서 다시 읽은 편집 버전으로 ETag를 구성하는지 확인함. */
   @Test void validWholeReplacementReturnsNewDatabaseVersion() {
     JsonNode input = fixture("write");
     ObjectNode after = (ObjectNode) fixture("draft");
@@ -50,6 +52,7 @@ class DraftPublicationServiceTest {
     assertThat(result.value()).isEqualTo(after);assertThat(result.version()).isEqualTo("\"draft-101-9007199254740994\"");
     verify(repository).replace(CITY_ID,ACTOR,before,input);
   }
+  /** If-Match 누락, 약한 ETag, 이전 버전을 구별해 오류를 반환하고 초안 교체를 실행하지 않는지 확인함. */
   @ParameterizedTest @CsvSource({"NULL,PRECONDITION_REQUIRED","weak,MALFORMED_REQUEST","stale,RESOURCE_VERSION_MISMATCH"})
   void invalidValidatorsStopReplaceBeforeWriting(String kind,String code) {
     String validator=kind.equals("NULL") ? null : kind.equals("weak") ? "W/"+ETAG : "\"draft-stale\"";
@@ -57,6 +60,7 @@ class DraftPublicationServiceTest {
         .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo(code));
     verify(repository,never()).replace(anyLong(),anyLong(),any(),any());
   }
+  /** 같은 태그 ID가 두 번 포함된 초안은 저장소에 반영하기 전에 거부하는지 확인함. */
   @Test void malformedWholeDraftCannotReachWriteRepository() {
     JsonNode input = fixture("write");
     ((ArrayNode)input.get("tagIds")).add("2");
@@ -64,6 +68,7 @@ class DraftPublicationServiceTest {
         .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
     verify(repository,never()).replace(anyLong(),anyLong(),any(),any());
   }
+  /** 미리보기는 게시를 실행하지 않고 실제 게시에는 검증한 초안과 공개 안전정보를 사용하는지 확인함. */
   @Test void readyPreviewIsReadOnlyAndPublishUsesSameCheckedDraftAndSafety() {
     when(safety.current(CITY_ID)).thenReturn(Optional.of(publicSafety));
     DraftService.Preview preview = service.preview(CITY_ID,ACTOR,TOKEN,expected(),session);
@@ -74,6 +79,7 @@ class DraftPublicationServiceTest {
     assertThat(published.revisionId()).isEqualTo(101);assertThat(published.city().get("id").asString()).isEqualTo(CITY);
     verify(repository).publish(CITY_ID,ACTOR,before,publicSafety);
   }
+  /** 사진 대체 문구가 없으면 미리보기에 누락 경로를 표시하고 실제 게시를 차단하는지 확인함. */
   @Test void incompletePhotoPreventsPublicationAndExplainsPreview() {
     ((ObjectNode)before.get("photos").get(0)).putNull("altText");when(safety.current(CITY_ID)).thenReturn(Optional.of(publicSafety));
     DraftService.Preview preview = service.preview(CITY_ID,ACTOR,TOKEN,expected(),session);
@@ -81,12 +87,14 @@ class DraftPublicationServiceTest {
     assertThatThrownBy(()->service.publish(CITY_ID,ACTOR,TOKEN,expected(),session)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PUBLICATION_NOT_READY"));
     verify(repository,never()).publish(anyLong(),anyLong(),any(),any());verifyNoInteractions(cities);
   }
+  /** 안전정보 초안이 있을 때 공개 안전정보가 바뀌면 충돌을 알리고 초안을 게시하거나 폐기하지 않는지 확인함. */
   @Test void changedSafetyStopsPublicationWithoutDiscardingDraft() {
     ((ObjectNode)before).set("safetyDraft",body("{\"revisionId\":\"9\",\"reviewState\":\"UNVERIFIED\",\"items\":[]}"));
     ((ObjectNode)publicSafety).put("revisionId","6");when(safety.current(CITY_ID)).thenReturn(Optional.of(publicSafety));
     assertThatThrownBy(()->service.publish(CITY_ID,ACTOR,TOKEN,expected(),session)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("SAFETY_CHANGED"));
     verify(repository,never()).publish(anyLong(),anyLong(),any(),any());verify(repository,never()).discard(anyLong(),anyLong(),any());
   }
+  /** 요청한 초안 버전이 오래되면 안전정보를 조회하기 전에 게시를 중단하는지 확인함. */
   @Test void staleExpectedVersionStopsBeforeSafetyLookupAndPublication() {
     ObjectNode expected = (ObjectNode) expected();
     expected.put("expectedEditVersion","0");

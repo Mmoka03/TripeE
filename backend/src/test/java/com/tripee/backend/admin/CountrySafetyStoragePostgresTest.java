@@ -16,6 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** PostgreSQL에서 국가 안전정보의 버전 연결과 출처 확인 기록의 보존을 검증함. */
 @Tag("postgres")
 @Tag("repository")
 @ActiveProfiles("postgres")
@@ -28,6 +29,7 @@ class CountrySafetyStoragePostgresTest extends PostgresIntegrationTestBase {
   @Autowired SourceRepository sources;
   @Autowired ObjectMapper json;
 
+  /** 다른 관리자가 국가 공지를 재확인 중으로 바꿔도 이전 버전과 원문 발췌, 최초 확인자와 확인 시각이 유지되는지 확인함. */
   @Test
   void keepsTheOriginalEvidenceAndActorWhenASecondAdminFlagsTheNationalBulletinForRechecking() {
     Long id = safety.lockCountry("JP").orElseThrow();

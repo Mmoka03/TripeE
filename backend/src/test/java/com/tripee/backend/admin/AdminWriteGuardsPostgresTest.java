@@ -43,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+/** PostgreSQL에서 동시 게시와 잘못된 저장 요청이 초안, 공개 안전정보와 감사 이력에 미치는 영향을 검증함. */
 @Tag("postgres")
 @Tag("integration")
 @ActiveProfiles("postgres")
@@ -67,6 +68,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
   private String csrf, path, lease;
   private long city;
 
+  /** 각 테스트에서 교토를 새로 생성하고 관리자 세션의 CSRF 토큰과 해당 도시의 편집 잠금을 확보함. */
   @BeforeEach
   void startEditing() throws Exception {
     csrf = AdminTestSessions.csrfFor(mvc, json, session);
@@ -80,6 +82,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     return AdminTestSessions.authenticated("2", "admin2");
   }
 
+  /** 게시본 복사 트랜잭션을 롤백하면 새 초안과 이력이 사라지고 도시와 기존 리비전이 복원되는지 확인함. */
   @Test
   void rollingBackPublishedCopyRestoresCityAndAuditHistory() {
     JsonNode initialDraft = drafts.find(city).orElseThrow();
@@ -105,6 +108,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         .param("city", city).query(Long.class).single()).isEqualTo(1L);
   }
 
+  /** If-Match도 누락된 저장 요청에서 잠금 소유권 오류를 먼저 알리고 초안을 보존하는지 확인함. */
   @Test
   void rejectsWrongLeaseBeforeCheckingMissingIfMatch() throws Exception {
     Optional<JsonNode> before = drafts.find(city);
@@ -114,6 +118,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(drafts.find(city)).isEqualTo(before);
   }
 
+  /** 두 관리자가 같은 ETag로 동시에 게시하면 안전정보와 감사 이력이 한 건씩만 생기고 다른 요청은 412로 거부되는지 확인함. */
   @Test
   void simultaneousPublicationsWithSameEtagCommitExactlyOneSafetyRevision() throws Exception {
     Optional<JsonNode> before = drafts.find(city);
@@ -148,6 +153,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(locks.heartbeat(city, 1, lease, session)).isNotNull();
   }
 
+  /** 두 작업이 모두 준비될 때까지 기다렸다가 각 세션에서 같은 버전을 조건으로 안전정보를 게시함. */
   private org.springframework.mock.web.MockHttpServletResponse publishTogether(
       CyclicBarrier start, MockHttpSession editor, String token, String etag, ObjectNode input) throws Exception {
     start.await(5, TimeUnit.SECONDS);
@@ -156,6 +162,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         .andReturn().getResponse();
   }
 
+  /** 안전정보 변경 후 오래된 버전으로 게시나 재검토를 시도하면 초안을 보존하고 최신 버전으로만 재검토를 허용하는지 확인함. */
   @Test
   void staleSafetyReportsCurrentRevisionAndPreservesDraftUntilReviewed() throws Exception {
     ObjectNode input = evidence();
@@ -195,6 +202,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         .header("X-Edit-Lock-Token", lease).contentType(MediaType.APPLICATION_JSON).content(input.toString()));
   }
 
+  /** DB 세션이 서울 시간과 UTC 중 어느 쪽이든 초안과 게시본의 시각은 마이크로초를 보존해 UTC로 표시하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"UTC", "Asia/Seoul"})
   void timestampsAreUtcRegardlessOfDatabaseSessionZone(String zone) throws Exception {
@@ -225,6 +233,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         """);
   }
 
+  /** 실제 출처 문서를 등록하고 해당 출처를 확인 처리하는 도시 전역 안전정보 요청을 구성함. */
   private ObjectNode evidence() {
     String source = sources.create("https://example.org/safety-" + city, "출처", "공공기관", "GOVERNMENT", "WEBSITE", null).id();
     return (ObjectNode) json.readTree("""
@@ -247,6 +256,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         .contentType(MediaType.APPLICATION_JSON).content(input.toString()));
   }
 
+  /** 오류 경로의 접두사에 따라 초안 저장, 안전정보 재검토, 독립 게시에 필요한 버전 정보를 붙여 요청함. */
   private ResultActions writeSafety(String prefix, ObjectNode value) throws Exception {
     if (prefix.equals("/safetyDraft")) {
       ObjectNode input = draft();
@@ -268,6 +278,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
         .header("If-Match", currentSafety.version()).contentType(MediaType.APPLICATION_JSON).content(value.toString()));
   }
 
+  /** 안전정보 검증에 실패한 필드 경로를 대조하고 초안, 게시된 안전정보와 감사 이력이 그대로인지 확인함. */
   private void assertRejectedSafety(String prefix, ObjectNode input, String field) throws Exception {
     Optional<JsonNode> before = drafts.find(city);
     Versioned<JsonNode> publishedSafety = safety.current(city);
@@ -280,6 +291,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.list(city, null, 10)).isEqualTo(events);
   }
 
+  /** 표시 순서와 시간대 표기만 다른 안전정보 항목의 중복 근거를 세 가지 저장 경로에서 모두 거부하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"/safetyDraft", "/safety", ""})
   void rejectsRepeatedEvidenceEvenWhenOrderAndTimeOffsetDiffer(String prefix) throws Exception {
@@ -293,6 +305,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertRejectedSafety(prefix, input, "/items/1/sources/0/sourceDocumentId");
   }
 
+  /** 출처를 공유하는 항목의 순서를 바꿔도 확인 기록이 유지되고 근거를 수정한 항목만 확인이 해제되는지 확인함. */
   @Test
   void reorderedItemsShareASourceButKeepIndependentChecks() throws Exception {
     ObjectNode input = evidence();
@@ -318,6 +331,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(updated.at("/0/sources")).isEqualTo(original.at("/1/sources"));
   }
 
+  /** 준비 중인 도시의 이름이나 좌표를 지우면 저장을 차단하고 공개 목록과 초안 버전, 이력을 유지하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"nameKo", "nameEn", "coordinates"})
   void preparingCityCannotDisappearFromPublicList(String field) throws Exception {
@@ -334,11 +348,13 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     assertThat(audit.list(city, null, 10)).isEqualTo(events);
   }
 
+  /** 비공개 도시에서는 좌표가 없는 미완성 초안도 저장할 수 있는지 확인함. */
   @Test
   void hiddenCityMayStillHaveIncompleteDraft() throws Exception {
     save(draft().putNull("coordinates")).andExpect(status().isOk());
   }
 
+  /** 안전정보 종료 시각이 시작보다 늦고 소수점 이하가 여섯 자리 이내여야 저장되는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"/safetyDraft", "/safety", ""})
   void validatesTimePrecisionAndRangeBeforeWritingSafety(String prefix) throws Exception {
@@ -358,6 +374,7 @@ class AdminWriteGuardsPostgresTest extends PostgresIntegrationTestBase {
     writeSafety(prefix, input).andExpect(status().isOk());
   }
 
+  /** 여러 출처 중 누락된 문서의 배열 위치를 안전정보와 일반 콘텐츠별로 알리고 기존 초안을 유지하는지 확인함. */
   @Test
   void batchSourceLookupReportsTheMissingLinkIndexAndKeepsExistingChecks() throws Exception {
     ObjectNode value = evidence();

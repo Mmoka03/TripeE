@@ -34,6 +34,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** PostgreSQL에서 여러 편집자가 같은 도시의 잠금을 획득하거나 재개할 때 소유권과 만료 시각을 검증함. */
 @Tag("postgres")
 @Tag("integration")
 @ActiveProfiles("postgres")
@@ -55,6 +56,7 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     return new EditLockService(rows, transactions, Clock.fixed(time, ZoneOffset.UTC));
   }
 
+  /** 갱신 요청의 시각이 이전보다 이르더라도 만료 시각이 앞당겨지지 않고 응답과 DB 값이 일치하는지 확인함. */
   @Test
   void heartbeatKeepsResponseAndStoredExpiryAlignedEvenWhenClockMovesBack() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -76,6 +78,7 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     assertThat(rows.find(city).orElseThrow().expiresAt()).isEqualTo(delayed.expiresAt());
   }
 
+  /** 만료 직후 다음 편집자가 잠금을 획득하면 이전 편집자의 지연 요청과 로그아웃이 잠금과 초안, 이력에 영향을 주지 않는지 확인함. */
   @Test
   void lateRequestsAndLogoutCannotDisplaceNextEditorAtExpiry() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -110,6 +113,7 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     locks.releaseSession(sessionB);
   }
 
+  /** 도시 삭제를 롤백하면 잠금을 유지하고 커밋하면 삭제한 도시의 세션 연결만 해제하는지 확인함. */
   @Test
   void committedDeletionForgetsOnlyThatCityAndRollbackKeepsOwnership() {
     MockHttpSession session = new MockHttpSession();
@@ -133,6 +137,7 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     assertThat(locks.view(second).isLocked()).isFalse();
   }
 
+  /** 같은 잠금을 동시에 재개하면 한 요청만 성공하고 이전 토큰으로 편집하거나 잠금을 해제할 수 없는지 확인함. */
   @Test
   void competingResumptionsHaveOneWinnerAndInvalidateOriginalToken() throws Exception {
     long city = jdbc.sql("insert into city(country_id) values (1) returning id").query(Long.class).single();
@@ -163,6 +168,7 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     } finally { pool.shutdownNow(); locks.releaseSession(session); }
   }
 
+  /** 한 세션을 정리해도 다른 세션의 도시 잠금은 유지되고 갱신할 수 있는지 확인함. */
   @Test
   void releasingASessionDoesNotReleaseAnotherSessionsLock() {
     long cityA = jdbc.sql("insert into city(country_id) values (1) returning id").query(Long.class).single();
@@ -184,6 +190,7 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     assertThat(locks.view(cityB).isLocked()).isFalse();
   }
 
+  /** 두 관리자가 같은 도시에서 동시에 편집을 시작하면 한 명만 잠금을 획득하는지 확인함. */
   @Test
   void twoAdministratorsCompetingForTheSameCityHaveExactlyOneWinner() throws Exception {
     long cityId = Long.parseLong(System.getenv("TRIPEE_TEST_CITY_ID"));
@@ -205,6 +212,7 @@ class EditLockConcurrencyPostgresTest extends com.tripee.backend.PostgresIntegra
     }
   }
 
+  /** 별도 세션에서 시작 신호를 기다린 뒤 잠금 획득을 시도하고 다른 사용자가 선점한 경우에만 실패로 집계함. */
   private Callable<Boolean> attempt(long cityId, long actor, CountDownLatch ready, CountDownLatch start) {
     return () -> {
       var session = new MockHttpSession();

@@ -23,6 +23,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
   final SafetyRepository safetyRepository = mock(SafetyRepository.class);
   DraftService delegate;
 
+  /** 잠금 검사를 통과한 요청을 실제 초안 서비스와 검증기에 위임해 필드 오류가 응답으로 전달되도록 준비함. */
   @SuppressWarnings("unchecked")
   @BeforeEach
   void useRealValidation() {
@@ -43,6 +44,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
             c.getArgument(3), c.getArgument(4)));
   }
 
+  /** 출처 근거 메모가 4천 자를 넘으면 해당 항목의 정확한 경로를 알려주고 초안을 저장하지 않는지 확인함. */
   @Test
   void nestedSourceFailureIncludesPointerWithoutWriting() throws Exception {
     JsonNode input = fixture("write");
@@ -56,6 +58,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
     verify(repository, never()).replace(anyLong(), anyLong(), any(), any());
   }
 
+  /** 사진 대체 문구가 빠지면 필수 필드 경로를 응답하고 게시를 실행하지 않는지 확인함. */
   @Test
   void publicationReturnsSameViolationsAsPreviewWithoutPublishing() throws Exception {
     JsonNode draft = fixture("draft");
@@ -69,6 +72,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
     verify(repository, never()).publish(anyLong(), anyLong(), any(), any());
   }
 
+  /** 안전정보 재검토 요청의 잘못된 검토 상태를 본문 내 안전정보 경로로 표시하고 저장하지 않는지 확인함. */
   @Test
   void safetyReviewUsesItsRequestBodyPrefix() throws Exception {
     ObjectNode input = new JsonMapper().createObjectNode().put("expectedRevisionId", "101")
@@ -81,6 +85,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
     verify(repository, never()).reviewSafety(anyLong(), anyLong(), any(), any(), any());
   }
 
+  /** 출처 URL과 제목, 발행처가 모두 잘못되면 세 필드의 오류를 한 번에 반환하고 저장소 접근을 막는지 확인함. */
   @Test
   void sourceErrorsIdentifyEachInvalidField() throws Exception {
     SourceRepository sourceRepository = mock(SourceRepository.class);
@@ -93,6 +98,7 @@ class AdminValidationHttpTest extends AdminHttpTestBase {
     verifyNoInteractions(sourceRepository);
   }
 
+  /** JSON 구문 오류에는 필드별 위반 목록을 만들지 않고 400으로 응답하는지 확인함. */
   @Test
   void malformedJsonKeeps400WithoutInventingFieldErrors() throws Exception {
     mvc.perform(lease(put(CITY_PATH + "/draft")).contentType("application/json").content("{"))

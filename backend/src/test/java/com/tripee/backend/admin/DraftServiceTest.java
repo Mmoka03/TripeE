@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+/** 초안 조회와 폐기, 안전정보 재검토와 미리보기에서 편집 잠금과 버전 조건을 검증함. */
 @Tag("service")
 class DraftServiceTest {
   private final DraftRepository repository = mock(DraftRepository.class);
@@ -32,6 +33,7 @@ class DraftServiceTest {
       new com.tripee.backend.service.admin.PublicationValidator(), new JsonMapper(),
       mock(com.tripee.backend.repository.admin.AdminCityRepository.class));
 
+  /** 초안 리비전 ID와 편집 버전을 조합해 응답 ETag를 생성하는지 확인함. */
   @SuppressWarnings("unchecked")
   @Test
   void returnsDraftValidatorFromRevisionAndEditVersion() {
@@ -45,6 +47,7 @@ class DraftServiceTest {
     assertThat(response.version()).isEqualTo("\"draft-101-7\"");
   }
 
+  /** 편집 잠금 확인에 실패하면 저장소에서 초안을 읽지 않는지 확인함. */
   @Test
   void rejectsRequestsWhenLeaseValidationFailsBeforeQueryingDraft() {
     var session = new MockHttpSession();
@@ -54,6 +57,7 @@ class DraftServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 안전정보 재검토 시 초안 버전과 공개 안전정보 버전의 충돌을 구별하고 두 버전이 맞을 때만 저장하는지 확인함. */
   @SuppressWarnings("unchecked")
   @Test
   void safetyReviewRejectsStaleDraftAndStalePublicSafetyBeforeWriting() {
@@ -82,6 +86,7 @@ class DraftServiceTest {
     verify(repository).reviewSafety(eq(1L), eq(3L), any(), any(), eq(5L));
   }
 
+  /** 현재 초안과 일치하는 강한 ETag로만 폐기를 허용하고 폐기 후 조회 시 초안 없음 오류를 반환하는지 확인함. */
   @SuppressWarnings("unchecked")
   @Test
   void discardRequiresExistingDraftAndMatchingStrongEtag() {
@@ -104,6 +109,7 @@ class DraftServiceTest {
         .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DRAFT_NOT_FOUND"));
   }
 
+  /** 아직 공개된 안전정보가 없으면 검토한 공개 리비전 ID가 null인 요청도 수락하는지 확인함. */
   @SuppressWarnings("unchecked")
   @Test
   void safetyReviewAcceptsNullPublicRevisionWhenNothingHasBeenPublished() {
@@ -121,6 +127,7 @@ class DraftServiceTest {
     verify(repository).reviewSafety(eq(1L), eq(3L), any(), any(), isNull());
   }
 
+  /** 미리보기 요청에서 예상 버전 필드를 누락하거나 null로 보내면 안전정보 조회 전에 거부하는지 확인함. */
   @SuppressWarnings("unchecked")
   @Test
   void previewRejectsNullAndMissingExpectedVersionFields() {

@@ -16,9 +16,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 
+/** 원본 보존과 화면용 이미지 변환, 저장한 파일의 일괄 정리를 검증함. */
 class PhotoImageStoreTest {
   @TempDir Path root;
 
+  /** 원본 바이트는 보존하고 두 크기의 JPEG에는 회전 방향을 적용한 뒤 EXIF 정보를 제거하는지 확인함. */
   @Test
   void retainsOriginalButAppliesOrientationAndRemovesExifFromBothJpegs() throws IOException {
     var bytes = new ByteArrayOutputStream();
@@ -40,6 +42,7 @@ class PhotoImageStoreTest {
     }
   }
 
+  /** PNG를 JPEG로 선언하면 파일을 남기지 않고, 올바르게 등록한 작은 투명 이미지는 확대하지 않는지 확인함. */
   @Test
   void rejectsWrongMediaTypeAndNeverUpscalesSmallTransparentImages() throws IOException {
     var bytes = new ByteArrayOutputStream();
@@ -54,6 +57,7 @@ class PhotoImageStoreTest {
     checkJpeg(asset.largeKey(), 19, 35);
   }
 
+  /** 파일 헤더와 EXIF 식별자를 검사하고 JPEG를 다시 읽어 변환된 너비와 높이를 비교함. */
   private void checkJpeg(String key, int width, int height) throws IOException {
     Path file = root.resolve(key);
     assertThat(HexFormat.of().formatHex(Files.readAllBytes(file))).startsWith("ffd8").doesNotContain("457869660000");

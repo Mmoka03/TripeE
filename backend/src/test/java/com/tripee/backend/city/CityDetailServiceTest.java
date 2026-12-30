@@ -14,12 +14,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/** 도시 공개 상태에 따라 상세 응답의 필수 항목을 적용하는 조건을 검증함. */
 @Tag("service")
 class CityDetailServiceTest {
   private final CityDetailRepository repository = mock(CityDetailRepository.class);
   private final CityDetailService service = new CityDetailService(repository);
   private final JsonMapper json = new JsonMapper();
 
+  /** 준비 중인 도시의 안내 문구는 그대로 전달하고 조회 결과가 없는 도시는 빈 결과로 유지하는지 확인함. */
   @Test
   void allowsPreparingCitiesAndPassesThroughMissingCities() {
     JsonNode preparing = json.readTree("{\"visibility\":\"PREPARING\",\"message\":\"준비 중\"}");
@@ -30,6 +32,7 @@ class CityDetailServiceTest {
     assertThat(service.find(2)).isEmpty();
   }
 
+  /** 공개 도시의 필수 콘텐츠 목록이 비어 있으면 상세 응답을 거절하는지 확인함. */
   @Test
   void rejectsPublishedCityWithoutRequiredSections() {
     JsonNode incomplete = json.readTree("""

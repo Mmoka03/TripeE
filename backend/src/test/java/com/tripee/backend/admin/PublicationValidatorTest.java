@@ -11,11 +11,13 @@ import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** 도시 게시에 필요한 기본 정보와 사진 권리, 콘텐츠 출처, 안전정보의 검토 상태를 함께 검증함. */
 @Tag("service")
 class PublicationValidatorTest {
   private final JsonMapper json = new JsonMapper();
   private final PublicationValidator validator = new PublicationValidator();
 
+  /** 미확인 출처가 섞여 있어도 일반 콘텐츠와 안전정보에 각각 확인한 근거가 하나씩 있으면 출처 오류가 없는지 확인함. */
   @Test
   void oneVerifiedSourceIsSufficientForBothContentAndSafety() {
     JsonNode draft = json.readTree("""
@@ -31,6 +33,7 @@ class PublicationValidatorTest {
     assertThat(validator.validate(draft, safety)).extracting(Violation::code).doesNotContain("SOURCE_UNCHECKED");
   }
 
+  /** 미검증 안전정보는 빈 목록을 허용하되 미완성 항목을 넣으면 검토 상태, 필수값과 출처 오류를 함께 보고하는지 확인함. */
   @Test
   void unverifiedSafetyCanBeEmptyButNotContainUnreviewedItems() {
     JsonNode empty = json.readTree("{\"reviewState\":\"UNVERIFIED\",\"items\":[]}");
@@ -43,6 +46,7 @@ class PublicationValidatorTest {
         .contains("SAFETY_UNVERIFIED", "REQUIRED", "SOURCE_UNCHECKED");
   }
 
+  /** 확인한 지역 주의사항이 있어도 공식 권고가 없으면 검토 완료로 게시할 수 없는지 확인함. */
   @Test
   void checkedSafetyRequiresOfficialAdvisoryAndVerifiedSource() {
     JsonNode localOnly = json.readTree("""
@@ -55,6 +59,7 @@ class PublicationValidatorTest {
         .containsExactly("OFFICIAL_REQUIRED");
   }
 
+  /** 빈 초안에서 도시 이름, 좌표, 소개, 사진과 필수 콘텐츠 네 종류의 누락을 모두 찾아내는지 확인함. */
   @Test
   void requiresCoreFieldsPhotosAndAllSelectedContentCategories() {
     JsonNode draft = json.readTree("""
@@ -68,6 +73,7 @@ class PublicationValidatorTest {
         .contains("/nameKo", "/nameEn", "/coordinates", "/tagline", "/photos");
   }
 
+  /** 사진의 권리 확인과 선택한 콘텐츠의 근거가 모두 빠졌을 때 두 오류를 필수값 누락과 함께 반환하는지 확인함. */
   @Test
   void selectedContentAndPhotosNeedConfirmedRightsAndEvidence() {
     JsonNode draft = json.readTree("""
@@ -80,6 +86,7 @@ class PublicationValidatorTest {
         .contains("RIGHTS_UNCHECKED", "SOURCE_UNCHECKED", "REQUIRED");
   }
 
+  /** 부분 검토에는 항목이 필요하고 검토 완료의 공식 권고에는 근거와 확인 시각이 모두 필요한지 검증함. */
   @Test
   void partialSafetyNeedsAtLeastOneItemAndCheckedSafetyNeedsVerifiedOfficialItem() {
     JsonNode partial = json.readTree("{\"reviewState\":\"PARTIAL\",\"items\":[]}");
@@ -98,6 +105,7 @@ class PublicationValidatorTest {
     assertThat(validator.validateSafety(official)).extracting(Violation::code).contains("SOURCE_UNCHECKED");
   }
 
+  /** 출처 유형과 신뢰 상태를 바꿔 비교할 수 있도록 운영기관 공지를 확인한 지역 주의사항을 구성함. */
   private tools.jackson.databind.node.ObjectNode localNotice() {
     return (tools.jackson.databind.node.ObjectNode) json.readTree("""
         {"reviewState":"PARTIAL","items":[{"kind":"LOCAL_CAUTION","title":"입구 통제","body":"동쪽 입구",
@@ -107,6 +115,7 @@ class PublicationValidatorTest {
         """);
   }
 
+  /** 언론·개인·미분류 출처에 예외 사유가 필요하며 미분류 출처는 예외 사유가 있어도 공식 권고에 쓸 수 없는지 확인함. */
   @Test
   void mediaAndUnknownRequireDeliberateExceptionAndCannotIssueOfficialAdvisories() {
     ObjectNode notice = localNotice();
@@ -124,6 +133,7 @@ class PublicationValidatorTest {
         .containsExactly("OFFICIAL_SOURCE_REQUIRED");
   }
 
+  /** 미분류 안전정보의 예외 사유는 일반 콘텐츠만 수정할 때는 요구하지 않고 안전 초안을 제출할 때 검사하는지 확인함. */
   @Test
   void newPublicationRulesDoNotBlockGeneralEditsWithPreviouslyPublishedUnclassifiedSafety() {
     ObjectNode legacy = localNotice().put("revisionId", "2");
@@ -138,6 +148,7 @@ class PublicationValidatorTest {
         .contains("EXCEPTION_REASON_REQUIRED");
   }
 
+  /** 재확인 중으로 전환하려면 종료되지 않은 기존 공개 항목이 있고 근거가 그대로 유지되어야 함을 검증함. */
   @Test
   void recheckingOnlyPreservesTheActualPublishedClaimAndAllItsEvidence() {
     ObjectNode prior = localNotice();
@@ -157,6 +168,7 @@ class PublicationValidatorTest {
         .containsExactly("RECHECK_PREVIOUS_REQUIRED");
   }
 
+  /** 출처가 상충할 때 같은 문서의 중복 등록은 인정하지 않고 서로 다른 확인 문서 두 건과 공개 요약을 요구하는지 확인함. */
   @Test
   void conflictingMaterialRequiresTwoDistinctCheckedDocumentsAndPublicSummary() {
     ObjectNode notice = localNotice();
@@ -174,6 +186,7 @@ class PublicationValidatorTest {
     assertThat(validator.validateSafety(notice)).isEmpty();
   }
 
+  /** 종료 처리 시 기한에 도달한 뒤의 검토를 요구하고 공식 권고는 정부 출처의 확인 시각을 따르는지 검증함. */
   @Test
   void explicitlyEndingAnItemRequiresAReviewAtOrAfterThePublishedDeadline() {
     ObjectNode notice = localNotice();

@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+/** 사진 메타데이터 저장과 공개본 연결 조건, 파일 정리 대기열의 처리 순서를 PostgreSQL에서 검증함. */
 @Tag("postgres")
 @Tag("repository")
 @ActiveProfiles("postgres")
@@ -36,6 +37,7 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
   @Autowired AdminCityRepository cities;
   @Autowired JdbcClient jdbc;
 
+  /** 선택 항목과 미검수 시각은 null로 남고 검수한 사진에는 DB 트랜잭션 시각이 기록되는지 확인함. */
   @Test
   void savesNullableMetadataAndUsesDatabaseTransactionTimeForConfirmation() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -54,6 +56,7 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
     assertThat(photos.storageKey(Long.MAX_VALUE, true)).isEmpty();
   }
 
+  /** 현재 공개본에 연결된 사진만 일반 사용자에게 허용하고 다른 도시의 사진 연결은 DB가 거절하는지 확인함. */
   @Test
   void publicAccessRequiresPublishedLinkAndDatabaseRejectsCrossCityLinks() {
     AdminCityRepository.CreatedCityIds ids = cities.create(1, 1, "교토", "Kyoto", "소개", BigDecimal.ZERO, BigDecimal.ZERO);
@@ -87,6 +90,7 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
         .hasMessageContaining("photo asset belongs to a different city");
   }
 
+  /** 참조 중인 파일을 제외한 100건만 순서대로 가져오고 완료한 키만 대기열에서 제거하는지 확인함. */
   @Test
   void cleanupExcludesReferencedFilesLimitsBatchAndDeletesOnlyCompletedKey() {
     long city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -107,6 +111,7 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
         .query(Integer.class).single()).isEqualTo(1);
   }
 
+  /** 앞선 100건의 실패가 다음 파일을 막지 않도록 재시도를 늦추고 8회 실패 시 자동 재시도를 멈추는지 확인함. */
   @Test
   void hundredFailuresDoNotBlockLaterFileAndRetriesAreDeferred(
       @TempDir Path root) throws Exception {
@@ -142,6 +147,7 @@ class PhotoRepositoryPostgresTest extends PostgresIntegrationTestBase {
         """).query(Boolean.class).single()).isTrue();
   }
 
+  /** 저장소를 벗어나는 키는 점검용으로 보존하되 다음 정리 대상에서는 제외하는지 확인함. */
   @Test
   void unsafeKeysAreKeptForInspectionOutsideOfPendingBatch(
       @TempDir Path root) {

@@ -5,14 +5,17 @@ import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpSession;
 
+/** 저장소 테스트에서 편집권의 세션 연결을 확인하고 공개 도시를 구성하는 도구를 제공함. */
 final class RepositoryFixtures {
   private RepositoryFixtures() {}
 
+  /** 세션의 편집권 목록에 해당 도시가 남아 있는지 확인함. */
   static boolean hasBinding(MockHttpSession session, long city) {
     Map<?, ?> bindings = (Map<?, ?>) session.getAttribute(EditLockService.class.getName() + ".bindings");
     return bindings != null && bindings.containsKey(city);
   }
 
+  /** 도시 리비전에 안전 공개본을 연결하고 초안 참조를 비워 게시가 끝난 상태를 재현함. */
   static void publish(JdbcClient jdbc, long city, long revision) {
     long safety = jdbc.sql("""
         insert into safety_revision(city_id, created_by, published_at, published_by)

@@ -24,6 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/** 공개 태그 목록의 필드 구성과 빈 결과의 응답 형식을 검증함. */
 @ActiveProfiles("postgres")
 @WebMvcTest(TagController.class)
 @Import(AdminSecurity.class)
@@ -32,6 +33,7 @@ class TagControllerTest {
   @Autowired MockMvc mvc;
   @MockitoBean TagService tags;
 
+  /** 활성 태그의 큰 ID는 문자열로 제공하고 한글·영문 표시명과 코드를 함께 반환하는지 확인함. */
   @Test
   void returnsActiveTagWithBothLabelsAndStringId() throws Exception {
     when(tags.listActive()).thenReturn(List.of(
@@ -45,6 +47,7 @@ class TagControllerTest {
             """, JsonCompareMode.STRICT));
   }
 
+  /** 조회할 태그가 없어도 목록 필드를 빈 배열로 제공하는지 확인함. */
   @Test
   void emptyDictionaryIsAnEmptyArray() throws Exception {
     mvc.perform(get("/api/v1/tags"))

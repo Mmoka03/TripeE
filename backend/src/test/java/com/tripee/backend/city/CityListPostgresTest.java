@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** PostgreSQL에서 도시 공개 상태와 리비전별 이름·좌표에 따라 지도에 표시할 도시를 선택하는지 확인함. */
 @Tag("postgres")
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -24,6 +25,7 @@ class CityListPostgresTest extends com.tripee.backend.PostgresIntegrationTestBas
   @Autowired CityListRepository cities;
   @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
+  /** 표시 가능한 도시만 국가별로 조회하고 게시본이 있는 도시는 게시된 이름을 우선하는지 확인함. */
   @Test
   @Sql("/city-map-fixture.sql")
   void readsOnlyDisplayableMarkersAndPrefersPublishedNames() {
@@ -35,6 +37,7 @@ class CityListPostgresTest extends com.tripee.backend.PostgresIntegrationTestBas
     assertThat(cities.list("CN")).isEmpty();
   }
 
+  /** 게시본의 이름이나 좌표가 없으면 초안으로 대체하지 않고 공개 상태 변경을 다음 조회에 즉시 반영하는지 검증함. */
   @Test
   @Sql("/city-map-fixture.sql")
   void requiresCompleteSelectedRevisionAndImmediatelyReflectsJdbcVisibilityChanges() {

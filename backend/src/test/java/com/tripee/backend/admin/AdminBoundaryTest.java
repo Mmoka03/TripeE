@@ -21,6 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+/** 실제 보안 필터를 거쳐 로그인 전 CSRF 발급과 익명 사용자의 초안 접근 제한을 검증함. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Tag("controller")
@@ -28,6 +29,7 @@ class AdminBoundaryTest {
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper json;
 
+  /** 로그인 전에도 CSRF 헤더 이름과 토큰을 발급하고 응답 캐시를 금지하는지 확인함. */
   @Test
   void issuesSessionCsrfBeforeLogin() throws Exception {
     mvc.perform(get("/api/v1/admin/csrf"))
@@ -37,6 +39,7 @@ class AdminBoundaryTest {
         .andExpect(jsonPath("$.token").isNotEmpty());
   }
 
+  /** 익명 사용자가 초안을 조회하면 요청 경로와 추적 ID가 담긴 401 오류를 받는지 확인함. */
   @Test
   void anonymousDraftReadGetsJsonInsteadOfLoginRedirect() throws Exception {
     mvc.perform(get("/api/v1/admin/cities/1/draft"))
@@ -48,6 +51,7 @@ class AdminBoundaryTest {
         .andExpect(jsonPath("$.traceId").isNotEmpty());
   }
 
+  /** CSRF 토큰 없이 초안을 저장하면 인증 전에도 403 오류로 차단되는지 확인함. */
   @Test
   void draftWriteWithoutCsrfIsRejected() throws Exception {
     mvc.perform(put("/api/v1/admin/cities/1/draft").contentType(MediaType.APPLICATION_JSON).content("{}"))
@@ -55,6 +59,7 @@ class AdminBoundaryTest {
         .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
   }
 
+  /** 발급 세션에서는 토큰이 유효해도 로그인이 필요하고, 세션 없이 재사용하면 CSRF 검증에 실패하는지 확인함. */
   @Test
   void issuedTokenWorksOnlyWithItsOriginalSessionAndDoesNotGrantAdminAccess() throws Exception {
     MvcResult issued = mvc.perform(get("/api/v1/admin/csrf")).andReturn();

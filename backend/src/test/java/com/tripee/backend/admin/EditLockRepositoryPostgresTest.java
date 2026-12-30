@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** 임시 PostgreSQL 테이블에서 도시 편집 잠금의 저장, 갱신과 조건부 해제를 검증함. */
 @Tag("repository")
 @Tag("postgres")
 @ActiveProfiles("postgres")
@@ -30,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class EditLockRepositoryPostgresTest extends com.tripee.backend.PostgresIntegrationTestBase {
   @Autowired EditLockRepository locks;
 
+  /** 소유자와 편집기 ID를 저장하고 갱신 시점부터 5분간 잠금을 유지하며 토큰 해시가 일치할 때만 삭제하는지 확인함. */
   @Test
   void storesAndReleasesTheHashedLeaseUsingServerTimestamps() {
     UUID editor = UUID.randomUUID();

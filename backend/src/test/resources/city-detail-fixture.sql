@@ -38,6 +38,7 @@ INSERT INTO pg_temp.tag VALUES (12, 'NATURE', '자연', 'Nature', true);
 INSERT INTO pg_temp.revision_tag VALUES (10, 12);
 INSERT INTO pg_temp.photo_asset VALUES (9007199254740993, 'https://example.org/photo', NULL, 'CC0', NULL, CURRENT_TIMESTAMP, '거리 사진', NULL);
 INSERT INTO pg_temp.revision_photo VALUES (10, 9007199254740993, 1, '거리', NULL, 50, 0);
+-- 게시본에 선정·미선정 항목을 섞고 초안에도 항목을 넣어 공개 응답에 포함될 범위를 구분함.
 INSERT INTO pg_temp.content_item VALUES
     (1, 10, 'EXPERIENCE', '경험 1', '본문', 1, true, 'MARKET'), (2, 10, 'EXPERIENCE', '경험 2', '본문', 2, true, NULL),
     (3, 10, 'EXPERIENCE', '경험 3', '본문', 3, true, 'MARKET'), (4, 10, 'EXPERIENCE', '경험 4', '본문', 4, true, NULL),

@@ -28,6 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.hamcrest.Matchers.*;
 
+/** 실제 관리자 보안 설정과 모의 서비스로 컨트롤러 테스트에 필요한 세션과 공통 응답 검사를 제공함. */
 @WebMvcTest({AdminCityController.class, EditLockController.class, DraftController.class,
     SafetyController.class, PhotoController.class, SourceController.class, AuditController.class,
     AdminDictionaryController.class, ExperienceSuggestionController.class, CsrfController.class})
@@ -52,6 +53,7 @@ abstract class AdminHttpTestBase {
   static final String CITY_PATH = ROOT + "/cities/" + AdminMockFixtures.CITY;
   static final String TOKEN = "test-only-lease";
 
+  /** 테스트마다 시간을 고정하고 관리자 인증 정보를 세션에 넣은 뒤 같은 세션에서 CSRF 토큰을 발급받아 저장함. */
   @BeforeEach
   void authenticatedSessionAndRealCsrf() throws Exception {
     when(clock.instant()).thenReturn(AdminMockFixtures.NOW);
@@ -72,6 +74,7 @@ abstract class AdminHttpTestBase {
   }
   Object[] services() { return new Object[]{cities, locks, drafts, safety, photos, sources, audit, dictionaries, suggestions}; }
 
+  /** 오류 상태와 코드, 요청 경로, 설명과 추적 ID가 문제 상세 응답 형식에 맞는지 함께 검사함. */
   static ResultMatcher problem(int code, String error, String path) {
     return result -> {
       status().is(code).match(result);

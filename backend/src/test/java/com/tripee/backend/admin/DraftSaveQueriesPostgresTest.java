@@ -33,6 +33,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** PostgreSQL 통계로 초안 반복 저장 시 출처 수에 따라 조회와 삽입 횟수가 늘어나는지 검증함. */
 @Tag("postgres")
 @Tag("integration")
 @ActiveProfiles("postgres")
@@ -53,6 +54,7 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
   private String token, version;
   private ObjectNode input;
 
+  /** 일반 콘텐츠나 안전정보에 지정한 수의 출처를 등록하고 이후 저장에서는 최초 확인 기록을 유지하도록 설정함. */
   private void prepare(boolean safety, int size) {
     session.setAttribute(AdminSession.ATTRIBUTE, new AdminSession("1", "A", Instant.now()));
     city = cities.create(1, 1, null, null, null, null, null).cityId();
@@ -82,6 +84,7 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
     for (JsonNode link : links) ((ObjectNode) link).put("reviewAction", "KEEP");
   }
 
+  /** 초안을 저장한 뒤 다음 요청이 최신 버전을 사용하도록 ETag를 갱신하고 저장 결과를 반환함. */
   private tools.jackson.databind.JsonNode save() {
     Versioned<JsonNode> savedDraft = drafts.replace(city, 1, token, version, input, session);
     version = savedDraft.version();
@@ -90,6 +93,7 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
 
   // 격리 컨테이너의 앱 계정이 실행한 최상위 SQL만 세며 통계 조회 자체는 제외한다.
   private record Totals(long calls, long reads, long sourceReads, long sourceWrites) {}
+  /** PostgreSQL 실행 통계에서 앱 계정의 전체 SQL과 출처 관련 조회 및 삽입 횟수를 따로 집계함. */
   private Totals totals() {
     return jdbc.sql("""
         SELECT coalesce(sum(calls),0), coalesce(sum(calls) FILTER (WHERE query ILIKE 'SELECT%'),0),
@@ -103,6 +107,7 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
         """).query((rs, n) -> new Totals(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4))).single();
   }
 
+  /** 출처가 1개에서 100개로 늘어도 확인 기록이 보존되고 저장당 출처 조회와 삽입 횟수가 일정한지 확인함. */
   @ParameterizedTest
   @CsvSource({"false,1", "false,10", "false,100", "true,1", "true,10", "true,100"})
   void measuresRepeatedDraftSave(boolean safety, int size) throws Exception {
@@ -161,6 +166,7 @@ class DraftSaveQueriesPostgresTest extends PostgresIntegrationTestBase {
 
   private record WaitResult(java.util.concurrent.Future<?> contender, double millis) {}
 
+  /** 현재 DB 연결 때문에 잠금을 기다리는 요청이 있으면 대기 시간을 밀리초로 반환함. */
   private Double waitMillis() {
     return jdbc.sql("""
         SELECT extract(epoch FROM clock_timestamp() - waitstart) * 1000 FROM pg_locks

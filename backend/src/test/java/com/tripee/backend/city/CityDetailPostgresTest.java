@@ -19,6 +19,7 @@ import tools.jackson.databind.JsonNode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+/** 도시 상세 조회 시 공개본 선택과 도시·국가 안전정보의 노출 범위를 PostgreSQL에서 검증함. */
 @Tag("postgres")
 @ActiveProfiles("postgres")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -29,6 +30,7 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
   @Autowired CityDetailService cities;
   @Autowired JdbcClient jdbc;
 
+  /** 게시된 콘텐츠와 확인한 출처를 조회하고 현재 안전 리비전의 항목을 만료·유효·예정 상태로 구분하는지 확인함. */
   @Test
   void returnsOnlyThePublishedContentAndCurrentSafetyRevision() {
     JsonNode detail = cities.find(1).orElseThrow();
@@ -57,6 +59,7 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
     assertThat(detail.at("/safety/items/0/sources/0/sourceDocumentId").asString()).isEqualTo("1");
   }
 
+  /** 국가 공지의 최신 게시본과 상충 요약을 제공하되 종료된 항목과 내부 검토 근거는 노출하지 않는지 확인함. */
   @Test
   void countryBulletinUsesTheNewestPublishedVersionAndDoesNotExposeEndedItemsOrPrivateEvidence() {
     jdbc.sql("""
@@ -80,6 +83,7 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
     assertThat(cities.find(5).orElseThrow().get("countrySafety").isNull()).isTrue();
   }
 
+  /** 원문 점검이 관리자 확인 이후 실패하면 재확인 상태로 표시하되 기존 확인일과 상충 표시는 유지하는지 확인함. */
   @Test
   void failedSourceCheckShowsRecheckingWithoutMovingTheHumanConfirmationDate() {
     jdbc.sql("UPDATE pg_temp.safety_source SET checked_at='2025-01-02T00:00:00Z' WHERE safety_item_id=1").update();
@@ -95,6 +99,7 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
     assertThat(cities.find(1).orElseThrow().at("/safety/items/0/reliabilityStatus").asString()).isEqualTo("ACTIVE");
   }
 
+  /** 준비 중인 도시는 지도 정보와 안내 문구만 노출하고 비공개 또는 삭제된 도시는 조회되지 않는지 확인함. */
   @Test
   void preparingOnlyExposesMarkerAndMessageWhileHiddenAndDeletedCitiesAreAbsent() {
     JsonNode detail = cities.find(2).orElseThrow();
@@ -105,6 +110,7 @@ class CityDetailPostgresTest extends com.tripee.backend.PostgresIntegrationTestB
     assertThat(cities.find(4)).isEmpty();
   }
 
+  /** 게시된 콘텐츠의 출처 연결이 사라지면 불완전한 상세 데이터를 반환하지 않고 예외를 발생시키는지 확인함. */
   @Test
   void incompletePublishedDataDoesNotProduceAPublicResponse() {
     jdbc.sql("DELETE FROM pg_temp.content_source WHERE content_item_id = 7").update();

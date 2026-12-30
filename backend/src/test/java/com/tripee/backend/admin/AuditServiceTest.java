@@ -15,12 +15,14 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/** 감사 이력 식별자와 도시별 커서 유효성, 이력이 없을 때의 오류 처리를 검증함. */
 @Tag("service")
 class AuditServiceTest {
   private final AuditRepository repository = mock(AuditRepository.class);
   private final JsonMapper json = new JsonMapper();
   private final AuditService service = new AuditService(repository, json);
 
+  /** 감사 이벤트나 게시 리비전 ID의 형식 또는 범위가 잘못되면 저장소 조회를 생략하는지 확인함. */
   @ParameterizedTest
   @ValueSource(strings = {"0", "01", "-1", "9223372036854775808"})
   void rejectsInvalidIdsWithoutQueryingDatabase(String id) {
@@ -29,6 +31,7 @@ class AuditServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 저장소가 감사 이벤트나 과거 게시본을 찾지 못하면 같은 리소스 누락 오류를 반환하는지 확인함. */
   @Test
   void reportsMissingEventAndHistoricalPublication() {
     when(repository.find(4)).thenReturn(Optional.empty());
@@ -39,6 +42,7 @@ class AuditServiceTest {
         e -> assertThat(e.code()).isEqualTo("RESOURCE_NOT_FOUND"));
   }
 
+  /** 기존 커서 형식으로 이력을 중복 없이 이어서 조회하고 다른 도시에서의 재사용은 거부하는지 확인함. */
   @Test
   void paginatesWithoutRepeatingItemsAndBindsCursorToCity() {
     JsonNode newest = json.readTree("{\"id\":\"3\"}");
